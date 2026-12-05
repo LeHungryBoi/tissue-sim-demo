@@ -1,0 +1,489 @@
+import { computeDefaultDiagRadii } from './math';
+import {
+  computeSkeletonFrameParams,
+  getArmAxisOffsetX,
+  getLegAxisOffsetX,
+  mapBodyFatToFactor,
+  mapMuscleMassToDelta,
+} from './skeleton';
+import type { SkinBranch, SkinRing } from './types';
+
+function mirrorRings(rings: SkinRing[]): SkinRing[] {
+  return rings.map((r) => ({
+    ...r,
+    id: r.id.replace('_L', '_R'),
+    label: r.label.replace('Left', 'Right'),
+    center: [-r.center[0], r.center[1], r.center[2]],
+    axis: [-r.axis[0], r.axis[1], r.axis[2]],
+    frontRef: [-r.frontRef[0], r.frontRef[1], r.frontRef[2]],
+    radii: [r.radii[0], r.radii[1], r.radii[3], r.radii[2]],
+    ...(r.diagRadii
+      ? {
+          diagRadii: [
+            r.diagRadii[1],
+            r.diagRadii[0],
+            r.diagRadii[3],
+            r.diagRadii[2],
+          ] as [number, number, number, number],
+        }
+      : {}),
+  }));
+}
+
+function withDiagRing(
+  ring: SkinRing,
+  diagScale: [number, number, number, number] = [1, 1, 1, 1],
+): SkinRing {
+  const base = computeDefaultDiagRadii(ring.radii);
+  return {
+    ...ring,
+    diagRadii: [
+      base[0] * diagScale[0],
+      base[1] * diagScale[1],
+      base[2] * diagScale[2],
+      base[3] * diagScale[3],
+    ],
+  };
+}
+
+/**
+ * Anatomically proportioned outer skin envelope rings calibrated to Z-Anatomy at 0%
+ * and artistically generalized up to 200% bodyFat & muscleMass.
+ */
+export function createDefaultSkinBranches(
+  bodyFat = 0.10,
+  muscleMass = 0.10,
+  skeletonScale = 1.0,
+): SkinBranch[] {
+  const f = mapBodyFatToFactor(bodyFat);
+  const mDelta = mapMuscleMassToDelta(muscleMass);
+  const frame = computeSkeletonFrameParams(bodyFat, muscleMass, skeletonScale);
+
+  const fatExtra = frame.fatExtra;
+  const musShift = frame.musShift;
+  const frameDelta = frame.skeletonScale - 1.0;
+  const skX = frame.skeletonScale;
+  const skZ = 1.0 + frameDelta * 0.52;
+  const skLimbR = 1.0 + frameDelta * 0.24;
+
+  const torso: SkinBranch = {
+    id: 'skin_torso',
+    label: 'Torso & Neck Envelope',
+    side: 'C',
+    capStart: true,
+    capEnd: true,
+    rings: [
+      {
+        id: 'pelvisFloor',
+        label: 'Pelvis Base',
+        center: [0, 0.838, -0.014 - fatExtra * 0.004],
+        axis: [0, 1, 0],
+        frontRef: [0, 0, 1],
+        radii: [
+          0.072 + 0.026 * f + 0.008 * mDelta + 0.052 * fatExtra + 0.008 * musShift,
+          0.088 + 0.026 * f + 0.011 * mDelta + 0.036 * fatExtra + 0.012 * musShift,
+          0.120 + 0.022 * f + 0.010 * mDelta + 0.026 * fatExtra + 0.009 * musShift,
+          0.120 + 0.022 * f + 0.010 * mDelta + 0.026 * fatExtra + 0.009 * musShift,
+        ],
+      },
+      withDiagRing({
+        id: 'hips',
+        label: 'Hip & Glutes Ring',
+        center: [0, 0.895, -0.016 - fatExtra * 0.004 - musShift * 0.003],
+        axis: [0, 1, 0],
+        frontRef: [0, 0, 1],
+        radii: [
+          0.068 + 0.032 * f + 0.010 * mDelta + 0.068 * fatExtra + 0.009 * musShift,
+          0.094 + 0.034 * f + 0.016 * mDelta + 0.064 * fatExtra + 0.020 * musShift,
+          0.128 + 0.028 * f + 0.013 * mDelta + 0.036 * fatExtra + 0.010 * musShift,
+          0.128 + 0.028 * f + 0.013 * mDelta + 0.036 * fatExtra + 0.010 * musShift,
+        ],
+      }),
+      withDiagRing({
+        id: 'lowerBelly',
+        label: 'Lower Abdomen & Iliac Ring',
+        center: [0, 0.985, 0.004 + fatExtra * 0.006],
+        axis: [0, 1, 0],
+        frontRef: [0, 0, 1],
+        radii: [
+          0.064 + 0.044 * f + 0.010 * mDelta + 0.076 * fatExtra + 0.014 * musShift,
+          0.082 + 0.028 * f + 0.014 * mDelta + 0.034 * fatExtra + 0.012 * musShift,
+          0.116 + 0.026 * f + 0.012 * mDelta + 0.036 * fatExtra + 0.008 * musShift,
+          0.116 + 0.026 * f + 0.012 * mDelta + 0.036 * fatExtra + 0.008 * musShift,
+        ],
+      }),
+      withDiagRing({
+        id: 'waist',
+        label: 'Waist & Obliques Ring',
+        center: [0, 1.065, 0.008 + fatExtra * 0.008],
+        axis: [0, 1, 0],
+        frontRef: [0, 0, 1],
+        radii: [
+          0.058 + 0.048 * f + 0.011 * mDelta + 0.078 * fatExtra + 0.017 * musShift,
+          0.076 + 0.026 * f + 0.015 * mDelta + 0.032 * fatExtra + 0.015 * musShift,
+          0.108 + 0.022 * f + 0.012 * mDelta + 0.018 * fatExtra + 0.010 * musShift,
+          0.108 + 0.022 * f + 0.012 * mDelta + 0.018 * fatExtra + 0.010 * musShift,
+        ],
+      }),
+      withDiagRing({
+        id: 'upperWaist',
+        label: 'Lower Ribcage Ring',
+        center: [0, 1.155, 0.002 + fatExtra * 0.006],
+        axis: [0, 1, 0],
+        frontRef: [0, 0, 1],
+        radii: [
+          0.074 + 0.038 * f + 0.018 * mDelta + 0.044 * fatExtra + 0.025 * musShift,
+          0.082 + 0.026 * f + 0.020 * mDelta + 0.028 * fatExtra + 0.025 * musShift,
+          0.120 + 0.018 * f + 0.016 * mDelta - 0.006 * fatExtra + 0.010 * musShift,
+          0.120 + 0.018 * f + 0.016 * mDelta - 0.006 * fatExtra + 0.010 * musShift,
+        ],
+      }),
+      withDiagRing({
+        id: 'chest',
+        label: 'Chest & Pectorals Ring',
+        center: [0, 1.245, -0.004 + fatExtra * 0.004 + musShift * 0.006],
+        axis: [0, 1, 0],
+        frontRef: [0, 0, 1],
+        radii: [
+          0.084 + 0.032 * f + 0.024 * mDelta + 0.046 * fatExtra + 0.027 * musShift,
+          0.088 + 0.024 * f + 0.022 * mDelta + 0.024 * fatExtra + 0.024 * musShift,
+          0.134 + 0.016 * f + 0.018 * mDelta + 0.004 * fatExtra + 0.017 * musShift,
+          0.134 + 0.016 * f + 0.018 * mDelta + 0.004 * fatExtra + 0.017 * musShift,
+        ],
+      }),
+      withDiagRing({
+        id: 'upperChest',
+        label: 'Upper Chest & Axilla Ring',
+        center: [0, 1.320, -0.008 + musShift * 0.004],
+        axis: [0, 1, 0],
+        frontRef: [0, 0, 1],
+        radii: [
+          0.082 + 0.024 * f + 0.022 * mDelta + 0.034 * fatExtra + 0.025 * musShift,
+          0.088 + 0.018 * f + 0.019 * mDelta + 0.022 * fatExtra + 0.025 * musShift,
+          0.142 + 0.014 * f + 0.018 * mDelta + 0.010 * fatExtra + 0.024 * musShift,
+          0.142 + 0.014 * f + 0.018 * mDelta + 0.010 * fatExtra + 0.024 * musShift,
+        ],
+      }),
+      {
+        id: 'shoulders',
+        label: 'Shoulder & Clavicle Bridge',
+        center: [0, 1.385, -0.016],
+        axis: [0, 1, 0],
+        frontRef: [0, 0, 1],
+        radii: [
+          0.064 + 0.015 * f + 0.014 * mDelta + 0.024 * fatExtra + 0.018 * musShift,
+          0.082 + 0.015 * f + 0.016 * mDelta + 0.022 * fatExtra + 0.022 * musShift,
+          0.144 + 0.014 * f + 0.018 * mDelta + 0.024 * fatExtra + 0.040 * musShift,
+          0.144 + 0.014 * f + 0.018 * mDelta + 0.024 * fatExtra + 0.040 * musShift,
+        ],
+      },
+      {
+        id: 'trapsSlope',
+        label: 'Upper Trapezius Slope',
+        center: [0, 1.428 + musShift * 0.005, -0.022],
+        axis: [0, 1, 0],
+        frontRef: [0, 0, 1],
+        radii: [
+          0.048 + 0.012 * f + 0.011 * mDelta + 0.014 * fatExtra + 0.013 * musShift,
+          0.072 + 0.014 * f + 0.014 * mDelta + 0.016 * fatExtra + 0.018 * musShift,
+          0.108 + 0.014 * f + 0.017 * mDelta + 0.024 * fatExtra + 0.036 * musShift,
+          0.108 + 0.014 * f + 0.017 * mDelta + 0.024 * fatExtra + 0.036 * musShift,
+        ],
+      },
+      {
+        id: 'neckBase',
+        label: 'Neck Base Ring',
+        center: [0, 1.448, -0.024],
+        axis: [0, 1, 0],
+        frontRef: [0, 0, 1],
+        radii: [
+          0.044 + 0.010 * f + 0.010 * mDelta + 0.010 * fatExtra + 0.010 * musShift,
+          0.058 + 0.011 * f + 0.014 * mDelta + 0.012 * fatExtra + 0.014 * musShift,
+          0.056 + 0.011 * f + 0.015 * mDelta + 0.010 * fatExtra + 0.018 * musShift,
+          0.056 + 0.011 * f + 0.015 * mDelta + 0.010 * fatExtra + 0.018 * musShift,
+        ],
+      },
+      {
+        id: 'neckCut',
+        label: 'Neck Cutoff',
+        center: [0, 1.508, -0.012],
+        axis: [0, 1, 0],
+        frontRef: [0, 0, 1],
+        radii: [
+          0.045 + 0.008 * f + 0.006 * mDelta + 0.006 * fatExtra + 0.006 * musShift,
+          0.047 + 0.008 * f + 0.008 * mDelta + 0.008 * fatExtra + 0.008 * musShift,
+          0.047 + 0.008 * f + 0.008 * mDelta + 0.008 * fatExtra + 0.008 * musShift,
+          0.047 + 0.008 * f + 0.008 * mDelta + 0.008 * fatExtra + 0.008 * musShift,
+        ],
+        isCutoff: true,
+      },
+    ],
+  };
+
+  const armLRings: SkinRing[] = [
+    {
+      id: 'armSocket_L',
+      label: 'Left Shoulder Cap',
+      center: [
+        0.172 + getArmAxisOffsetX(1.356, frame) * 0.90 + fatExtra * 0.002,
+        1.356 - musShift * 0.002 - fatExtra * 0.002,
+        -0.022,
+      ],
+      axis: [0.258, -0.966, 0],
+      frontRef: [0, 0, 1],
+      radii: [
+        (0.044 + 0.010 * f + 0.011 * mDelta + 0.014 * fatExtra + 0.014 * musShift) * skLimbR,
+        (0.048 + 0.011 * f + 0.011 * mDelta + 0.014 * fatExtra + 0.014 * musShift) * skLimbR,
+        (0.038 + 0.006 * f + 0.007 * mDelta + 0.006 * fatExtra + 0.007 * musShift) * skLimbR,
+        (0.038 + 0.007 * f + 0.008 * mDelta + 0.010 * fatExtra + 0.012 * musShift) * skLimbR,
+      ],
+    },
+    {
+      id: 'deltoid_L',
+      label: 'Left Deltoid Curve',
+      center: [0.194 + getArmAxisOffsetX(1.318, frame), 1.318, -0.024],
+      axis: [0.258, -0.966, 0],
+      frontRef: [0, 0, 1],
+      radii: [
+        (0.046 + 0.011 * f + 0.013 * mDelta + 0.016 * fatExtra + 0.019 * musShift) * skLimbR,
+        (0.050 + 0.012 * f + 0.013 * mDelta + 0.016 * fatExtra + 0.019 * musShift) * skLimbR,
+        (0.035 + 0.005 * f + 0.007 * mDelta + 0.006 * fatExtra + 0.008 * musShift) * skLimbR,
+        (0.042 + 0.009 * f + 0.011 * mDelta + 0.012 * fatExtra + 0.018 * musShift) * skLimbR,
+      ],
+    },
+    {
+      id: 'upperArm_L',
+      label: 'Left Upper Arm',
+      center: [0.220 + getArmAxisOffsetX(1.212, frame), 1.212, -0.025],
+      axis: [0.258, -0.966, 0],
+      frontRef: [0, 0, 1],
+      radii: [
+        (0.050 + 0.012 * f + 0.016 * mDelta + 0.020 * fatExtra + 0.022 * musShift) * skLimbR,
+        (0.054 + 0.013 * f + 0.016 * mDelta + 0.022 * fatExtra + 0.022 * musShift) * skLimbR,
+        (0.033 + 0.005 * f + 0.006 * mDelta + 0.004 * fatExtra + 0.006 * musShift) * skLimbR,
+        (0.045 + 0.010 * f + 0.013 * mDelta + 0.020 * fatExtra + 0.022 * musShift) * skLimbR,
+      ],
+    },
+    {
+      id: 'elbow_L',
+      label: 'Left Elbow',
+      center: [0.252 + getArmAxisOffsetX(1.088, frame), 1.088, -0.030],
+      axis: [0.23, -0.96, 0.14],
+      frontRef: [0, 0, 1],
+      radii: [
+        (0.042 + 0.010 * f + 0.011 * mDelta + 0.020 * fatExtra + 0.018 * musShift) * skLimbR,
+        (0.043 + 0.010 * f + 0.011 * mDelta + 0.020 * fatExtra + 0.018 * musShift) * skLimbR,
+        (0.039 + 0.008 * f + 0.009 * mDelta + 0.013 * fatExtra + 0.013 * musShift) * skLimbR,
+        (0.041 + 0.009 * f + 0.010 * mDelta + 0.020 * fatExtra + 0.018 * musShift) * skLimbR,
+      ],
+    },
+    {
+      id: 'forearm_L',
+      label: 'Left Forearm',
+      center: [0.278 + getArmAxisOffsetX(0.972, frame), 0.972, -0.010],
+      axis: [0.22, -0.96, 0.16],
+      frontRef: [0, 0, 1],
+      radii: [
+        (0.039 + 0.009 * f + 0.013 * mDelta + 0.014 * fatExtra + 0.016 * musShift) * skLimbR,
+        (0.041 + 0.009 * f + 0.013 * mDelta + 0.014 * fatExtra + 0.016 * musShift) * skLimbR,
+        (0.038 + 0.008 * f + 0.011 * mDelta + 0.010 * fatExtra + 0.012 * musShift) * skLimbR,
+        (0.042 + 0.009 * f + 0.013 * mDelta + 0.016 * fatExtra + 0.018 * musShift) * skLimbR,
+      ],
+    },
+    {
+      id: 'lowerForearm_L',
+      label: 'Left Distal Forearm',
+      center: [0.292 + getArmAxisOffsetX(0.902, frame), 0.902, 0.002],
+      axis: [0.22, -0.96, 0.16],
+      frontRef: [0, 0, 1],
+      radii: [
+        (0.029 + 0.006 * f + 0.008 * mDelta + 0.008 * fatExtra + 0.008 * musShift) * skLimbR,
+        (0.030 + 0.006 * f + 0.008 * mDelta + 0.008 * fatExtra + 0.008 * musShift) * skLimbR,
+        (0.032 + 0.006 * f + 0.007 * mDelta + 0.006 * fatExtra + 0.006 * musShift) * skLimbR,
+        (0.034 + 0.006 * f + 0.007 * mDelta + 0.008 * fatExtra + 0.008 * musShift) * skLimbR,
+      ],
+    },
+    {
+      id: 'wristCut_L',
+      label: 'Left Wrist Cutoff',
+      center: [0.304 + getArmAxisOffsetX(0.848, frame), 0.848, 0.014],
+      axis: [0.22, -0.96, 0.16],
+      frontRef: [0, 0, 1],
+      radii: [
+        (0.023 + 0.004 * f + 0.004 * mDelta + 0.004 * fatExtra + 0.003 * musShift) * skLimbR,
+        (0.023 + 0.004 * f + 0.004 * mDelta + 0.004 * fatExtra + 0.003 * musShift) * skLimbR,
+        (0.028 + 0.004 * f + 0.004 * mDelta + 0.004 * fatExtra + 0.003 * musShift) * skLimbR,
+        (0.028 + 0.004 * f + 0.004 * mDelta + 0.004 * fatExtra + 0.003 * musShift) * skLimbR,
+      ],
+      isCutoff: true,
+    },
+  ];
+
+  const legLRings: SkinRing[] = [
+    {
+      id: 'hipSocket_L',
+      label: 'Left Hip Root',
+      center: [0.094 + getLegAxisOffsetX(0.865, frame) * 0.90, 0.865, -0.010],
+      axis: [-0.025, -1, 0],
+      frontRef: [0, 0, 1],
+      radii: [
+        (0.064 + 0.025 * f + 0.011 * mDelta + 0.042 * fatExtra + 0.016 * musShift) * skLimbR,
+        (0.088 + 0.028 * f + 0.016 * mDelta + 0.050 * fatExtra + 0.026 * musShift) * skLimbR,
+        (0.058 + 0.006 * f + 0.006 * mDelta + 0.004 * fatExtra + 0.004 * musShift) * skLimbR,
+        (0.060 + 0.012 * f + 0.010 * mDelta + 0.030 * fatExtra + 0.012 * musShift) * skLimbR,
+      ],
+    },
+    {
+      id: 'upperThigh_L',
+      label: 'Left Upper Thigh',
+      center: [0.092 + getLegAxisOffsetX(0.772, frame), 0.772, -0.006],
+      axis: [-0.025, -1, 0],
+      frontRef: [0, 0, 1],
+      radii: [
+        (0.064 + 0.022 * f + 0.016 * mDelta + 0.036 * fatExtra + 0.023 * musShift) * skLimbR,
+        (0.074 + 0.024 * f + 0.018 * mDelta + 0.040 * fatExtra + 0.023 * musShift) * skLimbR,
+        (0.050 + 0.007 * f + 0.007 * mDelta + 0.005 * fatExtra + 0.005 * musShift) * skLimbR,
+        (0.052 + 0.013 * f + 0.012 * mDelta + 0.034 * fatExtra + 0.026 * musShift) * skLimbR,
+      ],
+    },
+    {
+      id: 'thigh_L',
+      label: 'Left Mid Thigh',
+      center: [0.090 + getLegAxisOffsetX(0.655, frame) + frame.legPush * 0.14, 0.655, -0.006],
+      axis: [-0.025, -1, 0],
+      frontRef: [0, 0, 1],
+      radii: [
+        (0.060 + 0.020 * f + 0.018 * mDelta + 0.038 * fatExtra + 0.027 * musShift) * skLimbR,
+        (0.062 + 0.022 * f + 0.019 * mDelta + 0.041 * fatExtra + 0.027 * musShift) * skLimbR,
+        (0.044 + 0.007 * f + 0.007 * mDelta + 0.007 * fatExtra + 0.006 * musShift) * skLimbR,
+        (0.046 + 0.014 * f + 0.015 * mDelta + 0.035 * fatExtra + 0.029 * musShift) * skLimbR,
+      ],
+    },
+    {
+      id: 'lowerThigh_L',
+      label: 'Left Distal Thigh',
+      center: [0.086 + getLegAxisOffsetX(0.550, frame), 0.550, -0.008],
+      axis: [-0.025, -1, 0],
+      frontRef: [0, 0, 1],
+      radii: [
+        (0.055 + 0.016 * f + 0.016 * mDelta + 0.026 * fatExtra + 0.023 * musShift) * skLimbR,
+        (0.050 + 0.016 * f + 0.016 * mDelta + 0.026 * fatExtra + 0.023 * musShift) * skLimbR,
+        (0.044 + 0.007 * f + 0.007 * mDelta + 0.006 * fatExtra + 0.006 * musShift) * skLimbR,
+        (0.052 + 0.014 * f + 0.015 * mDelta + 0.026 * fatExtra + 0.025 * musShift) * skLimbR,
+      ],
+    },
+    {
+      id: 'knee_L',
+      label: 'Left Knee',
+      center: [0.084 + getLegAxisOffsetX(0.468, frame), 0.468, -0.010],
+      axis: [-0.01, -1, 0],
+      frontRef: [0, 0, 1],
+      radii: [
+        (0.048 + 0.012 * f + 0.009 * mDelta + 0.018 * fatExtra + 0.010 * musShift) * skLimbR,
+        (0.040 + 0.012 * f + 0.009 * mDelta + 0.018 * fatExtra + 0.010 * musShift) * skLimbR,
+        (0.042 + 0.007 * f + 0.006 * mDelta + 0.006 * fatExtra + 0.005 * musShift) * skLimbR,
+        (0.046 + 0.010 * f + 0.009 * mDelta + 0.018 * fatExtra + 0.010 * musShift) * skLimbR,
+      ],
+    },
+    {
+      id: 'calf_L',
+      label: 'Left Calf',
+      center: [0.084 + getLegAxisOffsetX(0.340, frame), 0.340, -0.018],
+      axis: [-0.01, -1, 0],
+      frontRef: [0, 0, 1],
+      radii: [
+        (0.036 + 0.010 * f + 0.009 * mDelta + 0.014 * fatExtra + 0.010 * musShift) * skLimbR,
+        (0.058 + 0.014 * f + 0.019 * mDelta + 0.024 * fatExtra + 0.025 * musShift) * skLimbR,
+        (0.044 + 0.008 * f + 0.010 * mDelta + 0.008 * fatExtra + 0.009 * musShift) * skLimbR,
+        (0.048 + 0.011 * f + 0.014 * mDelta + 0.018 * fatExtra + 0.018 * musShift) * skLimbR,
+      ],
+    },
+    {
+      id: 'lowerCalf_L',
+      label: 'Left Distal Calf',
+      center: [0.083 + getLegAxisOffsetX(0.210, frame), 0.210, -0.020],
+      axis: [-0.01, -1, 0],
+      frontRef: [0, 0, 1],
+      radii: [
+        (0.028 + 0.006 * f + 0.005 * mDelta + 0.008 * fatExtra + 0.005 * musShift) * skLimbR,
+        (0.042 + 0.008 * f + 0.007 * mDelta + 0.012 * fatExtra + 0.008 * musShift) * skLimbR,
+        (0.034 + 0.006 * f + 0.005 * mDelta + 0.006 * fatExtra + 0.005 * musShift) * skLimbR,
+        (0.036 + 0.006 * f + 0.006 * mDelta + 0.008 * fatExtra + 0.006 * musShift) * skLimbR,
+      ],
+    },
+    {
+      id: 'ankleCut_L',
+      label: 'Left Ankle Cutoff',
+      center: [0.082 + getLegAxisOffsetX(0.086, frame), 0.086, -0.024],
+      axis: [-0.01, -1, 0],
+      frontRef: [0, 0, 1],
+      radii: [
+        (0.023 + 0.005 * f + 0.004 * mDelta + 0.005 * fatExtra + 0.003 * musShift) * skLimbR,
+        (0.034 + 0.005 * f + 0.004 * mDelta + 0.006 * fatExtra + 0.003 * musShift) * skLimbR,
+        (0.029 + 0.005 * f + 0.004 * mDelta + 0.005 * fatExtra + 0.003 * musShift) * skLimbR,
+        (0.029 + 0.005 * f + 0.004 * mDelta + 0.005 * fatExtra + 0.003 * musShift) * skLimbR,
+      ],
+      isCutoff: true,
+    },
+  ];
+
+  if (Math.abs(frameDelta) > 1e-4) {
+    for (const r of torso.rings) {
+      const isNeck = r.id === 'neckBase' || r.id === 'neckCut';
+      const rx = isNeck ? 1.0 + frameDelta * 0.35 : skX;
+      const rz = isNeck ? 1.0 + frameDelta * 0.25 : skZ;
+      r.radii = [r.radii[0] * rz, r.radii[1] * rz, r.radii[2] * rx, r.radii[3] * rx];
+      if (r.diagRadii) {
+        const dScale = Math.hypot(rx, rz) / Math.SQRT2;
+        r.diagRadii = [
+          r.diagRadii[0] * dScale,
+          r.diagRadii[1] * dScale,
+          r.diagRadii[2] * dScale,
+          r.diagRadii[3] * dScale,
+        ];
+      }
+    }
+  }
+
+  const armL: SkinBranch = {
+    id: 'skin_arm_L',
+    label: 'Left Arm Envelope',
+    side: 'L',
+    mirrorId: 'skin_arm_R',
+    capStart: true,
+    capEnd: true,
+    rings: armLRings,
+  };
+
+  const armR: SkinBranch = {
+    id: 'skin_arm_R',
+    label: 'Right Arm Envelope',
+    side: 'R',
+    mirrorId: 'skin_arm_L',
+    capStart: true,
+    capEnd: true,
+    rings: mirrorRings(armLRings),
+  };
+
+  const legL: SkinBranch = {
+    id: 'skin_leg_L',
+    label: 'Left Leg Envelope',
+    side: 'L',
+    mirrorId: 'skin_leg_R',
+    capStart: true,
+    capEnd: true,
+    rings: legLRings,
+  };
+
+  const legR: SkinBranch = {
+    id: 'skin_leg_R',
+    label: 'Right Leg Envelope',
+    side: 'R',
+    mirrorId: 'skin_leg_L',
+    capStart: true,
+    capEnd: true,
+    rings: mirrorRings(legLRings),
+  };
+
+  return [torso, armL, armR, legL, legR];
+}

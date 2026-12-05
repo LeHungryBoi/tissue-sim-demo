@@ -1,0 +1,150 @@
+name: Cleanup old source exports and artifacts
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - source-export.config.json
+      - .github/workflows/export-latest.yml
+      - .github/workflows/export-commit.yml
+      - .github/workflows/cleanup-exports.yml
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: tissue-sim-export-cleanup
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    name: Enforce export retention policy
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository configuration
+        uses: actions/checkout@v7
+
+      - name: Delete old workflow runs and their artifacts
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const fs = require("fs");
+            const config = JSON.parse(fs.readFileSync("source-export.config.json", "utf8"));
+            const { owner, repo } = context.repo;
+            const budgetBytes = Number(config.storage_budget_mb) * 1024 * 1024;
+            const activeStatuses = new Set(["queued", "in_progress", "waiting", "requested", "pending"]);
+            const deletions = new Map();
+            const retainedByChannel = [];
+
+            async function getRuns(workflowFile) {
+              const runs = await github.paginate(
+                github.rest.actions.listWorkflowRuns,
+                { owner, repo, workflow_id: workflowFile, per_page: 100 }
+              );
+              return runs
+                .filter(run => run.id !== context.runId && !activeStatuses.has(run.status))
+                .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+            }
+
+            function markForDeletion(run, reason) {
+              if (!deletions.has(run.id)) {
+                deletions.set(run.id, { run, reasons: [] });
+              }
+              deletions.get(run.id).reasons.push(reason);
+            }
+
+            for (const [channelName, channel] of Object.entries(config.channels)) {
+              const runs = await getRuns(channel.workflow_file);
+              const keep = Math.max(1, Number(channel.keep_latest_runs) || 1);
+              const retained = runs.slice(0, keep);
+              const expired = runs.slice(keep);
+
+              for (const run of expired) {
+                markForDeletion(run, channelName + " channel count limit");
+              }
+
+              for (const run of retained) {
+                const artifacts = await github.paginate(
+                  github.rest.actions.listWorkflowRunArtifacts,
+                  { owner, repo, run_id: run.id, per_page: 100 }
+                );
+                const sizeBytes = artifacts
+                  .filter(artifact => !artifact.expired)
+                  .reduce((sum, artifact) => sum + Number(artifact.size_in_bytes || 0), 0);
+
+                retainedByChannel.push({
+                  channel: channelName,
+                  run,
+                  sizeBytes
+                });
+              }
+
+              core.info(
+                channelName + ": found " + runs.length +
+                " completed runs; retaining up to " + keep + " before budget enforcement."
+              );
+            }
+
+            const maintenance = config.maintenance || {};
+            const maintenanceRuns = await getRuns(maintenance.workflow_file || "cleanup-exports.yml");
+            const maintenanceKeep = Math.max(1, Number(maintenance.keep_latest_runs) || 1);
+            for (const run of maintenanceRuns.slice(maintenanceKeep)) {
+              markForDeletion(run, "maintenance history limit");
+            }
+
+            let totalBytes = retainedByChannel.reduce((sum, item) => sum + item.sizeBytes, 0);
+            core.info(
+              "Retained export artifacts total: " + totalBytes +
+              " bytes; configured budget: " + budgetBytes + " bytes."
+            );
+
+            const channelCounts = {};
+            for (const item of retainedByChannel) {
+              channelCounts[item.channel] = (channelCounts[item.channel] || 0) + 1;
+            }
+
+            const oldestFirst = [...retainedByChannel].sort(
+              (a, b) => Date.parse(a.run.created_at) - Date.parse(b.run.created_at)
+            );
+
+            for (const item of oldestFirst) {
+              if (totalBytes <= budgetBytes) break;
+              if (channelCounts[item.channel] <= 1) continue;
+              if (item.sizeBytes <= 0) continue;
+
+              markForDeletion(item.run, "combined artifact storage budget");
+              channelCounts[item.channel] -= 1;
+              totalBytes -= item.sizeBytes;
+            }
+
+            if (totalBytes > budgetBytes) {
+              core.warning(
+                "The newest retained export(s) alone exceed the configured artifact budget. " +
+                "They were preserved rather than deleting the only current copy."
+              );
+            }
+
+            let deleted = 0;
+            for (const [runId, entry] of deletions) {
+              try {
+                await github.rest.actions.deleteWorkflowRun({
+                  owner,
+                  repo,
+                  run_id: runId
+                });
+                deleted += 1;
+                core.info(
+                  "Deleted run " + runId + " (" + entry.run.name + "): " +
+                  [...new Set(entry.reasons)].join(", ") +
+                  ". GitHub also removes its artifacts and logs."
+                );
+              } catch (error) {
+                core.warning("Could not delete run " + runId + ": " + error.message);
+              }
+            }
+
+            core.info("Cleanup complete. Deleted " + deleted + " workflow runs.");

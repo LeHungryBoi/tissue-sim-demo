@@ -1,0 +1,381 @@
+import * as THREE from 'three';
+import { deformFasciaMesh } from '../anatomy/fascia';
+import {
+  deformMuscleMeshData,
+  prepareMuscleBoneDualQuats,
+  resetMuscleSimBuffers,
+  stepMuscleSimulation,
+} from '../anatomy/musclePhysics';
+import { evaluateRunPose } from '../anatomy/runCycle';
+import {
+  computeCyclePoke,
+  deformSkinMesh,
+  resetFatSimBuffers,
+  type ActivePokeInput,
+  type FatSimBuffers,
+} from '../anatomy/softBody';
+import {
+  createLegacyFatSimBuffers,
+  DEFAULT_LEGACY_FAT_PHYSICS,
+  resetLegacyFatSimBuffers,
+  type LegacyFatSimBuffers,
+} from '../anatomy/legacySoftBody';
+import { stepLegacyFatSimulationWithFallback } from '../anatomy/legacyWebGpuSoftBody';
+import { stepFatSimulationWithFallback } from '../anatomy/webgpuSoftBody';
+import type { AnatomyViewportSceneRuntime } from '../components/viewportRuntimeTypes';
+import {
+  rebuildGpuSimulationsForRuntime,
+  syncInstancedVoxelsFromBuffers,
+} from '../components/viewportSimLifecycle';
+import type { Viewport3DProps } from '../components/viewportTypes';
+
+export interface FrameStepScratch {
+  tmpVecA: THREE.Vector3;
+  tmpVecB: THREE.Vector3;
+  tmpDir: THREE.Vector3;
+  tmpMid: THREE.Vector3;
+  tmpMat4: THREE.Matrix4;
+  upVec: THREE.Vector3;
+}
+
+export function createFrameStepScratch(): FrameStepScratch {
+  return {
+    tmpVecA: new THREE.Vector3(),
+    tmpVecB: new THREE.Vector3(),
+    tmpDir: new THREE.Vector3(),
+    tmpMid: new THREE.Vector3(),
+    tmpMat4: new THREE.Matrix4(),
+    upVec: new THREE.Vector3(0, 1, 0),
+  };
+}
+
+export interface StepAnatomyViewportFrameOptions {
+  sr: AnatomyViewportSceneRuntime;
+  getProps: () => Viewport3DProps;
+  isDisposed: () => boolean;
+  interactivePoke: ActivePokeInput | null;
+  dt: number;
+  isSoftwareGl: boolean;
+  scratch: FrameStepScratch;
+}
+
+export async function stepAnatomyViewportFrame({
+  sr,
+  getProps,
+  isDisposed,
+  interactivePoke,
+  dt,
+  isSoftwareGl,
+  scratch,
+}: StepAnatomyViewportFrameOptions): Promise<void> {
+  const p = getProps();
+  const { tmpVecA, tmpVecB, tmpDir, tmpMid, tmpMat4, upVec } = scratch;
+
+  // Switch solvers without mixing simulation histories or retaining the inactive GPU backend.
+  if (p.fatSolver !== sr.activeFatSolver) {
+    resetFatSimBuffers(sr.simBuffers);
+    if (sr.legacySimBuffers) resetLegacyFatSimBuffers(sr.legacySimBuffers);
+    rebuildGpuSimulationsForRuntime(sr, p.voxels, p.bones.length, p.fatSolver);
+  }
+
+  if (p.fatSolver === 'legacy' && !sr.legacySimBuffers) {
+    sr.legacySimBuffers = createLegacyFatSimBuffers(p.voxels);
+  }
+
+  const simDt = isSoftwareGl ? 0.032 : Math.min(Math.max(dt, 0.001), 0.05);
+  const runActive =
+    p.runSettings.playing &&
+    (p.mode === 'preview' || p.mode === 'armature' || p.mode === 'inspect');
+
+  // Optional runner oval locomotion: track camera alongside the runner in world space
+  if (sr.characterRoot) {
+    const editingMode = p.mode === 'muscle' || p.mode === 'skin' || p.mode === 'paint';
+    if (runActive) {
+      sr.travelPhase = (sr.travelPhase + simDt * p.runSettings.speed * 0.22) % (Math.PI * 2);
+      const theta = sr.travelPhase;
+      const x = 5.5 * (1 - Math.cos(theta));
+      const z = -4.4 * Math.sin(theta);
+      const deltaX = x - sr.characterRoot.position.x;
+      const deltaZ = z - sr.characterRoot.position.z;
+
+      sr.characterRoot.position.set(x, 0, z);
+      sr.characterRoot.rotation.y = Math.atan2(
+        5.5 * Math.sin(theta),
+        -4.4 * Math.cos(theta),
+      );
+      sr.controls.target.x += deltaX;
+      sr.controls.target.z += deltaZ;
+      sr.camera.position.x += deltaX;
+      sr.camera.position.z += deltaZ;
+      sr.camera.lookAt(sr.controls.target);
+    } else if (editingMode) {
+      const deltaX = -sr.characterRoot.position.x;
+      const deltaZ = -sr.characterRoot.position.z;
+      sr.characterRoot.position.set(0, 0, 0);
+      sr.characterRoot.rotation.set(0, 0, 0);
+      sr.controls.target.x += deltaX;
+      sr.controls.target.z += deltaZ;
+      sr.camera.position.x += deltaX;
+      sr.camera.position.z += deltaZ;
+      sr.camera.lookAt(sr.controls.target);
+    }
+    sr.characterRoot.updateMatrixWorld(true);
+  }
+
+  const cyclePokeActive = p.mode === 'preview' && p.poke.preset !== 'none';
+  const manualPoke = p.mode === 'preview' ? interactivePoke : null;
+  const manualPokeActive = Boolean(manualPoke && manualPoke.active);
+  const simActive =
+    runActive || cyclePokeActive || manualPokeActive || sr.tissueSettling;
+
+  const transitioningToRest = !simActive && sr.wasSimActive;
+  if (transitioningToRest) {
+    if (p.fatSolver === 'legacy' && sr.legacySimBuffers) {
+      resetLegacyFatSimBuffers(sr.legacySimBuffers);
+    } else {
+      resetFatSimBuffers(sr.simBuffers);
+    }
+    resetMuscleSimBuffers(sr.muscleSimBuffers);
+    sr.tissueSettling = false;
+  }
+
+  if (runActive) {
+    sr.runPhase += simDt * p.runSettings.speed * 8.8;
+    sr.pokePhase = sr.runPhase;
+  } else if (cyclePokeActive) {
+    sr.pokePhase += simDt * 5.6;
+  } else if (!simActive && !sr.wasSimActive) {
+    sr.pokeProbeGroup.visible = false;
+    return;
+  }
+  sr.wasSimActive = simActive;
+
+  const pose = evaluateRunPose(sr.rigCache, sr.runPhase, runActive);
+
+  const activePoke: ActivePokeInput | null = manualPokeActive
+    ? manualPoke
+    : cyclePokeActive
+      ? computeCyclePoke(
+          p.poke.preset,
+          sr.pokePhase,
+          p.poke.force,
+          p.bones,
+          pose.boneSkinMatrices,
+          p.bodyFat,
+        )
+      : null;
+
+  if (activePoke) {
+    sr.pokeProbeGroup.visible = true;
+    sr.pokeProbeGroup.position.set(
+      activePoke.probePos[0] - activePoke.dir[0] * 0.022,
+      activePoke.probePos[1] - activePoke.dir[1] * 0.022,
+      activePoke.probePos[2] - activePoke.dir[2] * 0.022,
+    );
+    tmpVecA.set(
+      activePoke.probePos[0] + activePoke.dir[0],
+      activePoke.probePos[1] + activePoke.dir[1],
+      activePoke.probePos[2] + activePoke.dir[2],
+    );
+    sr.pokeProbeGroup.lookAt(tmpVecA);
+  } else {
+    sr.pokeProbeGroup.visible = false;
+  }
+
+  stepMuscleSimulation(
+    sr.muscleSimBuffers,
+    p.muscles,
+    p.joints,
+    p.bones,
+    pose.boneSkinMatrices,
+    sr.osteoProxies,
+    simDt,
+    p.runSettings.jiggleScale,
+    runActive,
+    activePoke,
+  );
+
+  const frameVoxels = p.voxels;
+  const frameSimGen = sr.simGeneration;
+  const activeSimBuffers: FatSimBuffers | LegacyFatSimBuffers =
+    p.fatSolver === 'legacy' ? sr.legacySimBuffers! : sr.simBuffers;
+  const effectiveJiggle =
+    sr.variant === 'runner'
+      ? p.runSettings.jiggleScale * Math.pow(1 / Math.max(1, p.runSettings.speed), 1.25)
+      : p.runSettings.jiggleScale;
+
+  let maxDisp = 0;
+  if (p.fatSolver === 'legacy') {
+    const backend = sr.legacyWebGpuFailed ? null : await sr.legacyWebGpuSimulation;
+    if (
+      isDisposed() ||
+      sr.simGeneration !== frameSimGen ||
+      getProps().voxels !== frameVoxels ||
+      !sr.legacySimBuffers ||
+      sr.legacySimBuffers.voxelCount !== frameVoxels.length
+    ) {
+      return;
+    }
+    const result = await stepLegacyFatSimulationWithFallback(
+      backend,
+      sr.legacySimBuffers,
+      frameVoxels,
+      pose.boneSkinMatrices,
+      pose.boneCenters,
+      simDt,
+      effectiveJiggle,
+      runActive,
+      { ...p.fatPhysics, bulge: p.legacyBulge ?? DEFAULT_LEGACY_FAT_PHYSICS.bulge },
+      activePoke,
+    );
+    maxDisp = result.maxDisp;
+    if (result.webGpuFailed) sr.legacyWebGpuFailed = true;
+  } else {
+    const backend = sr.webGpuFailed ? null : await sr.webGpuSimulation;
+    if (
+      isDisposed() ||
+      sr.simGeneration !== frameSimGen ||
+      getProps().voxels !== frameVoxels ||
+      sr.simBuffers.voxelCount !== frameVoxels.length
+    ) {
+      return;
+    }
+    const result = await stepFatSimulationWithFallback(
+      backend,
+      sr.simBuffers,
+      frameVoxels,
+      pose.boneSkinMatrices,
+      pose.boneCenters,
+      simDt,
+      effectiveJiggle,
+      runActive,
+      p.fatPhysics,
+      activePoke,
+      sr.muscleSimBuffers,
+    );
+    maxDisp = result.maxDisp;
+    if (result.webGpuFailed) sr.webGpuFailed = true;
+  }
+
+  if (isDisposed() || sr.simGeneration !== frameSimGen || getProps().voxels !== frameVoxels) {
+    return;
+  }
+  sr.tissueSettling =
+    maxDisp > 0.0005 && (cyclePokeActive || manualPokeActive || sr.tissueSettling || runActive);
+
+  if (sr.skinMesh && sr.skinPosBuffer && sr.skinNormBuffer) {
+    deformSkinMesh(
+      p.unifiedSkin,
+      pose.boneSkinMatrices,
+      p.fatSolver === 'legacy' ? activeSimBuffers.voxelDisp : sr.simBuffers.skinDisp,
+      sr.skinPosBuffer,
+      sr.skinNormBuffer,
+      simActive,
+    );
+    const geo = sr.skinMesh.geometry;
+    (geo.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+    (geo.attributes.normal as THREE.BufferAttribute).needsUpdate = true;
+    if (
+      p.mode === 'inspect' &&
+      p.inspectedVertexIdx !== null &&
+      p.inspectedVertexIdx !== undefined
+    ) {
+      const vi = p.inspectedVertexIdx;
+      if (vi >= 0 && vi * 3 + 2 < sr.skinPosBuffer.length) {
+        sr.inspectMarker.position.set(
+          sr.skinPosBuffer[vi * 3],
+          sr.skinPosBuffer[vi * 3 + 1],
+          sr.skinPosBuffer[vi * 3 + 2],
+        );
+        sr.inspectMarker.visible = true;
+      }
+    }
+  }
+
+  if (
+    sr.fasciaMesh &&
+    sr.fasciaPosBuffer &&
+    sr.fasciaNormBuffer &&
+    p.unifiedFascia &&
+    (p.layers.fascia || transitioningToRest)
+  ) {
+    deformFasciaMesh(
+      p.unifiedFascia,
+      pose.boneSkinMatrices,
+      sr.muscleSimBuffers,
+      p.fatSolver === 'legacy' ? activeSimBuffers.voxelDisp : sr.simBuffers.skinDisp,
+      sr.fasciaPosBuffer,
+      sr.fasciaNormBuffer,
+      simActive,
+    );
+    const fGeo = sr.fasciaMesh.geometry;
+    (fGeo.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+    (fGeo.attributes.normal as THREE.BufferAttribute).needsUpdate = true;
+  }
+
+  if (p.layers.skeleton || transitioningToRest) {
+    for (const j of p.joints) {
+      const pos = pose.jointPositions.get(j.id);
+      const jm = sr.jointMeshes.get(j.id);
+      if (pos && jm) {
+        jm.sphere.position.set(pos[0], pos[1], pos[2]);
+        if (jm.cuff) jm.cuff.position.set(pos[0], pos[1], pos[2]);
+      }
+    }
+    for (const bm of sr.boneMeshes) {
+      const a = pose.jointPositions.get(bm.bone.from);
+      const c = pose.jointPositions.get(bm.bone.to);
+      if (!a || !c) continue;
+      tmpVecA.set(a[0], a[1], a[2]);
+      tmpVecB.set(c[0], c[1], c[2]);
+      tmpDir.subVectors(tmpVecB, tmpVecA);
+      const len = tmpDir.length();
+      if (len > 1e-5) {
+        tmpMid.addVectors(tmpVecA, tmpVecB).multiplyScalar(0.5);
+        bm.cyl.position.copy(tmpMid);
+        bm.cyl.scale.set(bm.bone.radius, len, bm.bone.radius);
+        tmpDir.multiplyScalar(1 / len);
+        bm.cyl.quaternion.setFromUnitVectors(upVec, tmpDir);
+      }
+    }
+    for (const om of sr.osteoMeshes) {
+      om.mesh.matrix.fromArray(pose.boneSkinMatrices, om.boneIndex * 16);
+      om.mesh.matrixWorldNeedsUpdate = true;
+    }
+  }
+
+  if (p.layers.muscles || transitioningToRest) {
+    if (simActive) prepareMuscleBoneDualQuats(pose.boneSkinMatrices);
+    for (let i = 0; i < p.muscles.length; i++) {
+      const mus = p.muscles[i];
+      const entry = sr.muscleMeshes.get(mus.id);
+      if (!entry) continue;
+      deformMuscleMeshData(
+        entry.restData,
+        i,
+        mus,
+        sr.boneIndexById,
+        pose.boneSkinMatrices,
+        sr.muscleSimBuffers,
+        entry.posBuffer,
+        entry.normBuffer,
+        simActive,
+        true,
+      );
+      const mGeo = entry.mesh.geometry;
+      (mGeo.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+      (mGeo.attributes.normal as THREE.BufferAttribute).needsUpdate = true;
+    }
+  }
+
+  const fatVisible =
+    p.layers.fat && (p.skinOpacity < 0.98 || !p.layers.skin) && (p.fatOpacity ?? 1) > 0.01;
+  if (fatVisible) {
+    syncInstancedVoxelsFromBuffers(
+      sr.voxelInstanced,
+      activeSimBuffers.voxelWorldPos,
+      activeSimBuffers.voxelCount,
+      tmpMat4,
+    );
+  }
+}

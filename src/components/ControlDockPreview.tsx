@@ -1,0 +1,263 @@
+import { Pause, Play, RotateCcw } from 'lucide-react';
+import type { PokePreset } from '../anatomy';
+import type { ControlDockProps } from './ControlDock';
+
+export function ControlDockPreview({ ...props }: Pick<ControlDockProps, 'runSettings' | 'onUpdateRunSettings' | 'bodyFat' | 'onChangeBodyFat' | 'muscleMass' | 'onChangeMuscleMass' | 'skeletonScale' | 'onChangeSkeletonScale' | 'poke' | 'onUpdatePoke' | 'onResetAll' | 'fatPhysics' | 'onUpdateFatPhysics' | 'fatSolver' | 'onChangeFatSolver' | 'legacyBulge' | 'onChangeLegacyBulge'>) {
+  const {
+    runSettings,
+    onUpdateRunSettings,
+    bodyFat,
+    onChangeBodyFat,
+    muscleMass,
+    onChangeMuscleMass,
+    skeletonScale,
+    onChangeSkeletonScale,
+    poke,
+    onUpdatePoke,
+    onResetAll,
+    fatPhysics,
+    onUpdateFatPhysics,
+    fatSolver,
+    onChangeFatSolver,
+    legacyBulge,
+    onChangeLegacyBulge,
+  } = props;
+  return (
+          <div className="space-y-2.5 text-xs text-slate-300">
+            {/* Animation & Cycle Poke Row */}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => onUpdateRunSettings({ playing: !runSettings.playing })}
+                  aria-pressed={runSettings.playing}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md font-medium transition-colors whitespace-nowrap shrink-0 ${
+                    runSettings.playing
+                      ? 'bg-[#e58a3c] text-[#14171d] font-semibold'
+                      : 'bg-white/10 text-slate-200 hover:bg-white/16'
+                  }`}
+                >
+                  {runSettings.playing ? (
+                    <Pause className="w-3.5 h-3.5" />
+                  ) : (
+                    <Play className="w-3.5 h-3.5" />
+                  )}
+                  <span>{runSettings.playing ? 'Pause Run' : 'Play Run'}</span>
+                </button>
+
+                <label className="flex items-center gap-1.5 text-slate-200 whitespace-nowrap">
+                  <span>Body Fat</span>
+                  <input
+                    type="range"
+                    aria-label="Body Fat"
+                    min={0}
+                    max={2}
+                    step={0.02}
+                    value={bodyFat}
+                    onChange={(e) => onChangeBodyFat(parseFloat(e.target.value))}
+                    className="studio-slider w-12"
+                  />
+                  <span className="font-mono-num text-slate-400 w-9 text-right">
+                    {Math.round(bodyFat * 100)}%
+                  </span>
+                </label>
+
+                <label className="flex items-center gap-1.5 text-slate-200 whitespace-nowrap">
+                  <span>Muscle</span>
+                  <input
+                    type="range"
+                    aria-label="Muscle"
+                    min={0}
+                    max={2}
+                    step={0.02}
+                    value={muscleMass}
+                    onChange={(e) => onChangeMuscleMass(parseFloat(e.target.value))}
+                    className="studio-slider w-11"
+                  />
+                  <span className="font-mono-num text-slate-400 w-9 text-right">
+                    {Math.round(muscleMass * 100)}%
+                  </span>
+                </label>
+
+                <label className="flex items-center gap-1.5 text-slate-200 whitespace-nowrap">
+                  <span>Skeleton</span>
+                  <input
+                    type="range"
+                    aria-label="Skeleton Scale"
+                    min={0.80}
+                    max={1.35}
+                    step={0.02}
+                    value={skeletonScale}
+                    onChange={(e) => onChangeSkeletonScale(parseFloat(e.target.value))}
+                    className="studio-slider w-11"
+                  />
+                  <span className="font-mono-num text-slate-400 w-9 text-right">
+                    {Math.round(skeletonScale * 100)}%
+                  </span>
+                </label>
+
+                <label className="flex items-center gap-1.5 text-slate-200 whitespace-nowrap">
+                  <span>Speed</span>
+                  <input
+                    type="range"
+                    aria-label="Run Speed"
+                    min={0.4}
+                    max={2.0}
+                    step={0.05}
+                    value={runSettings.speed}
+                    onChange={(e) =>
+                      onUpdateRunSettings({ speed: parseFloat(e.target.value) })
+                    }
+                    className="studio-slider w-11"
+                  />
+                  <span className="font-mono-num text-slate-400 w-9 text-right">
+                    {runSettings.speed.toFixed(2)}x
+                  </span>
+                </label>
+
+                <label className="flex items-center gap-1.5 text-slate-200 whitespace-nowrap">
+                  <span>Poke</span>
+                  <select
+                    aria-label="Poke Cycle"
+                    value={poke.preset}
+                    onChange={(e) => onUpdatePoke({ preset: e.target.value as PokePreset })}
+                    className="bg-[#13161c] border border-white/14 rounded-md px-1.5 py-1 text-xs text-slate-100 focus-visible:outline-2 focus-visible:outline-[#e58a3c]"
+                  >
+                    <option value="none">None</option>
+                    <option value="belly">Belly Poke</option>
+                    <option value="chest">Chest Poke</option>
+                    <option value="glute">Glute Poke</option>
+                    <option value="thigh">Thigh Poke</option>
+                  </select>
+                </label>
+
+                <label className="flex items-center gap-1.5 text-slate-200 whitespace-nowrap">
+                  <span>Force</span>
+                  <input
+                    type="range"
+                    aria-label="Poke Force"
+                    min={0.02}
+                    max={0.085}
+                    step={0.005}
+                    value={poke.force}
+                    onChange={(e) => onUpdatePoke({ force: parseFloat(e.target.value) })}
+                    className="studio-slider w-11"
+                  />
+                  <span className="font-mono-num text-slate-400 w-9 text-right">
+                    {(poke.force * 100).toFixed(1)}cm
+                  </span>
+                </label>
+              </div>
+
+              <button
+                type="button"
+                onClick={onResetAll}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-white/8 hover:bg-white/14 text-slate-200 transition-colors whitespace-nowrap shrink-0"
+              >
+                <RotateCcw className="w-3 h-3" />
+                <span>Reset Body</span>
+              </button>
+            </div>
+
+            {/* Viscoelastic Fat Tissue Physics Row */}
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-white/8">
+              <div className="flex flex-wrap items-center gap-4">
+                <label className="flex items-center gap-2 text-slate-200 whitespace-nowrap">
+                  <span>Solver</span>
+                  <select
+                    aria-label="Fat tissue solver"
+                    value={fatSolver}
+                    onChange={(e) => onChangeFatSolver(e.target.value as 'xpbd' | 'legacy')}
+                    className="bg-[#13161c] border border-white/14 rounded-md px-2 py-1 text-xs text-slate-100 focus-visible:outline-2 focus-visible:outline-[#e58a3c]"
+                  >
+                    <option value="xpbd">XPBD (Current)</option>
+                    <option value="legacy">Legacy (71d3f72)</option>
+                  </select>
+                </label>
+
+                <label className="flex items-center gap-2 text-slate-200 whitespace-nowrap">
+                  <span>Softness</span>
+                  <input
+                    type="range"
+                    aria-label="Softness"
+                    min={0}
+                    max={3.0}
+                    step={0.05}
+                    value={fatPhysics.softness}
+                    onChange={(e) =>
+                      onUpdateFatPhysics({ softness: parseFloat(e.target.value) })
+                    }
+                    className="studio-slider w-16"
+                  />
+                  <span className="font-mono-num text-slate-400 w-9 text-right">
+                    {fatPhysics.softness.toFixed(2)}x
+                  </span>
+                </label>
+
+                <label className="flex items-center gap-2 text-slate-200 whitespace-nowrap">
+                  <span>Damping</span>
+                  <input
+                    type="range"
+                    aria-label="Damping"
+                    min={0.05}
+                    max={1.5}
+                    step={0.05}
+                    value={fatPhysics.damping}
+                    onChange={(e) =>
+                      onUpdateFatPhysics({ damping: parseFloat(e.target.value) })
+                    }
+                    className="studio-slider w-16"
+                  />
+                  <span className="font-mono-num text-slate-400 w-8 text-right">
+                    {fatPhysics.damping.toFixed(2)}
+                  </span>
+                </label>
+
+                {fatSolver !== 'legacy' && (
+                  <label className="flex items-center gap-2 text-slate-200 whitespace-nowrap">
+                    <span>Tissue Coupling</span>
+                    <input
+                      type="range"
+                      aria-label="Tissue Coupling"
+                      min={0}
+                      max={1}
+                      step={0.05}
+                      value={fatPhysics.coupling}
+                      onChange={(e) =>
+                        onUpdateFatPhysics({ coupling: parseFloat(e.target.value) })
+                      }
+                      className="studio-slider w-16"
+                    />
+                    <span className="font-mono-num text-slate-400 w-9 text-right">
+                      {Math.round(fatPhysics.coupling * 100)}%
+                    </span>
+                  </label>
+                )}
+
+                {fatSolver === 'legacy' && (
+                  <label className="flex items-center gap-2 text-slate-200 whitespace-nowrap">
+                    <span>Bulge</span>
+                    <input
+                      type="range"
+                      min={0}
+                      max={1}
+                      step={0.05}
+                      value={legacyBulge}
+                      onChange={(e) => onChangeLegacyBulge(parseFloat(e.target.value))}
+                      className="studio-slider w-16"
+                    />
+                    <span className="font-mono-num text-slate-400 w-9 text-right">
+                      {Math.round(legacyBulge * 100)}%
+                    </span>
+                  </label>
+                )}
+
+              </div>
+
+              <span className="text-slate-400 whitespace-nowrap hidden xl:inline">
+                LMB Skin Poke · MMB Pan · RMB Orbit
+              </span>
+            </div>
+          </div>
+  );
+}

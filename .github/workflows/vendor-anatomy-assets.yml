@@ -1,0 +1,82 @@
+name: Bundle anatomy reference assets
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/vendor-anatomy-assets.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: bundle-anatomy-reference-assets
+  cancel-in-progress: false
+
+jobs:
+  bundle:
+    name: Download and validate Z-Anatomy
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 1
+
+      - name: Download and validate Z-Anatomy
+        shell: bash
+        run: |
+          set -euo pipefail
+          ROOT="research/anatomy/assets"
+          mkdir -p "$ROOT/z-anatomy"
+
+          curl --fail --location --retry 3 --retry-delay 2 \
+            "https://raw.githubusercontent.com/Z-Anatomy/Models-of-human-anatomy/master/Z-Anatomy.zip" \
+            -o "$ROOT/z-anatomy/Z-Anatomy.zip"
+          curl --fail --location --retry 3 --retry-delay 2 \
+            "https://raw.githubusercontent.com/Z-Anatomy/Models-of-human-anatomy/master/License.txt" \
+            -o "$ROOT/z-anatomy/UPSTREAM-LICENSE.txt"
+
+          ZIP="$ROOT/z-anatomy/Z-Anatomy.zip"
+          bytes="$(stat -c '%s' "$ZIP")"
+          if (( bytes < 1000000 || bytes >= 100000000 )); then
+            echo "::error::Unexpected Z-Anatomy archive size: $bytes bytes"
+            exit 1
+          fi
+
+          # Check archive integrity and print its actual contents for inspection.
+          unzip -tq "$ZIP"
+          entry_count="$(unzip -Z1 "$ZIP" | awk 'NF { count++ } END { print count+0 }')"
+          if (( entry_count < 2 )); then
+            echo "::error::Z-Anatomy archive contains too few entries: $entry_count"
+            exit 1
+          fi
+          echo "Z-Anatomy archive: $bytes bytes, $entry_count entries"
+          echo "First 100 archive entries:"
+          unzip -Z1 "$ZIP" | sed -n '1,100p'
+
+          (
+            cd "$ROOT"
+            sha256sum z-anatomy/UPSTREAM-LICENSE.txt z-anatomy/Z-Anatomy.zip
+          ) > "$ROOT/SHA256SUMS.txt"
+
+          echo "Bundled assets:"
+          du -ah "$ROOT" | sort -h
+
+      - name: Commit assets to main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add research/anatomy/assets
+          if git diff --cached --quiet; then
+            echo "Reference assets are already up to date."
+            exit 0
+          fi
+          git commit -m "Bundle Z-Anatomy reference asset"
+          git push origin HEAD:main

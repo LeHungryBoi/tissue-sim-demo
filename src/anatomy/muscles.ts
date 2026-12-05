@@ -1,0 +1,406 @@
+import { clamp, dist3, dot3, len3, normalize3, sub3 } from './math';
+import { getMuscleStationFrames } from './muscleGeometry';
+import { buildBaselineMuscleTemplates } from './musclePresets';
+import {
+  BASE_HIP_X,
+  BASE_SHOULDER_X,
+  BASE_SPINE_THORAX_Z,
+  computeSkeletonFrameParams,
+  createDefaultSkeleton,
+  createOsteologyProxies,
+  evaluateOsteologySDF,
+  getArmAxisOffsetX,
+  getJointMap,
+  getLegAxisOffsetX,
+  mapMuscleMassToDelta,
+} from './skeleton';
+import type { MuscleDef, SkeletonBone, SkeletonJoint, Vec3 } from './types';
+
+export const BASE_BICEP_FRONT_RADIUS = 0.021;
+
+/**
+ * Deep intracavitary, interosseous, and sub-osteological muscles whose anatomical seats lie inside
+ * or flush against the ribcage, pelvic basin, anterior scapula, spine groove, or limb bones and
+ * must not be pushed outward by the coarse osteology clearance SDF.
+ */
+const DEEP_OSTEOLOGY_ATTACHED_IDS = new Set([
+  'diaphragm',
+  'transversusThoracis',
+  'intercostalExt',
+  'intercostalPost',
+  'subclavius',
+  'subscapularis',
+  'supraspinatus',
+  'quadratusLumborum',
+  'multifidus',
+  'spinalis',
+  'psoasMajor',
+  'iliacus',
+  'obturatorInt',
+  'obturatorExt',
+  'piriformis',
+  'quadratusFem',
+  'pelvicFloor',
+  'pectineus',
+  'gluteMin',
+  'vastusInt',
+  'popliteus',
+  'tibialisPost',
+  'flexDigLong',
+  'flexHalLong',
+  'extHalLong',
+  'fibularisBrev',
+  'supinator',
+  'pronatorQuad',
+  'flexDigProf',
+  'flexPollicisLong',
+]);
+
+function getBaseMuscleKey(id: string): string {
+  return id.replace(/_[LRC]$/, '');
+}
+
+export function isDeepOsteologyMuscle(id: string): boolean {
+  return DEEP_OSTEOLOGY_ATTACHED_IDS.has(getBaseMuscleKey(id));
+}
+
+/**
+ * Resolves any mild deep-bone intersection at rest by pushing station centers radially outward
+ * from the active scaled osteological proxies (ribcage, pelvis, scapulae, spine, long bones)
+ * so superficial muscles drape cleanly over bones at every body size.
+ */
+function ensureOsteologicalClearance(
+  muscles: MuscleDef[],
+  joints: SkeletonJoint[],
+  bones: SkeletonBone[],
+): MuscleDef[] {
+  const jointMap = getJointMap(joints);
+  const osteo = createOsteologyProxies(joints);
+  const eps = 0.006;
+
+  return muscles.map((mus) => {
+    if (mus.region === 'neck' || DEEP_OSTEOLOGY_ATTACHED_IDS.has(getBaseMuscleKey(mus.id))) {
+      return mus;
+    }
+    return {
+      ...mus,
+      stations: mus.stations.map((st) => {
+        const c: Vec3 = [st.center[0], st.center[1], st.center[2]];
+        const dBone = evaluateOsteologySDF(c, bones, jointMap, osteo);
+        if (dBone >= 0.003) return st;
+
+        // Finite-difference outward normal from osteology SDF
+        const gx =
+          evaluateOsteologySDF([c[0] + eps, c[1], c[2]], bones, jointMap, osteo) -
+          evaluateOsteologySDF([c[0] - eps, c[1], c[2]], bones, jointMap, osteo);
+        const gy =
+          evaluateOsteologySDF([c[0], c[1] + eps, c[2]], bones, jointMap, osteo) -
+          evaluateOsteologySDF([c[0], c[1] - eps, c[2]], bones, jointMap, osteo);
+        const gz =
+          evaluateOsteologySDF([c[0], c[1], c[2] + eps], bones, jointMap, osteo) -
+          evaluateOsteologySDF([c[0], c[1], c[2] - eps], bones, jointMap, osteo);
+        const gLen = Math.hypot(gx, gy, gz);
+        if (gLen < 1e-5) return st;
+
+        const push = 0.004 - dBone;
+        return {
+          center: [
+            c[0] + (gx / gLen) * push,
+            c[1] + (gy / gLen) * push,
+            c[2] + (gz / gLen) * push,
+          ] as Vec3,
+          frontRef: [...st.frontRef] as Vec3,
+          radii: [...st.radii] as [number, number, number, number],
+        };
+      }),
+    };
+  });
+}
+
+const MAJOR_IDS = new Set([
+  'pec',
+  'pecClav',
+  'deltoid',
+  'deltoidAnt',
+  'deltoidPost',
+  'bicep',
+  'bicepShort',
+  'tricep',
+  'tricepLat',
+  'rectusFem',
+  'vastusLat',
+  'glute',
+  'calf',
+  'gastrocLat',
+  'soleus',
+]);
+
+const GAP_SENSITIVE_IDS = new Set([
+  'adductor',
+  'adductorLong',
+  'adductorBrev',
+  'gracilis',
+  'pectineus',
+  'vastusMed',
+  'oblique',
+  'obliqueInt',
+  'transversusAbd',
+  'sartorius',
+  'coracobrachialis',
+  'pecMinor',
+  'pelvicFloor',
+  'diaphragm',
+  'transversusThoracis',
+  'intercostalExt',
+  'intercostalPost',
+  'achilles',
+  'plantaris',
+  'pyramidalis',
+]);
+
+const DELTOID_IDS = new Set(['deltoid', 'deltoidAnt', 'deltoidPost']);
+const PUBIC_ANCHORED_LEG_IDS = new Set([
+  'adductor',
+  'adductorLong',
+  'adductorBrev',
+  'gracilis',
+  'pectineus',
+]);
+
+/**
+ * Anatomically complete human écorché musculature (219 muscles: 109 bilateral pairs + 1 midline diaphragm).
+ * Co-registered to the active scaled skeleton across `muscleMass` (0..2), `bodyFat` (0..2),
+ * and `skeletonScale` (0.75..1.40) so long bones always stay centered inside limb muscle sleeves.
+ */
+export function createDefaultMuscles(
+  muscleMass = 0.10,
+  bodyFat = 0.10,
+  skeletonScale = 1.0,
+): MuscleDef[] {
+  const m = clamp(muscleMass, 0, 2.0);
+  const delta = mapMuscleMassToDelta(m); // 0.18 at 0%, 1.0 at 10%, 3.185 at 200%
+  const deltaShift = delta - 1.0; // -0.82 .. 0.0 .. +2.185
+  const frame = computeSkeletonFrameParams(bodyFat, muscleMass, skeletonScale);
+  const { joints, bones } = createDefaultSkeleton(bodyFat, muscleMass, skeletonScale);
+
+  const rawMuscles = buildBaselineMuscleTemplates();
+  const isBaselineFrame =
+    Math.abs(deltaShift) < 1e-4 &&
+    Math.abs(frame.fatExtra) < 1e-4 &&
+    Math.abs(frame.skeletonScale - 1.0) < 1e-4;
+  if (isBaselineFrame) {
+    return ensureOsteologicalClearance(rawMuscles, joints, bones);
+  }
+
+  const majorScale =
+    deltaShift <= 0 ? clamp(1.0 + deltaShift * 0.46, 0.60, 1.0) : clamp(1.0 + deltaShift * 0.62, 1.0, 2.36);
+  const mediumScale =
+    deltaShift <= 0 ? clamp(1.0 + deltaShift * 0.36, 0.64, 1.0) : clamp(1.0 + deltaShift * 0.50, 1.0, 2.10);
+  const safeGapScale =
+    deltaShift <= 0 ? clamp(1.0 + deltaShift * 0.18, 0.75, 1.0) : clamp(1.0 + deltaShift * 0.26, 1.0, 1.58);
+
+  const scaled = rawMuscles.map((mus) => {
+    const baseKey = getBaseMuscleKey(mus.id);
+    const s = MAJOR_IDS.has(baseKey)
+      ? majorScale
+      : GAP_SENSITIVE_IDS.has(baseKey)
+        ? safeGapScale
+        : mediumScale;
+    const xSign = mus.side === 'L' ? 1 : mus.side === 'R' ? -1 : 0;
+    const frames = getMuscleStationFrames(mus);
+    const isDeltoid = DELTOID_IDS.has(baseKey);
+    const isShoulderBridge =
+      mus.region === 'shoulder' ||
+      mus.boneId === 'b_clavL' ||
+      mus.boneId === 'b_clavR' ||
+      mus.boneId === 'b_scapL' ||
+      mus.boneId === 'b_scapR' ||
+      mus.distalBoneId === 'b_upperArmL' ||
+      mus.distalBoneId === 'b_upperArmR';
+    const isPubicLeg = PUBIC_ANCHORED_LEG_IDS.has(baseKey);
+
+    return {
+      ...mus,
+      stations: mus.stations.map((st, stIdx) => {
+        let cx = st.center[0];
+        let cy = st.center[1];
+        let cz = st.center[2];
+        const absX = Math.abs(cx);
+        const stSign = cx >= 0 ? 1 : -1;
+
+        if (mus.group === 'arm') {
+          const axisOff = getArmAxisOffsetX(cy, frame);
+          if (isDeltoid) {
+            // Deltoid stations run humeral insertion [0] -> mid belly [1] -> acromion/clavicle/spine origin [2]
+            const w = stIdx === 2 ? frame.clavicleShiftX : stIdx === 1 ? axisOff * 0.94 : axisOff;
+            cx += xSign * w;
+            if (stIdx === 2) {
+              cy -= frame.musShift * 0.004;
+            }
+          } else if (baseKey === 'coracobrachialis') {
+            // Coracobrachialis runs coracoid origin [0] -> mid belly [1] -> humeral shaft [2]
+            const w =
+              stIdx === 0
+                ? frame.clavicleShiftX * 0.92
+                : stIdx === 1
+                  ? (frame.clavicleShiftX * 0.92 + axisOff) * 0.5
+                  : axisOff;
+            cx += xSign * w;
+          } else {
+            // Keep all upper-arm & forearm muscle bellies centered directly around the humerus / radius-ulna axis
+            cx += xSign * axisOff;
+          }
+          // Track subtle glenohumeral shoulder drop at proximal humeral attachments
+          if (cy > 1.24) {
+            const topW = clamp((cy - 1.24) / (1.372 - 1.24), 0, 1);
+            cy -= (frame.musShift * 0.002 + frame.fatExtra * 0.002) * topW;
+          }
+        } else if (mus.group === 'leg') {
+          const legOff = getLegAxisOffsetX(cy, frame);
+          if (isPubicLeg && stIdx === 0 && absX < 0.068) {
+            // Keep medial pubic origin anchored near pubic symphysis/pelvis scale while distal shaft follows femur
+            cx *= frame.pelvisScaleX;
+          } else if (baseKey === 'pelvicFloor') {
+            cx *= frame.pelvisScaleX;
+          } else {
+            cx += xSign * legOff;
+          }
+        } else {
+          // Torso, neck, pelvis, and shoulder-girdle bridging muscles
+          if (mus.region === 'neck') {
+            const neckScaleX = 1.0 + (frame.ribScaleX - 1.0) * 0.35;
+            cx *= neckScaleX;
+          } else if (isShoulderBridge) {
+            // Interpolate smoothly from midline/ribcage scale to the shifted glenohumeral/acromial socket
+            const tLat = clamp((absX - 0.045) / (BASE_SHOULDER_X - 0.045), 0, 1);
+            const ribTarget = absX * frame.ribScaleX;
+            const shTarget = absX + frame.shoulderShiftX;
+            cx = (cx === 0 ? 0 : stSign) * (ribTarget + (shTarget - ribTarget) * tLat);
+            cz = BASE_SPINE_THORAX_Z + (cz - BASE_SPINE_THORAX_Z) * frame.ribScaleZ;
+          } else {
+            // Blend local horizontal osteology scale between pelvis (y <= 0.98) and ribcage (y >= 1.18)
+            const tThorax = clamp((cy - 0.98) / (1.18 - 0.98), 0, 1);
+            const localScaleX = frame.pelvisScaleX + (frame.ribScaleX - frame.pelvisScaleX) * tThorax;
+            const localScaleZ = frame.pelvisScaleZ + (frame.ribScaleZ - frame.pelvisScaleZ) * tThorax;
+            cx *= localScaleX;
+            const anchorZ = -0.056 + (BASE_SPINE_THORAX_Z - -0.056) * tThorax;
+            cz = anchorZ + (cz - anchorZ) * localScaleZ;
+
+            // Anchor lateral pelvic/hip-rotator insertions to the shifted femur greater trochanter
+            if (
+              (baseKey === 'glute' ||
+                baseKey === 'gluteMed' ||
+                baseKey === 'gluteMin' ||
+                baseKey === 'tfl' ||
+                baseKey === 'piriformis' ||
+                baseKey === 'quadratusFem' ||
+                baseKey === 'obturatorInt' ||
+                baseKey === 'obturatorExt') &&
+              absX > BASE_HIP_X * 0.85
+            ) {
+              cx = stSign * (absX + frame.hipShiftX);
+            }
+          }
+
+          // Hypertrophy projection accents on major superficial torso groups
+          if (baseKey === 'pec' || baseKey === 'pecClav' || baseKey === 'pecAbd') {
+            cz += frame.musShift * (baseKey === 'pec' ? 0.015 : 0.010);
+          } else if (baseKey === 'abs' || baseKey === 'pyramidalis') {
+            cz += frame.musShift * 0.012;
+          } else if (baseKey === 'glute') {
+            cz -= frame.musShift * 0.016;
+          } else if (baseKey === 'trap' || baseKey === 'trapMid') {
+            cy += frame.musShift * 0.005;
+          } else if ((baseKey === 'lat' || baseKey === 'latLat') && stIdx === mus.stations.length - 1) {
+            // Humeral insertion follows shifted shoulder/upper-arm axis
+            cx = xSign * (absX + frame.shoulderShiftX * 0.92);
+          }
+        }
+
+        const innerCap =
+          GAP_SENSITIVE_IDS.has(baseKey)
+            ? safeGapScale
+            : mus.group === 'arm'
+              ? clamp(1.0 + deltaShift * 0.34, 0.72, 1.72)
+              : s;
+        const deltoidTopCap =
+          isDeltoid && stIdx === 2
+            ? clamp(1.0 + deltaShift * 0.36, 0.65, 1.78)
+            : isDeltoid && stIdx === 1
+              ? clamp(1.0 + deltaShift * 0.48, 0.65, 2.02)
+              : s;
+
+        const sideVec = frames[stIdx]?.side ?? [1, 0, 0];
+        const sideDotOutward = sideVec[0] * xSign;
+        const r2Scale = sideDotOutward < -0.35 ? innerCap : deltoidTopCap;
+        const r3Scale = sideDotOutward > 0.35 ? innerCap : deltoidTopCap;
+
+        return {
+          center: [cx, cy, cz] as Vec3,
+          frontRef: [...st.frontRef] as Vec3,
+          radii: [
+            st.radii[0] * s,
+            st.radii[1] * s,
+            st.radii[2] * r2Scale,
+            st.radii[3] * r3Scale,
+          ] as [number, number, number, number],
+        };
+      }),
+    };
+  });
+
+  return ensureOsteologicalClearance(scaled, joints, bones);
+}
+
+export function applyMuscleNodeEdit(
+  muscles: MuscleDef[],
+  muscleId: string,
+  stationIndex: number,
+  nodeIndex: number,
+  worldPoint: Vec3,
+  mirrorX: boolean,
+): MuscleDef[] {
+  const target = muscles.find((m) => m.id === muscleId);
+  if (!target) return muscles;
+  const frames = getMuscleStationFrames(target);
+  const frame = frames[stationIndex];
+  const st = target.stations[stationIndex];
+  if (!frame || !st) return muscles;
+
+  const updated = muscles.map((m) => ({
+    ...m,
+    stations: m.stations.map((s) => ({
+      center: [...s.center] as Vec3,
+      frontRef: [...s.frontRef] as Vec3,
+      radii: [...s.radii] as [number, number, number, number],
+    })),
+  }));
+
+  const mEdit = updated.find((m) => m.id === muscleId)!;
+  const mMirror =
+    mirrorX && target.mirrorId ? updated.find((m) => m.id === target.mirrorId) : undefined;
+
+  if (nodeIndex === -1) {
+    mEdit.stations[stationIndex].center = [...worldPoint];
+    if (mMirror) {
+      mMirror.stations[stationIndex].center = [-worldPoint[0], worldPoint[1], worldPoint[2]];
+    }
+  } else if (nodeIndex >= 0 && nodeIndex < 4) {
+    const dir = frame.nodeDirs[nodeIndex];
+    const proj = dot3(sub3(worldPoint, frame.center), dir);
+    const clampedR = Math.max(0.008, Math.min(0.18, proj));
+    mEdit.stations[stationIndex].radii[nodeIndex] = clampedR;
+    if (mMirror) {
+      const mirrorNodeIdx = nodeIndex === 2 ? 3 : nodeIndex === 3 ? 2 : nodeIndex;
+      mMirror.stations[stationIndex].radii[mirrorNodeIdx] = clampedR;
+    }
+  }
+
+  return updated;
+}
+
+export { dist3, len3, normalize3 };
+export { buildMuscleLatticeLines, buildMuscleMeshData, computeSmoothNormals, getMuscleStationFrames } from './muscleGeometry';
+export type { MuscleMeshData, StationFrame } from './muscleGeometry';
+export { buildMuscleSDFProxies, evaluateMuscleProxiesSDF, evaluateNearestMuscle } from './muscleSdf';
+export type { MuscleSDFProxy, MuscleSDFSample } from './muscleSdf';

@@ -1,0 +1,6 @@
+{
+  "name": "SomaForge 3D",
+  "description": "Procedural human anatomy builder with stick armature, 3D lattice muscles, outer skin cage, and depth-painted subcutaneous fat voxels.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

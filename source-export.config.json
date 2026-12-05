@@ -1,0 +1,24 @@
+{
+  "storage_budget_mb": 25,
+  "channels": {
+    "latest": {
+      "workflow_file": "export-latest.yml",
+      "keep_latest_runs": 5
+    },
+    "commit": {
+      "workflow_file": "export-commit.yml",
+      "keep_latest_runs": 5
+    }
+  },
+  "maintenance": {
+    "workflow_file": "cleanup-exports.yml",
+    "keep_latest_runs": 3
+  },
+  "archive": {
+    "format": "tar.xz",
+    "xz_preset": 9,
+    "xz_extreme": true,
+    "xz_threads": 2,
+    "artifact_retention_days": 7
+  }
+}

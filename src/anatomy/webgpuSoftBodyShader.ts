@@ -1,0 +1,489 @@
+import type { FatSimBuffers } from './softBody';
+
+export const WEBGPU_FAT_PARTICLE_FLOATS = 28;
+export const WEBGPU_FAT_ANCHOR_FLOATS = 20;
+export const WEBGPU_FAT_OUTPUT_FLOATS = 8;
+
+export const WEBGPU_FAT_SHADER = /* wgsl */ `
+struct Params {
+  dt: f32, invDt: f32, subDt: f32, jiggleScale: f32,
+  softScale: f32, dampRatioBase: f32, couplingStrength: f32, boneCount: f32,
+  pokeActive: f32, pokeRadius: f32, pokeRSq: f32, pokeDepth: f32,
+  pokeWorldPos: vec4<f32>, pokeDir: vec4<f32>,
+  running: f32, firstFrame: f32, count: f32, muscleCount: f32,
+};
+struct AnchorState {
+  world: vec4<f32>, normal: vec4<f32>, prevPos: vec4<f32>,
+  prevVel: vec4<f32>, accel: vec4<f32>,
+};
+struct ParticleState {
+  disp: vec4<f32>, vel: vec4<f32>, scratchDisp: vec4<f32>, scratchVel: vec4<f32>,
+  _reserved: vec4<f32>,
+  worldPos: vec4<f32>, solverOffset: vec4<f32>,
+};
+struct RenderOutput { disp: vec4<f32>, worldPos: vec4<f32> };
+fn smoothLimit(value: f32, limit: f32) -> f32 {
+  return value * limit / sqrt(limit * limit + value * value);
+}
+fn inverseMass(stiffness: f32) -> f32 { return 1.0 / (0.6 + stiffness * 1.4); }
+
+@group(0) @binding(0) var<uniform> params: Params;
+@group(0) @binding(1) var<storage, read> voxelData: array<vec4<f32>>;
+@group(0) @binding(2) var<storage, read> boneMatrices: array<vec4<f32>>;
+@group(0) @binding(3) var<storage, read> topology: array<u32>;
+@group(0) @binding(4) var<storage, read_write> anchors: array<AnchorState>;
+@group(0) @binding(5) var<storage, read_write> particles: array<ParticleState>;
+@group(0) @binding(6) var<storage, read_write> constraintLambdas: array<f32>;
+@group(0) @binding(7) var<storage, read_write> renderOutput: array<RenderOutput>;
+
+fn getBoneMatrix(b: u32) -> mat4x4<f32> {
+  let o = b * 4u;
+  return mat4x4<f32>(
+    boneMatrices[o], boneMatrices[o + 1u], boneMatrices[o + 2u], boneMatrices[o + 3u]
+  );
+}
+
+@compute @workgroup_size(64)
+fn prepare(@builtin(global_invocation_id) gid: vec3<u32>) {
+  let i = gid.x;
+  if (i >= u32(params.count)) { return; }
+  let vd = voxelData[i * 4u];
+  let material = voxelData[i * 4u + 1u];
+  let bone = voxelData[i * 4u + 2u];
+  let coupling = voxelData[i * 4u + 3u];
+  let b1 = u32(bone.x + 0.5);
+  let b2 = u32(bone.y + 0.5);
+  let w1 = bone.z;
+  let w2 = 1.0 - w1;
+  let localPos = vec4<f32>(vd.xyz, 1.0);
+  let mat1 = getBoneMatrix(b1);
+  let world1 = mat1 * localPos;
+  var world = world1.xyz;
+  if (w2 > 0.001 && b2 != b1) {
+    let world2 = (getBoneMatrix(b2) * localPos).xyz;
+    world = world1.xyz * w1 + world2 * w2;
+  }
+  let rotatedNormal = normalize((mat1 * vec4<f32>(material.xyz, 0.0)).xyz);
+  let mIdx = i32(round(bone.w));
+  let mInf = coupling.x;
+  let mCount = i32(params.muscleCount + 0.5);
+  if (mIdx >= 0 && mIdx < mCount && mInf > 0.01) {
+    let musVec = boneMatrices[u32(params.boneCount + 0.5) * 4u + u32(mIdx)];
+    world += rotatedNormal * (musVec.w * mInf) + musVec.xyz * (0.42 * mInf);
+  }
+  anchors[i].world = vec4<f32>(world, 1.0);
+  anchors[i].normal = vec4<f32>(rotatedNormal, 0.0);
+  particles[i].solverOffset = vec4<f32>(0.0);
+  if (params.firstFrame > 0.5 || params.running < 0.5) {
+    anchors[i].prevPos = vec4<f32>(world, 1.0);
+    anchors[i].prevVel = vec4<f32>(0.0);
+    anchors[i].accel = vec4<f32>(0.0);
+  } else {
+    let av = (world - anchors[i].prevPos.xyz) * params.invDt;
+    let velocityAlpha = 1.0 - exp(-params.dt / 0.035);
+    let sv = anchors[i].prevVel.xyz * (1.0 - velocityAlpha) + av * velocityAlpha;
+    let rawAcceleration = (sv - anchors[i].prevVel.xyz) * params.invDt;
+    anchors[i].accel = vec4<f32>(
+      smoothLimit(rawAcceleration.x, 24.0),
+      smoothLimit(rawAcceleration.y, 36.0),
+      smoothLimit(rawAcceleration.z, 24.0), 0.0);
+    anchors[i].prevPos = vec4<f32>(world, 1.0);
+    anchors[i].prevVel = vec4<f32>(sv, 0.0);
+  }
+}
+@compute @workgroup_size(64)
+fn integrate(@builtin(global_invocation_id) gid: vec3<u32>) {
+  let i = gid.x;
+  if (i >= u32(params.count)) { return; }
+  if (params.softScale <= 1e-4) {
+    particles[i].scratchDisp = vec4<f32>(0.0);
+    particles[i].scratchVel = vec4<f32>(0.0);
+    return;
+  }
+  let vd = voxelData[i * 4u];
+  let baseStiff = voxelData[i * 4u + 1u].w;
+  let fasciaStiff = voxelData[i * 4u + 3u].y;
+  let stiff = clamp(baseStiff + max(0.0, fasciaStiff - 0.30) * 0.28, 0.0, 0.96);
+  let acceleration = anchors[i].accel.xyz;
+  let compliance = (1.0 - stiff * 0.88) * params.jiggleScale;
+  let omega = ((28.0 + stiff * 48.0) / sqrt(0.55 + 0.45 * params.softScale)) * (1.0 - 0.18 * params.couplingStrength);
+  let omegaSq = omega * omega;
+  let runDampFactor = select(1.0, 0.62, params.running > 0.5);
+  let zeta = params.dampRatioBase * (1.13 + clamp(stiff, 0.0, 1.0) * 0.32) * runDampFactor;
+  let damping = 2.0 * zeta * omega;
+  let thicknessNorm = clamp((vd.w - 0.004) / 0.11, 0.0, 1.0);
+  let depthGain = 0.18 + 1.45 * thicknessNorm;
+  var force = vec3<f32>(
+    -acceleration.x * compliance * depthGain * 1.65,
+    -acceleration.y * compliance * depthGain * 2.15,
+    -acceleration.z * compliance * depthGain * 1.65);
+  var disp = particles[i].disp.xyz;
+  var velocity = particles[i].vel.xyz;
+  if (params.pokeActive > 0.5) {
+    let delta = anchors[i].world.xyz - params.pokeWorldPos.xyz;
+    let distSq = dot(delta, delta);
+    if (distSq < params.pokeRSq) {
+      let t = sqrt(distSq) / params.pokeRadius;
+      let falloff = 0.5 * (1.0 + cos(3.14159265359 * t));
+      let targetIndent = params.pokeDepth * falloff * (1.0 - stiff * 0.72);
+      let gap = targetIndent - dot(disp, params.pokeDir.xyz);
+      if (gap > 0.0) {
+        force += params.pokeDir.xyz * (gap * 11500.0 * (0.65 + 0.35 * params.softScale));
+      }
+    }
+  }
+  let denom = 1.0 + damping * params.subDt + omegaSq * params.subDt * params.subDt;
+  velocity = (velocity + (force - omegaSq * disp) * params.subDt) / denom;
+  disp += velocity * params.subDt;
+  particles[i].scratchDisp = vec4<f32>(disp, 0.0);
+  particles[i].scratchVel = vec4<f32>(velocity, 0.0);
+}
+@compute @workgroup_size(64)
+fn couple(@builtin(global_invocation_id) gid: vec3<u32>) {
+  let i = gid.x;
+  if (i >= u32(params.count)) { return; }
+  var disp = particles[i].scratchDisp.xyz;
+  var velocity = particles[i].scratchVel.xyz;
+  let normal = anchors[i].normal.xyz;
+  let vd = voxelData[i * 4u];
+  let boneDist = voxelData[i * 4u + 3u].z;
+  let floorClear = min(vd.w, boneDist + 0.012);
+  let nProj = dot(disp, normal);
+  let minProj = -max(0.003, floorClear * 0.72);
+  if (nProj < minProj) {
+    disp += (minProj - nProj) * normal;
+    let vn = dot(velocity, normal);
+    if (vn < 0.0) { velocity -= vn * normal * 0.96; }
+  }
+  particles[i].disp = vec4<f32>(disp, 0.0);
+  particles[i].vel = vec4<f32>(velocity, 0.0);
+}
+@compute @workgroup_size(64)
+fn resetConstraintLambdas(@builtin(global_invocation_id) gid: vec3<u32>) {
+  let i = gid.x;
+  if (i >= u32(params.count)) { return; }
+  let edgeOffsetsOffset = topology[8u];
+  let tetOffsetsOffset = topology[12u];
+  let edgeStart = topology[edgeOffsetsOffset + i];
+  let edgeEnd = topology[edgeOffsetsOffset + i + 1u];
+  let tetStart = topology[tetOffsetsOffset + i];
+  let tetEnd = topology[tetOffsetsOffset + i + 1u];
+  let edgeCount = topology[1u];
+  for (var adj = edgeStart; adj < edgeEnd; adj = adj + 1u) {
+    let encoded = topology[topology[9u] + adj];
+    if ((encoded & 1u) == 0u) {
+      let edgeIndex = encoded >> 1u;
+      constraintLambdas[edgeIndex] = 0.0;
+      constraintLambdas[edgeCount + edgeIndex] = 0.0;
+    }
+  }
+  let tetraCount = topology[2u];
+  for (var adj = tetStart; adj < tetEnd; adj = adj + 1u) {
+    let encoded = topology[topology[13u] + adj];
+    if ((encoded & 3u) == 0u) {
+      let tetraIndex = encoded >> 2u;
+      constraintLambdas[edgeCount * 2u + tetraIndex] = 0.0;
+      constraintLambdas[edgeCount * 2u + tetraCount + tetraIndex] = 0.0;
+    }
+  }
+  particles[i].solverOffset = vec4<f32>(0.0);
+}
+@compute @workgroup_size(64)
+fn solveEdges(@builtin(global_invocation_id) gid: vec3<u32>) {
+  let edgeIndex = gid.x;
+  let edgeCount = topology[1u];
+  if (edgeIndex >= edgeCount) { return; }
+  let edgeOffset = topology[6u];
+  let edgeRestOffset = topology[7u];
+  let a = topology[edgeOffset + edgeIndex * 2u];
+  let b = topology[edgeOffset + edgeIndex * 2u + 1u];
+  let pA = anchors[a].world.xyz + particles[a].disp.xyz;
+  let pB = anchors[b].world.xyz + particles[b].disp.xyz;
+  let delta = pA - pB;
+  let edgeLength = length(delta);
+  if (edgeLength < 1e-7) {
+    constraintLambdas[edgeCount + edgeIndex] = 0.0;
+    return;
+  }
+  let stiffnessA = voxelData[a * 4u + 1u].w;
+  let stiffnessB = voxelData[b * 4u + 1u].w;
+  let averageStiffness = (stiffnessA + stiffnessB) * 0.5;
+  let inverseMassA = inverseMass(stiffnessA);
+  let inverseMassB = inverseMass(stiffnessB);
+  let compliance =
+    (0.00065 * (1.15 - averageStiffness * 0.65) * (0.75 + params.softScale * 0.25)) /
+    (0.04 + params.couplingStrength * params.couplingStrength * 1.4);
+  let alpha = compliance / (params.subDt * params.subDt);
+  let restLength = bitcast<f32>(topology[edgeRestOffset + edgeIndex]);
+  let constraint = edgeLength - restLength;
+  let oldLambda = constraintLambdas[edgeIndex];
+  let deltaLambda = (-constraint - alpha * oldLambda) / (inverseMassA + inverseMassB + alpha);
+  constraintLambdas[edgeIndex] = oldLambda + deltaLambda;
+  constraintLambdas[edgeCount + edgeIndex] = deltaLambda;
+}
+@compute @workgroup_size(64)
+fn solveTetrahedra(@builtin(global_invocation_id) gid: vec3<u32>) {
+  let tetraIndex = gid.x;
+  let tetraCount = topology[2u];
+  if (tetraIndex >= tetraCount) { return; }
+  let tetraOffset = topology[10u];
+  let tetraRestOffset = topology[11u];
+  let i0 = topology[tetraOffset + tetraIndex * 4u];
+  let i1 = topology[tetraOffset + tetraIndex * 4u + 1u];
+  let i2 = topology[tetraOffset + tetraIndex * 4u + 2u];
+  let i3 = topology[tetraOffset + tetraIndex * 4u + 3u];
+  let p0 = anchors[i0].world.xyz + particles[i0].disp.xyz;
+  let p1 = anchors[i1].world.xyz + particles[i1].disp.xyz;
+  let p2 = anchors[i2].world.xyz + particles[i2].disp.xyz;
+  let p3 = anchors[i3].world.xyz + particles[i3].disp.xyz;
+  let e10 = p1 - p0;
+  let e20 = p2 - p0;
+  let e30 = p3 - p0;
+  let currentVolume = dot(e10, cross(e20, e30)) / 6.0;
+  let restVolume = bitcast<f32>(topology[tetraRestOffset + tetraIndex]);
+  if (restVolume < 1e-10 || currentVolume <= 1e-10) {
+    constraintLambdas[topology[1u] * 2u + tetraCount + tetraIndex] = 0.0;
+    return;
+  }
+  let constraint = clamp(currentVolume / restVolume - 1.0, -0.65, 0.65);
+  if (abs(constraint) < 2e-5) {
+    constraintLambdas[topology[1u] * 2u + tetraCount + tetraIndex] = 0.0;
+    return;
+  }
+  let invSixRest = 1.0 / (6.0 * restVolume);
+  let g1 = cross(e20, e30) * invSixRest;
+  let g2 = cross(e30, e10) * invSixRest;
+  let g3 = cross(e10, e20) * invSixRest;
+  let g0 = -(g1 + g2 + g3);
+  let w0 = inverseMass(voxelData[i0 * 4u + 1u].w);
+  let w1 = inverseMass(voxelData[i1 * 4u + 1u].w);
+  let w2 = inverseMass(voxelData[i2 * 4u + 1u].w);
+  let w3 = inverseMass(voxelData[i3 * 4u + 1u].w);
+  let denominator =
+    w0 * dot(g0, g0) + w1 * dot(g1, g1) +
+    w2 * dot(g2, g2) + w3 * dot(g3, g3);
+  let stiffnessAverage = (
+    voxelData[i0 * 4u + 1u].w + voxelData[i1 * 4u + 1u].w +
+    voxelData[i2 * 4u + 1u].w + voxelData[i3 * 4u + 1u].w) * 0.25;
+  let volumeCompliance =
+    (0.00065 * (1.0 - stiffnessAverage * 0.3) * (0.85 + params.softScale * 0.15)) /
+    (0.04 + params.couplingStrength * params.couplingStrength * 1.4);
+  let alpha = volumeCompliance / (params.subDt * params.subDt);
+  let lambdaOffset = topology[1u] * 2u;
+  let oldLambda = constraintLambdas[lambdaOffset + tetraIndex];
+  let deltaLambda = (-constraint - alpha * oldLambda) / (denominator + alpha);
+  constraintLambdas[lambdaOffset + tetraIndex] = oldLambda + deltaLambda;
+  constraintLambdas[lambdaOffset + tetraCount + tetraIndex] = deltaLambda;
+}
+@compute @workgroup_size(64)
+fn solveConstraints(@builtin(global_invocation_id) gid: vec3<u32>) {
+  let i = gid.x;
+  if (i >= u32(params.count)) { return; }
+  let edgeAdjOffsetsOffset = topology[8u];
+  let edgeAdjIndicesOffset = topology[9u];
+  let tetOffset = topology[10u];
+  let tetRestOffset = topology[11u];
+  let tetAdjOffsetsOffset = topology[12u];
+  let tetAdjIndicesOffset = topology[13u];
+  let edgeStart = topology[edgeAdjOffsetsOffset + i];
+  let edgeEnd = topology[edgeAdjOffsetsOffset + i + 1u];
+  let tetStart = topology[tetAdjOffsetsOffset + i];
+  let tetEnd = topology[tetAdjOffsetsOffset + i + 1u];
+  let edgeCount = topology[1u];
+  let currentPosition = anchors[i].world.xyz + particles[i].disp.xyz;
+  let stiffness = voxelData[i * 4u + 1u].w;
+  let wi = inverseMass(stiffness);
+  var correction = vec3<f32>(0.0);
+  for (var adj = edgeStart; adj < edgeEnd; adj = adj + 1u) {
+    let encoded = topology[edgeAdjIndicesOffset + adj];
+    let edgeIndex = encoded >> 1u;
+    let endpoint = encoded & 1u;
+    let a = topology[topology[6u] + edgeIndex * 2u];
+    let b = topology[topology[6u] + edgeIndex * 2u + 1u];
+    let other = select(a, b, endpoint == 0u);
+    let otherPosition = anchors[other].world.xyz + particles[other].disp.xyz;
+    let delta = currentPosition - otherPosition;
+    let edgeLength = length(delta);
+    if (edgeLength < 1e-7) { continue; }
+    let deltaLambda = constraintLambdas[edgeCount + edgeIndex];
+    correction += wi * (delta / edgeLength) * deltaLambda;
+  }
+  for (var adj = tetStart; adj < tetEnd; adj = adj + 1u) {
+    let encoded = topology[tetAdjIndicesOffset + adj];
+    let tetraIndex = encoded >> 2u;
+    let localVertex = encoded & 3u;
+    let t4 = tetOffset + tetraIndex * 4u;
+    let i0 = topology[t4];
+    let i1 = topology[t4 + 1u];
+    let i2 = topology[t4 + 2u];
+    let i3 = topology[t4 + 3u];
+    let p0 = anchors[i0].world.xyz + particles[i0].disp.xyz;
+    let p1 = anchors[i1].world.xyz + particles[i1].disp.xyz;
+    let p2 = anchors[i2].world.xyz + particles[i2].disp.xyz;
+    let p3 = anchors[i3].world.xyz + particles[i3].disp.xyz;
+    let e10 = p1 - p0;
+    let e20 = p2 - p0;
+    let e30 = p3 - p0;
+    let invSixRest = 1.0 / (6.0 * bitcast<f32>(topology[tetRestOffset + tetraIndex]));
+    let g1 = cross(e20, e30) * invSixRest;
+    let g2 = cross(e30, e10) * invSixRest;
+    let g3 = cross(e10, e20) * invSixRest;
+    let g0 = -(g1 + g2 + g3);
+    var localGradient = g0;
+    if (localVertex == 1u) { localGradient = g1; }
+    else if (localVertex == 2u) { localGradient = g2; }
+    else if (localVertex == 3u) { localGradient = g3; }
+    let deltaLambda = constraintLambdas[edgeCount * 2u + topology[2u] + tetraIndex];
+    correction += wi * localGradient * deltaLambda;
+  }
+  let deg = f32((edgeEnd - edgeStart) + (tetEnd - tetStart));
+  correction *= 1.0 / max(1.0, deg * 0.45);
+  let correctionLength = length(correction);
+  if (correctionLength > 0.007) { correction *= 0.007 / correctionLength; }
+  particles[i].scratchDisp = vec4<f32>(correction, 0.0);
+}
+@compute @workgroup_size(64)
+fn applyConstraintCorrection(@builtin(global_invocation_id) gid: vec3<u32>) {
+  let i = gid.x;
+  if (i >= u32(params.count)) { return; }
+  let correction = particles[i].scratchDisp.xyz;
+  particles[i].disp = vec4<f32>(particles[i].disp.xyz + correction, 0.0);
+  particles[i].solverOffset = vec4<f32>(particles[i].solverOffset.xyz + correction, 0.0);
+}
+@compute @workgroup_size(64)
+fn updateConstraintVelocity(@builtin(global_invocation_id) gid: vec3<u32>) {
+  let i = gid.x;
+  if (i >= u32(params.count)) { return; }
+  let velTransfer = 0.02 + params.couplingStrength * 0.08;
+  let velocity = particles[i].vel.xyz +
+    particles[i].solverOffset.xyz / params.subDt * velTransfer;
+  particles[i].vel = vec4<f32>(velocity, 0.0);
+}
+@compute @workgroup_size(64)
+fn finish(@builtin(global_invocation_id) gid: vec3<u32>) {
+  let i = gid.x;
+  if (i >= u32(params.count)) { return; }
+  if (params.softScale <= 1e-4) {
+    particles[i].disp = vec4<f32>(0.0);
+    particles[i].vel = vec4<f32>(0.0);
+    let worldPos = anchors[i].world.xyz;
+    particles[i].worldPos = vec4<f32>(worldPos, 1.0);
+    renderOutput[i].disp = vec4<f32>(0.0);
+    renderOutput[i].worldPos = vec4<f32>(worldPos, 1.0);
+    return;
+  }
+  var disp = particles[i].disp.xyz;
+  var velocity = particles[i].vel.xyz;
+  let normal = anchors[i].normal.xyz;
+  let vd = voxelData[i * 4u];
+  let coupling = voxelData[i * 4u + 3u];
+  let floorClear = min(vd.w, coupling.z + 0.012);
+  let nProj = dot(disp, normal);
+  let minProj = -max(0.003, floorClear * 0.72);
+  if (nProj < minProj) { disp += (minProj - nProj) * normal; }
+  let fasciaBias = max(0.0, coupling.y - 0.30);
+  let stiffness = clamp(voxelData[i * 4u + 1u].w + fasciaBias * 0.25, 0.0, 0.96);
+  let stiffnessRetention = 1.0 - stiffness * 0.85;
+  let reachScale = max(0.4 * min(1.0, params.softScale / 0.25), params.jiggleScale);
+  let maxDisp = min(
+    0.088,
+    min(0.078, 0.006 + vd.w * 1.15) * reachScale * stiffnessRetention
+  );
+  let dispLength = length(disp);
+  if (dispLength > maxDisp) {
+    disp *= maxDisp / max(dispLength, 1e-8);
+    velocity *= 0.75;
+  }
+  particles[i].disp = vec4<f32>(disp, 0.0);
+  particles[i].vel = vec4<f32>(velocity, 0.0);
+  let worldPos = anchors[i].world.xyz + disp;
+  particles[i].worldPos = vec4<f32>(worldPos, 1.0);
+  renderOutput[i].disp = vec4<f32>(disp, 0.0);
+  renderOutput[i].worldPos = vec4<f32>(worldPos, 1.0);
+}
+`;
+
+export function packInitialState(sim: FatSimBuffers): Float32Array {
+  const packed = new Float32Array(sim.voxelCount * WEBGPU_FAT_PARTICLE_FLOATS);
+  for (let i = 0; i < sim.voxelCount; i++) {
+    const i3 = i * 3, o = i * WEBGPU_FAT_PARTICLE_FLOATS;
+    packed[o] = sim.voxelDisp[i3];
+    packed[o + 1] = sim.voxelDisp[i3 + 1];
+    packed[o + 2] = sim.voxelDisp[i3 + 2];
+    packed[o + 4] = sim.voxelVel[i3];
+    packed[o + 5] = sim.voxelVel[i3 + 1];
+    packed[o + 6] = sim.voxelVel[i3 + 2];
+    packed[o + 8] = sim.scratchDisp[i3];
+    packed[o + 9] = sim.scratchDisp[i3 + 1];
+    packed[o + 10] = sim.scratchDisp[i3 + 2];
+    packed[o + 12] = sim.scratchVel[i3];
+    packed[o + 13] = sim.scratchVel[i3 + 1];
+    packed[o + 14] = sim.scratchVel[i3 + 2];
+    packed[o + 16] = 0;
+    packed[o + 20] = sim.voxelWorldPos[i3];
+    packed[o + 21] = sim.voxelWorldPos[i3 + 1];
+    packed[o + 22] = sim.voxelWorldPos[i3 + 2];
+    packed[o + 23] = 1;
+  }
+  return packed;
+}
+
+export function packInitialAnchors(sim: FatSimBuffers): Float32Array {
+  const packed = new Float32Array(sim.voxelCount * WEBGPU_FAT_ANCHOR_FLOATS);
+  for (let i = 0; i < sim.voxelCount; i++) {
+    const i3 = i * 3, o = i * WEBGPU_FAT_ANCHOR_FLOATS;
+    packed[o + 8] = sim.prevAnchorPos[i3];
+    packed[o + 9] = sim.prevAnchorPos[i3 + 1];
+    packed[o + 10] = sim.prevAnchorPos[i3 + 2];
+    packed[o + 12] = sim.prevAnchorVel[i3];
+    packed[o + 13] = sim.prevAnchorVel[i3 + 1];
+    packed[o + 14] = sim.prevAnchorVel[i3 + 2];
+  }
+  return packed;
+}
+
+export function packConstraintTopology(sim: FatSimBuffers): Uint32Array {
+  const count = sim.voxelCount;
+  const edgeCount = sim.constraintEdges.length / 2;
+  const tetraCount = sim.tetrahedra.length / 4;
+  const edgeAdjCount = sim.edgeAdjIndices.length;
+  const tetraAdjCount = sim.tetraAdjIndices.length;
+  const headerWords = 16;
+  const neighborOffset = headerWords;
+  const edgeOffset = neighborOffset + count * 6;
+  const edgeRestOffset = edgeOffset + edgeCount * 2;
+  const edgeAdjOffsetsOffset = edgeRestOffset + edgeCount;
+  const edgeAdjIndicesOffset = edgeAdjOffsetsOffset + count + 1;
+  const tetraOffset = edgeAdjIndicesOffset + edgeAdjCount;
+  const tetraRestOffset = tetraOffset + tetraCount * 4;
+  const tetraAdjOffsetsOffset = tetraRestOffset + tetraCount;
+  const tetraAdjIndicesOffset = tetraAdjOffsetsOffset + count + 1;
+  const totalWords = tetraAdjIndicesOffset + tetraAdjCount;
+  const packed = new Uint32Array(totalWords);
+  packed[0] = count;
+  packed[1] = edgeCount;
+  packed[2] = tetraCount;
+  packed[3] = edgeAdjCount;
+  packed[4] = tetraAdjCount;
+  packed[5] = neighborOffset;
+  packed[6] = edgeOffset;
+  packed[7] = edgeRestOffset;
+  packed[8] = edgeAdjOffsetsOffset;
+  packed[9] = edgeAdjIndicesOffset;
+  packed[10] = tetraOffset;
+  packed[11] = tetraRestOffset;
+  packed[12] = tetraAdjOffsetsOffset;
+  packed[13] = tetraAdjIndicesOffset;
+  packed[14] = totalWords;
+  packed.set(new Uint32Array(sim.neighbors.buffer, sim.neighbors.byteOffset, sim.neighbors.length), neighborOffset);
+  packed.set(new Uint32Array(sim.constraintEdges.buffer, sim.constraintEdges.byteOffset, sim.constraintEdges.length), edgeOffset);
+  packed.set(sim.edgeAdjOffsets, edgeAdjOffsetsOffset);
+  packed.set(sim.edgeAdjIndices, edgeAdjIndicesOffset);
+  packed.set(sim.tetrahedra, tetraOffset);
+  packed.set(sim.tetraAdjOffsets, tetraAdjOffsetsOffset);
+  packed.set(sim.tetraAdjIndices, tetraAdjIndicesOffset);
+  const floats = new Float32Array(packed.buffer);
+  floats.set(sim.edgeRestLengths, edgeRestOffset);
+  floats.set(sim.tetraRestVolumes, tetraRestOffset);
+  return packed;
+}

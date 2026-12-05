@@ -1,0 +1,43 @@
+# 当前架构
+
+## 应用入口
+
+- `index.html` → `src/main.tsx` → `src/App.tsx` → `src/AppCore.tsx`：解剖编辑器。
+- `run.html` → `src/run.tsx` → `src/RunnerApp.tsx` → `src/AppCore.tsx`：运行场景，共用编辑器状态与控制面板，注入不同视口变体（`RunnerViewport3D`）。
+- `visual.html` → `src/visual.tsx` → `src/VisualTestApp.tsx`：单视口渲染与几何诊断页（支持 `skin` / `cage` / `muscles` / `anatomy` / `fascia` / `skeleton` / `combined` 视图、13 组局部特写预设 `region`、60 帧步态步进 `frame`、自定义相机、体脂/肌量/骨架比例、皮肤与脂肪透明度、`fatVoxels` 开关及 `window.__somaVisual` 桥接）。
+- `compare.html` → `src/compare.tsx` → `src/ComparisonTestApp.tsx`：双视口对照页；左右两侧共享静态解剖模型并独立配置求解器（XPBD / Legacy）、软组织参数与皮肤网格构建选项，同步方位角旋转相机。
+
+## 分层与黑盒边界
+
+UI 展示与交互层只通过公共门面（`src/anatomy/index.ts` 与 `src/scene/index.ts`）调用底层引擎，不直接引用内部实现子模块：
+
+1. **应用外壳与状态层（`src/` 根组件、`src/hooks/`）**
+   - `AppCore.tsx`：纯 UI 组合壳，串联 `useAnatomyEditorState`、`useGlobalEditorHotkeys`、`useEditorTestBridge` 与 `TopBar` / `Viewport` / `ControlDock`。
+   - `VisualTestApp.tsx` 与 `ComparisonTestApp.tsx`：通过 `src/anatomy` 公共门面构建静态模型并驱动 `Viewport3D`。
+   - `src/hooks/`：`useAnatomyEditorState.ts`（编辑状态与防抖重建）、`useEditorTestBridge.ts`、`useVisualTestBridge.ts`、`useGlobalEditorHotkeys.ts`。
+2. **薄 UI 组件层（`src/components/`）**
+   - `TopBar.tsx`、`ControlDock.tsx` 及其子面板（`ControlDockPreview.tsx`、`ControlDockArmature.tsx`、`ControlDockMuscle.tsx`、`ControlDockSkin.tsx`、`ControlDockPaint.tsx`、`ControlDockInspect.tsx`）：控制面板与图层交互。
+   - `Viewport3D.tsx`、`RunnerViewport3D.tsx`、`useViewportSceneMount.ts`、`useViewportSyncEffects.ts`、`viewportRuntimeTypes.ts`、`viewportTypes.ts`、`viewportSimLifecycle.ts`、`viewportInspectHelpers.ts`、`viewportInteractionHelpers.ts`：共享的 React 视口包装，通过 `variant: 'editor' | 'runner'` 与 `src/scene` 公共门面交互。
+3. **Three.js 场景引擎（公共门面 `src/scene/index.ts`）**
+   - `viewportSceneSetup.ts` + `viewportGizmos.ts`：渲染器、阴影、光照、舞台、材质、gizmo、骨架与初始 GPU/CPU 模拟资源。
+   - `viewportFrameStep.ts`：单帧零堆分配步进主循环（奔跑椭圆轨迹、`runCycle`、按压探针、肌肉物理、XPBD/Legacy 软体求解与缓冲更新）。
+   - `viewportPointerController.ts`：指针拾取、画笔喷涂、节点/骨关节拖拽与触控检视。
+   - `viewportLayerSync.ts`、`viewportHandles.ts`、`armatureGeometry.ts`、`osteologyBuilders.ts`、`syncArmatureRuntime.ts`、`blenderControls.ts`、`RunnerViewportControls.ts`、`touchNavigation.ts`、`textures.ts`、`frameRateTracker.ts`：图层重建、拖拽手柄、完整骨科网格构建及相机控制。
+4. **纯领域与物理计算引擎（公共门面 `src/anatomy/index.ts`）**
+   - `anatomyBuilder.ts`：共享解剖快照与比例构建（`buildProportionalAnatomy`、`buildAnatomySnapshot`、`computeEffectiveVoxelPitch` 与不可变半径编辑/重置），统一先生成包络外皮流形并在脂肪体素化、外皮网格与筋膜之间复用。
+   - **骨骼与骨科体积**（`skeleton.ts`、`osteologySdf.ts`）：20 关节 / 19 骨骼生成与胸廓/骨盆/肩胛/髌骨骨科 SDF、胸腹内脏空腔排空。
+   - **肌肉系统与动力学**（`muscles.ts`、`musclePresets*.ts`、`musclePresetHelpers.ts`、`muscleGeometry.ts`、`muscleSdf.ts`、`musclePhysics.ts`、`muscleDeformation.ts`、`pokeProbe.ts`）：219 块肌肉定义、晶格体素清除、DQS 形变与体积守恒收缩鼓胀/滞后/按压/活体骨科推斥。
+   - **皮下筋膜**（`fascia.ts`、`fasciaTracts.ts`）：基于包络外皮流形平滑内缩偏移的水密珠光筋膜鞘与骨筋膜室刚度场，并在肌肉间隙与外皮边界之间双向钳制以保持 `肌肉 < 筋膜 < 皮肤` 层级顺序。
+   - **皮肤与体素**（`skin.ts`、`skinPresets.ts`、`skinSdf.ts`、`skinCage.ts`、`skinCageRings.ts`、`subdivision.ts`、`meshSdf.ts`、`skinEnvelope.ts`、`surfaceNets.ts`、`skinMesh.ts`、`skinMeshVertexBindings.ts`、`skinZoneRules.ts`、`skinVoxelBinding.ts`、`skinBindingSmoothing.ts`、`skinWeightInspect.ts`、`voxelizer.ts`、`bodyWeight.ts`）：闭口全四边形 Catmull-Clark 网格（`Euler = 2`）、`skinEnvelope.ts` 分区外皮-肌肉几何包络（平滑裙边扩散 + 跨缝隙防穿透）、有向缠绕数 `meshSdf.ts`、16 分区严格隔离 DQS 蒙皮、体素化及物理体重评估。
+   - **脂肪求解与步态**（`softBody.ts`、`xpbdFatSolver.ts`、`softBodyTopology.ts`、`webgpuSoftBody*.ts`、`legacySoftBody.ts`、`legacyFatSolver.ts`、`legacyWebGpuSoftBody*.ts`、`runCycle.ts`、`skinDeformation.ts`）：XPBD 与 Legacy 独立 CPU/WebGPU 求解路径及前向奔跑姿态。
+
+## 模型构建与每帧数据流
+
+1. **静态构建**：UI hooks / app 仅通过 `src/anatomy` 门面调用 `buildProportionalAnatomy` 与 `buildAnatomySnapshot`，内部依次完成骨架 → 219 块肌肉 → 皮肤控制环与肌肉包络外皮流形 → 脂肪体素 → 外皮绑定 → 皮下筋膜的生成。
+2. **帧级物理步进**：React 挂载层通过 `src/scene` 门面调用 `stepAnatomyViewportFrame`，驱动骨骼姿态、肌肉收缩鼓胀与滞后、脂肪 XPBD/Legacy（WebGPU 优先 + CPU 回退）及各图层就地零堆分配更新，并以 `simGeneration` 校验隔离异步重建竞争。
+
+## 研究资料与约定
+
+- `research/anatomy/`：保存人体测量与 Z-Anatomy 基准指标；Z-Anatomy 仅用于 `0%` 基准。
+- `classic/`：保留的早期经典快照，不参与主工程 `src/` 构建。
+- 当前项目为纯客户端多入口 Vite 应用，无 HTTP 后端路由；前端可直接消费的公共接口契约见 `docs/simulation-api.md`。

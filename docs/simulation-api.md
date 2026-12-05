@@ -1,0 +1,74 @@
+# 前端调用接口文档（引擎公共 API）
+
+本项目为纯客户端 Vite 应用，无 HTTP 后端。**所有 UI 组件、Hooks 与页面只需从两个公共门面导入**，无需查看内部子模块源码：
+
+- **解剖与软组织引擎门面**：`src/anatomy`（`src/anatomy/index.ts`）
+- **Three.js 视口引擎门面**：`src/scene`（`src/scene/index.ts`）
+
+---
+
+## 一、解剖与物理引擎接口（`import { ... } from '../anatomy'`）
+
+### 1. 解剖模型生成与快照装配
+- `buildProportionalAnatomy(bodyFat: number, muscleMass: number, skeletonScale: number)`
+  返回对齐比例的 `{ joints, bones, muscles, skinBranches }`。`0.10, 0.10, 1.0` 为基准成年体态；`bodyFat`/`muscleMass` 范围 `0..2`，`skeletonScale` 范围 `0.75..1.35`。
+- `buildAnatomySnapshot(input: AnatomyBuildInput): AnatomySnapshot`
+  一次生成体素、外皮与筋膜鞘：
+  - `input`: `{ skinBranches, muscles, joints, bones, bodyFat, muscleMass, voxelPitch?, stiffnessMemory?, skinOptions? }`
+  - `output`: `{ voxels, voxelStats, effectivePitch, unifiedSkin, unifiedFascia }`
+- `buildUnifiedHumanSkinMesh(skinBranches, muscles, joints, bones, voxels, options?: UnifiedSkinBuildOptions)`
+  当只需要重建特定分辨率/平滑度的外皮（如对照页）时单独调用。
+- `computeEffectiveVoxelPitch(basePitch, bodyFat, muscleMass): number`
+  根据高体型额外体积自适应调整体素步长（`basePitch..0.030m`）。
+- `createDefaultSkinBranches(bodyFat?, muscleMass?, skeletonScale?)`
+  创建默认皮肤截面环集合（常用于获取默认索引）。
+
+### 2. 不可变控制点编辑与画笔修改
+- `updateMuscleStationRadius(muscles, muscleId, stationIdx, nodeIdx, value, mirrorX): MuscleDef[]`
+- `updateSkinRingRadius(branches, branchId, ringIdx, nodeIdx, value, mirrorX): SkinBranch[]`（支持主 4 向及 8 向对角 `diagRadii`）
+- `resetSingleMusclePair(muscles, muscleId, muscleMass, bodyFat, skeletonScale, mirrorX): MuscleDef[]`
+- `applyMuscleNodeEdit(...)` / `applySkinNodeEdit(...)`：将 3D 拖拽世界坐标写回控制点并处理 X 轴镜像。
+- `paintVoxelsWithSphereBrush(voxels, point, normal, brush, stiffnessMemory): number[]`
+  用球形画笔修改受影响脂肪体素刚度，返回被修改的体素索引数组。
+- `stiffnessToRgb(stiffness): [number, number, number]` / `computeVoxelStats(voxels, buildMs): VoxelStats`
+
+### 3. 蒙皮权重检视
+- `getVertexInspectInfo(unifiedSkin, vertexIdx, bones, selectedBoneIdx): VertexInspectInfo`
+- `computeInspectVertexColors(unifiedSkin, mode: SkinInspectMode, selectedBoneIdx): Float32Array`
+- `findClosestVertexInTriangle(hitPos: Vec3, positions: Float32Array, tri: [number, number, number]): number`
+- `formatBoneLabel(boneId: string): string`
+
+### 4. 求解器默认参数与运行时缓冲控制
+- 常量：`DEFAULT_FAT_PHYSICS`（XPBD 默认 `{ softness, damping, coupling }`）、`DEFAULT_LEGACY_FAT_PHYSICS`（Legacy 默认 `{ bulge }`）。
+- 缓冲重置/生命周期：`resetFatSimBuffers(sim)`、`resetMuscleSimBuffers(sim)`、`createLegacyFatSimBuffers(voxels)`、`createWebGpuFatSimulation(...)`、`createLegacyWebGpuFatSimulation(...)`。
+- 数学工具：`clamp(value, min, max)`。
+- 领域类型：完整类型均从 `../anatomy` 导出（含 `EditMode`、`LayerVisibility`、`RunSettings`、`FatPhysicsSettings`、`PokeSettings`、`BrushSettings`、`CameraPreset`、`SkinInspectMode`、`MuscleDef`、`SkinBranch`、`UnifiedSkinMeshData`、`FasciaMeshData`、`FatVoxel`、`VoxelStats` 等）。
+
+---
+
+## 二、Three.js 视口场景接口（`import { ... } from '../scene'`）
+
+供 React 视口包装器（`Viewport3D` / `RunnerViewport3D`）驱动三维渲染与物理主循环：
+
+- `createAnatomyViewportScene({ variant: 'editor' | 'runner', container, initialProps, isSoftwareGl, requestRender, onContextLost, onContextRestored })`
+  返回 `{ runtime, dispose }`；初始化渲染器、灯光、舞台（底座或奔跑地面网格）、材质、gizmo、骨科骨架、初始模拟与相机控制器。
+- `createFrameStepScratch()` 与 `stepAnatomyViewportFrame({ sr, getProps, isDisposed, interactivePoke, dt, isSoftwareGl, scratch })`
+  单帧执行奔跑轨迹、步态姿态、肌肉动力学与软体求解（WebGPU 优先，失败自动回退 CPU）并就地更新网格缓冲。
+- `attachViewportPointerController(runtime, callbacks)`
+  绑定射线拾取、画笔喷涂、控制手柄拖拽与移动端触控点击检视，返回清理函数。
+- 图层与手柄同步：
+  - `syncVisibilityAndInspectForRuntime(sr, props)`
+  - `syncArmatureRuntime(sr, joints, bones, poseActive, castShadow)`
+  - `rebuildMuscleMeshesForRuntime(sr, props)`、`rebuildSkinMeshForRuntime(sr, props)`、`rebuildFasciaMeshForRuntime(sr, props)`、`rebuildSkinCageLinesForRuntime(sr, props)`、`rebuildFatVoxelsForRuntime(sr, props)`
+  - `rebuildHandleMeshesForRuntime(sr, props)`、`updateBrushGizmoForRuntime(sr, mode, brush, hit)`
+
+---
+
+## 三、页面 URL 与全局测试桥接口
+
+- **视觉诊断页（`visual.html` / `useVisualTestBridge.ts`）**：
+  - URL 参数：`fat`、`muscle`、`skeletonScale`/`skelScale`、`view`（`skin`/`cage`/`muscles`/`anatomy`/`fascia`/`skeleton`/`combined`）、`camera`、`region`、`target`、`radius`、`polar`、`azimuth`、`pose`、`phase`、`frame`、`opacity`、`fatOpacity`、`fatVoxels`、`grey`、`wireframe`、`quality`、`relief`、`smoothing`、`bump`。
+  - 全局 API：`window.__somaVisual = { setParams, setCamera, setCameraView, setRegionView, setFrame, listMuscles, getStats }`。
+- **主编辑器（`index.html` / `useEditorTestBridge.ts`）**：
+  - URL 参数：`fat`、`muscle`、`skeletonScale`/`skelScale`、`fatOpacity`、`skinOpacity`、`mode`、`camera`、`running`、`grey`、`wireframe`。
+  - 全局 API：`window.__somaEditor = { setParams, selectSkinRing, updateSkinRadius, rebuild, getState }`。

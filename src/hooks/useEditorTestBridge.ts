@@ -1,0 +1,197 @@
+import { useEffect, useRef } from 'react';
+import type {
+  CameraPreset,
+  EditMode,
+  SkinBranch,
+} from '../anatomy';
+import type { ViewportHandle } from '../components/viewportTypes';
+
+export interface EditorUrlDefaults {
+  bodyFat: number;
+  muscleMass: number;
+  skeletonScale: number;
+  fatOpacity: number | null;
+  skinOpacity: number | null;
+  mode: EditMode;
+  playing: boolean;
+  greySkin: boolean;
+  skinWireframe: boolean;
+  camera: CameraPreset | null;
+}
+
+const VALID_MODES = new Set<EditMode>(['preview', 'armature', 'muscle', 'skin', 'paint', 'inspect']);
+const VALID_CAMERAS = new Set<CameraPreset>(['front', 'threeQuarter', 'right', 'top']);
+
+export function parseEditorUrlDefaults(): EditorUrlDefaults {
+  if (typeof window === 'undefined') {
+    return {
+      bodyFat: 0.10,
+      muscleMass: 0.10,
+      skeletonScale: 1.0,
+      fatOpacity: null,
+      skinOpacity: null,
+      mode: 'preview',
+      playing: true,
+      greySkin: false,
+      skinWireframe: false,
+      camera: null,
+    };
+  }
+  const q = new URLSearchParams(window.location.search);
+  const num = (key: string, fallback: number, min: number, max: number) => {
+    const raw = q.get(key);
+    if (raw === null) return fallback;
+    const v = parseFloat(raw);
+    return Number.isFinite(v) ? Math.max(min, Math.min(max, v)) : fallback;
+  };
+  const optNum = (key: string, min: number, max: number) => {
+    const raw = q.get(key);
+    if (raw === null) return null;
+    const v = parseFloat(raw);
+    return Number.isFinite(v) ? Math.max(min, Math.min(max, v)) : null;
+  };
+  const modeParam = q.get('mode') as EditMode | null;
+  const camParam = q.get('camera') as CameraPreset | null;
+  const runParam = q.get('running');
+  const skelScale =
+    q.get('skeletonScale') !== null
+      ? num('skeletonScale', 1.0, 0.80, 1.35)
+      : num('skelScale', 1.0, 0.80, 1.35);
+  return {
+    bodyFat: num('fat', 0.10, 0, 2),
+    muscleMass: num('muscle', 0.10, 0, 2),
+    skeletonScale: skelScale,
+    fatOpacity: optNum('fatOpacity', 0, 1),
+    skinOpacity: optNum('skinOpacity', 0.08, 1),
+    mode: modeParam && VALID_MODES.has(modeParam) ? modeParam : 'preview',
+    playing: runParam === null ? true : runParam === '1' || runParam === 'true',
+    greySkin: q.get('grey') === '1' || q.get('grey') === 'true',
+    skinWireframe: q.get('wireframe') === '1' || q.get('wireframe') === 'true',
+    camera: camParam && VALID_CAMERAS.has(camParam) ? camParam : null,
+  };
+}
+
+export interface EditorBridgeApi {
+  setParams: (opts: {
+    bodyFat?: number;
+    muscleMass?: number;
+    skeletonScale?: number;
+    fatOpacity?: number;
+    mode?: EditMode;
+    running?: boolean;
+    greySkin?: boolean;
+    skinWireframe?: boolean;
+    skinOpacity?: number;
+    camera?: CameraPreset;
+    inspectBoneId?: string;
+    phase?: number;
+  }) => void;
+  selectSkinRing: (branchId: string, ringIdx: number) => void;
+  updateSkinRadius: (branchId: string, ringIdx: number, nodeIdx: number, value: number) => void;
+  rebuild: () => void;
+  getState: () => {
+    mode: EditMode;
+    bodyFat: number;
+    muscleMass: number;
+    skeletonScale: number;
+    fatOpacity: number;
+    skinOpacity: number;
+    voxelCount: number;
+    vertexCount: number;
+    skinBranches: { id: string; rings: number; totalNodes: number }[];
+  };
+}
+
+export function useEditorTestBridge(params: {
+  initialCamera: CameraPreset | null;
+  viewportRef: React.RefObject<ViewportHandle | null>;
+  state: {
+    mode: EditMode;
+    bodyFat: number;
+    muscleMass: number;
+    skeletonScale: number;
+    fatOpacity: number;
+    skinOpacity: number;
+    voxelCount: number;
+    vertexCount: number;
+    skinBranches: SkinBranch[];
+  };
+  handlers: {
+    onChangeBodyFat: (v: number) => void;
+    onChangeMuscleMass: (v: number) => void;
+    onChangeSkeletonScale: (v: number) => void;
+    onChangeFatOpacity: (v: number) => void;
+    onChangeMode: (m: EditMode) => void;
+    onSetRunning: (playing: boolean) => void;
+    onSetGreySkin: (v: boolean) => void;
+    onSetSkinWireframe: (v: boolean) => void;
+    onSetSkinOpacity: (v: number) => void;
+    onSetInspectBoneId: (id: string) => void;
+    onSelectSkinRing: (bId: string, rIdx: number) => void;
+    onUpdateSkinRadius: (bId: string, rIdx: number, nIdx: number, val: number) => void;
+    onRebuild: () => void;
+  };
+}): void {
+  const latestRef = useRef(params);
+  latestRef.current = params;
+
+  useEffect(() => {
+    if (params.initialCamera) {
+      const id = window.setTimeout(() => {
+        latestRef.current.viewportRef.current?.setCameraPreset(params.initialCamera!);
+      }, 60);
+      return () => window.clearTimeout(id);
+    }
+  }, [params.initialCamera]);
+
+  useEffect(() => {
+    const api: EditorBridgeApi = {
+      setParams: (opts) => {
+        const cur = latestRef.current;
+        if (opts.mode !== undefined) cur.handlers.onChangeMode(opts.mode);
+        if (opts.bodyFat !== undefined) cur.handlers.onChangeBodyFat(opts.bodyFat);
+        if (opts.muscleMass !== undefined) cur.handlers.onChangeMuscleMass(opts.muscleMass);
+        if (opts.skeletonScale !== undefined) cur.handlers.onChangeSkeletonScale(opts.skeletonScale);
+        if (opts.fatOpacity !== undefined) cur.handlers.onChangeFatOpacity(opts.fatOpacity);
+        if (opts.running !== undefined) cur.handlers.onSetRunning(opts.running);
+        if (opts.greySkin !== undefined) cur.handlers.onSetGreySkin(opts.greySkin);
+        if (opts.skinWireframe !== undefined) cur.handlers.onSetSkinWireframe(opts.skinWireframe);
+        if (opts.skinOpacity !== undefined) cur.handlers.onSetSkinOpacity(opts.skinOpacity);
+        if (opts.inspectBoneId !== undefined) cur.handlers.onSetInspectBoneId(opts.inspectBoneId);
+        if (opts.camera !== undefined) cur.viewportRef.current?.setCameraPreset(opts.camera);
+        if (opts.phase !== undefined) cur.viewportRef.current?.setRunPhase?.(opts.phase);
+      },
+      selectSkinRing: (branchId, ringIdx) => {
+        latestRef.current.handlers.onSelectSkinRing(branchId, ringIdx);
+      },
+      updateSkinRadius: (branchId, ringIdx, nodeIdx, value) => {
+        latestRef.current.handlers.onUpdateSkinRadius(branchId, ringIdx, nodeIdx, value);
+      },
+      rebuild: () => {
+        latestRef.current.handlers.onRebuild();
+      },
+      getState: () => {
+        const s = latestRef.current.state;
+        return {
+          mode: s.mode,
+          bodyFat: s.bodyFat,
+          muscleMass: s.muscleMass,
+          skeletonScale: s.skeletonScale,
+          fatOpacity: s.fatOpacity,
+          skinOpacity: s.skinOpacity,
+          voxelCount: s.voxelCount,
+          vertexCount: s.vertexCount,
+          skinBranches: s.skinBranches.map((b) => ({
+            id: b.id,
+            rings: b.rings.length,
+            totalNodes: b.rings.reduce((sum, r) => sum + 4 + (r.diagRadii ? 4 : 0), 0),
+          })),
+        };
+      },
+    };
+    (window as unknown as { __somaEditor?: EditorBridgeApi }).__somaEditor = api;
+    return () => {
+      delete (window as unknown as { __somaEditor?: EditorBridgeApi }).__somaEditor;
+    };
+  }, []);
+}

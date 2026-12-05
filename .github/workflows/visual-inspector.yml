@@ -1,0 +1,56 @@
+name: Render app and inspect WebGL output
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - tools/visual-inspector/**
+      - .github/workflows/visual-inspector.yml
+      - src/anatomy/**
+      - src/components/Viewport3D.tsx
+      - src/VisualTestApp.tsx
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tissue-sim-visual-inspector
+  cancel-in-progress: false
+
+jobs:
+  render:
+    name: Run browser and capture anatomy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Install application dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Install visual inspector dependencies
+        run: npm install --no-package-lock --no-audit --no-fund
+        working-directory: tools/visual-inspector
+
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+        working-directory: tools/visual-inspector
+
+      - name: Launch app, render model, and capture screenshots
+        run: npm run render
+        working-directory: tools/visual-inspector
+
+      - name: Upload screenshots and browser report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tissue-sim-visual-inspection
+          path: artifacts/visual-inspector/
+          if-no-files-found: warn
+          compression-level: 0
+          retention-days: 3

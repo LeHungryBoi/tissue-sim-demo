@@ -1,0 +1,128 @@
+import { useEffect, useRef } from 'react';
+import type { MutableRefObject } from 'react';
+import type * as THREE from 'three';
+import type { Vec3 } from '../anatomy';
+import {
+  rebuildFasciaMeshForRuntime,
+  rebuildFatVoxelsForRuntime,
+  rebuildHandleMeshesForRuntime,
+  rebuildMuscleMeshesForRuntime,
+  rebuildSkinCageLinesForRuntime,
+  rebuildSkinMeshForRuntime,
+  syncArmatureRuntime,
+  syncVisibilityAndInspectForRuntime,
+} from '../scene';
+import { updateSkinInspectColorBuffer } from './viewportInspectHelpers';
+import type { AnatomyViewportSceneRuntime } from './viewportRuntimeTypes';
+import type { Viewport3DProps } from './viewportTypes';
+
+export function useViewportSyncEffects(
+  props: Viewport3DProps,
+  propsRef: MutableRefObject<Viewport3DProps>,
+  sceneRefs: MutableRefObject<AnatomyViewportSceneRuntime | null>,
+  lastSurfaceHitRef: MutableRefObject<{ point: Vec3; normal: Vec3 } | null>,
+  updateBrushGizmo: (hit: { point: Vec3; normal: Vec3 } | null) => void,
+): void {
+  const syncedArmatureGroupRef = useRef<THREE.Group | null>(null);
+
+  useEffect(() => {
+    const sr = sceneRefs.current;
+    if (!sr) return;
+    sr.controls.wheelZoomEnabled = props.mode !== 'paint';
+    if (!props.runSettings.playing && props.poke.preset !== 'none') {
+      sr.pokePhase = Math.max(sr.pokePhase, 1.4);
+    }
+    updateBrushGizmo(lastSurfaceHitRef.current);
+    sr.requestRender();
+  }, [props.mode, props.brush, props.runSettings, props.fatPhysics, props.poke]);
+
+  useEffect(() => {
+    const sr = sceneRefs.current;
+    if (!sr) return;
+    syncVisibilityAndInspectForRuntime(sr, props);
+    sr.requestRender();
+  }, [
+    props.layers,
+    props.skinOpacity,
+    props.fatOpacity,
+    props.mode,
+    props.greySkin,
+    props.skinBumpScale,
+    props.skinWireframe,
+    props.inspectWireframe,
+    props.inspectBoneId,
+    props.inspectedVertexIdx,
+  ]);
+
+  // Must run before muscle/skin/fascia/voxel rebuilds so sr.rigCache matches current joints & bones
+  useEffect(() => {
+    const sr = sceneRefs.current;
+    if (!sr) return;
+    if (syncedArmatureGroupRef.current !== sr.armatureGroup) {
+      syncedArmatureGroupRef.current = sr.armatureGroup;
+      return;
+    }
+    const { isSoftwareGl } = sr.muscleGroup.userData as { isSoftwareGl: boolean };
+    const p = propsRef.current;
+    const poseActive =
+      p.runSettings.playing &&
+      (p.mode === 'preview' || p.mode === 'armature' || p.mode === 'inspect');
+    syncArmatureRuntime(sr, props.joints, props.bones, poseActive, !isSoftwareGl);
+    sr.requestRender();
+  }, [props.joints, props.bones]);
+
+  useEffect(() => {
+    const sr = sceneRefs.current;
+    if (!sr) return;
+    rebuildMuscleMeshesForRuntime(sr, props);
+    sr.requestRender();
+  }, [props.muscles, props.selectedMuscleId, props.mode, props.layers.showAllLattices]);
+
+  useEffect(() => {
+    const sr = sceneRefs.current;
+    if (!sr) return;
+    rebuildSkinMeshForRuntime(sr, props);
+    sr.requestRender();
+  }, [props.unifiedSkin]);
+
+  useEffect(() => {
+    const sr = sceneRefs.current;
+    if (!sr) return;
+    rebuildFasciaMeshForRuntime(sr, props);
+    sr.requestRender();
+  }, [props.unifiedFascia]);
+
+  useEffect(() => {
+    const sr = sceneRefs.current;
+    if (!sr || !sr.skinColorAttr || props.mode !== 'inspect') return;
+    const boneIdx = Math.max(0, sr.boneIndexById.get(props.inspectBoneId ?? 'b_thighL') ?? 0);
+    updateSkinInspectColorBuffer(
+      props.unifiedSkin,
+      props.inspectMode ?? 'heatmap',
+      boneIdx,
+      sr.skinColorAttr,
+    );
+    sr.requestRender();
+  }, [props.mode, props.inspectMode, props.inspectBoneId, props.unifiedSkin]);
+
+  useEffect(() => {
+    const sr = sceneRefs.current;
+    if (!sr) return;
+    rebuildSkinCageLinesForRuntime(sr, props);
+    sr.requestRender();
+  }, [props.skinBranches, props.bodyFat, props.muscleMass]);
+
+  useEffect(() => {
+    const sr = sceneRefs.current;
+    if (!sr) return;
+    rebuildHandleMeshesForRuntime(sr, props);
+    sr.requestRender();
+  }, [props.mode, props.muscles, props.skinBranches, props.selectedMuscleId, props.selection]);
+
+  useEffect(() => {
+    const sr = sceneRefs.current;
+    if (!sr) return;
+    rebuildFatVoxelsForRuntime(sr, props);
+    sr.requestRender();
+  }, [props.voxels, props.voxelPitch, props.bones.length]);
+}

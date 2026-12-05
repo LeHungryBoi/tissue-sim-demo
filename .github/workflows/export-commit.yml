@@ -1,0 +1,122 @@
+name: Export specific source commit
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: Branch, tag, or commit SHA in this repository
+        required: true
+        default: main
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tissue-sim-commit-export-${{ inputs.source_ref }}
+  cancel-in-progress: false
+
+jobs:
+  export:
+    name: Pack selected source revision
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+
+      - name: Read archive settings
+        id: settings
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "preset=$(jq -r '.archive.xz_preset' source-export.config.json)" >> "$GITHUB_OUTPUT"
+          echo "extreme=$(jq -r '.archive.xz_extreme' source-export.config.json)" >> "$GITHUB_OUTPUT"
+          echo "threads=$(jq -r '.archive.xz_threads' source-export.config.json)" >> "$GITHUB_OUTPUT"
+          echo "retention=$(jq -r '.archive.artifact_retention_days' source-export.config.json)" >> "$GITHUB_OUTPUT"
+
+      - name: Check out requested source revision
+        env:
+          SOURCE_REF: ${{ inputs.source_ref }}
+          EXPORT_WORKFLOW_SHA: ${{ github.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$SOURCE_REF" ]]; then
+            echo "source_ref must not be empty" >&2
+            exit 1
+          fi
+          git fetch --no-tags --depth=1 origin "$SOURCE_REF"
+          git checkout --detach FETCH_HEAD
+          echo "SOURCE_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+          echo "SOURCE_REF=$SOURCE_REF" >> "$GITHUB_ENV"
+          echo "EXPORT_WORKFLOW_SHA=$EXPORT_WORKFLOW_SHA" >> "$GITHUB_ENV"
+
+      - name: Create compressed source archive and manifest
+        env:
+          CHANNEL: commit
+          XZ_PRESET: ${{ steps.settings.outputs.preset }}
+          XZ_EXTREME: ${{ steps.settings.outputs.extreme }}
+          XZ_THREADS: ${{ steps.settings.outputs.threads }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          OUT_DIR="$RUNNER_TEMP/tissue-sim-export"
+          mkdir -p "$OUT_DIR"
+
+          if [[ "$XZ_EXTREME" == "true" ]]; then
+            XZ_LEVEL="-$XZ_PRESET""e"
+          else
+            XZ_LEVEL="-$XZ_PRESET"
+          fi
+
+          tar \
+            --exclude-vcs \
+            --exclude='.git' \
+            --exclude='*/.git' \
+            --exclude='**/.git' \
+            --exclude='node_modules' \
+            --exclude='*/node_modules' \
+            --exclude='**/node_modules' \
+            --exclude='.cache' \
+            --exclude='*/.cache' \
+            --exclude='**/.cache' \
+            --exclude='coverage' \
+            --exclude='*/coverage' \
+            --exclude='**/coverage' \
+            -C "$GITHUB_WORKSPACE" -cf - . \
+            | xz "$XZ_LEVEL" "-T$XZ_THREADS" -c > "$OUT_DIR/tissue-sim-demo-source.tar.xz"
+
+          CHANNEL="$CHANNEL" SOURCE_REF="$SOURCE_REF" SOURCE_SHA="$SOURCE_SHA" \
+            EXPORT_WORKFLOW_SHA="$EXPORT_WORKFLOW_SHA" \
+            python3 - <<'PY'
+          import json, os
+          from datetime import datetime, timezone
+
+          manifest = {
+              "channel": os.environ["CHANNEL"],
+              "source_repository": os.environ["GITHUB_REPOSITORY"],
+              "requested_ref": os.environ["SOURCE_REF"],
+              "resolved_source_sha": os.environ["SOURCE_SHA"],
+              "export_repository": os.environ["GITHUB_REPOSITORY"],
+              "export_workflow_sha": os.environ["EXPORT_WORKFLOW_SHA"],
+              "workflow_run_id": os.environ["GITHUB_RUN_ID"],
+              "workflow_run_number": os.environ["GITHUB_RUN_NUMBER"],
+              "exported_at": datetime.now(timezone.utc).isoformat()
+          }
+          with open(os.path.join(os.environ["RUNNER_TEMP"], "tissue-sim-export", "manifest.json"), "w", encoding="utf-8") as f:
+              json.dump(manifest, f, indent=2)
+              f.write("\n")
+          PY
+
+          ls -lh "$OUT_DIR"
+
+      - name: Upload selected source package
+        uses: actions/upload-artifact@v7
+        with:
+          name: tissue-sim-commit-source
+          path: ${{ runner.temp }}/tissue-sim-export/*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: ${{ steps.settings.outputs.retention }}

@@ -1,0 +1,1 @@
+{"name":"tissue-sim-visual-inspector","private":true,"type":"module","scripts":{"render":"node render.mjs"},"devDependencies":{"playwright":"1.57.0"}}
