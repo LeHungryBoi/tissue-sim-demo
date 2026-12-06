@@ -1,3 +1,9 @@
+/*
+ * Purpose: Small dependency-free vector, curve, and frame math helpers.
+ * Inputs: Vec3 tuples, scalar factors, Catmull-Rom control points.
+ * Outputs: New Vec3 values, scalars, and orthonormal frames.
+ * To change anatomical constants, edit skeleton.ts; not this pure-math file.
+ */
 import type { Vec3 } from './types';
 
 export function add3(a: Vec3, b: Vec3): Vec3 {

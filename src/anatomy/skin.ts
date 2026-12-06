@@ -1,3 +1,9 @@
+/*
+ * Purpose: Infers (bodyFat, muscleMass) from live geometry and exposes skin frames.
+ * Inputs: SkinBranch[], MuscleDef[], SkeletonJoint[] control geometry.
+ * Outputs: inferAnatomyParams, SkinRingFrame[], skin node edits; re-exports SDF helpers.
+ * To change skin cage topology, edit skinCage.ts; not this inference module.
+ */
 import {
   add3,
   buildOrthonormalFrame,

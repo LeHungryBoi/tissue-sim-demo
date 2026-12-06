@@ -1,3 +1,9 @@
+/*
+ * Purpose: Builds osteological long-bone/plate geometries and the full armature mesh set.
+ * Inputs: Radial segment counts, SkeletonJoint[]/SkeletonBone[] dimensions.
+ * Outputs: THREE.LatheGeometry/BufferGeometry parts and merged osteology meshes.
+ * To change ribcage/pelvis/spine builders, edit osteologyBuilders.ts; not this file.
+ */
 import * as THREE from 'three';
 import {
   BASE_SHOULDER_Y,

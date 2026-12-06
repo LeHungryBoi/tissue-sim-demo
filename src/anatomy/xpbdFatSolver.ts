@@ -1,3 +1,9 @@
+/*
+ * Purpose: XPBD fat solver internals: viscoelastic integration and constraint projection.
+ * Inputs: FatSimBuffers, MuscleSimBuffers, FatVoxel[], subDt, physics scales, poke input.
+ * Outputs: Mutated voxel positions/velocities in the fat simulation buffers.
+ * To change buffer layout or frame order, edit softBody.ts; not this solver file.
+ */
 import { clamp } from './math';
 import type { MuscleSimBuffers } from './musclePhysics';
 import { computeFatDampingRatio, type ActivePokeInput } from './pokeProbe';

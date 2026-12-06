@@ -1,3 +1,9 @@
+/*
+ * Purpose: Legacy CPU fat substepping (neighbor-pressure bulge solver).
+ * Inputs: LegacyFatSimBuffers, FatVoxel[], subDt, soft scale, and poke input.
+ * Outputs: Mutated voxel positions/velocities in the legacy simulation buffers.
+ * To change the current fat solver, edit xpbdFatSolver.ts; this file is legacy only.
+ */
 import { clamp } from './math';
 import type { LegacyFatSimBuffers } from './legacySoftBody';
 import { computeFatDampingRatio, type ActivePokeInput } from './pokeProbe';

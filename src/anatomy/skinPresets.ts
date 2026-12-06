@@ -1,3 +1,9 @@
+/*
+ * Purpose: Authors the default skin branch/ring presets for torso, limbs, and head.
+ * Inputs: bodyFat and muscleMass percentages (default 0.10).
+ * Outputs: SkinBranch[] with SkinRing control points for the skin cage.
+ * To change how rings are turned into a cage, edit skinCage.ts; not this file.
+ */
 import { computeDefaultDiagRadii } from './math';
 import {
   computeSkeletonFrameParams,

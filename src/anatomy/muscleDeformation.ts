@@ -1,3 +1,9 @@
+/*
+ * Purpose: Dual-quaternion skinning of muscle meshes with joint-zone weighting.
+ * Inputs: MuscleDef, MuscleMeshData, MuscleSimBuffers, and bone skin matrices.
+ * Outputs: Displaced muscle vertex positions/normals plus prepared dual-quat table.
+ * To change muscle simulation stepping, edit musclePhysics.ts; not this file.
+ */
 import { clamp } from './math';
 import { computeSmoothNormals, type MuscleMeshData } from './muscleGeometry';
 import type { MuscleSimBuffers } from './musclePhysics';

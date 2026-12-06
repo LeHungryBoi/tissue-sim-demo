@@ -1,3 +1,9 @@
+/*
+ * Purpose: Generates individual skin cage rings (torso, arm, leg) and cap geometry.
+ * Inputs: SkinBranch, ring t parameter, ring radii/offsets, body proportions.
+ * Outputs: Ring vertex arrays (Vec3[]) and ring sampling helpers.
+ * To change how rings are stitched into a cage, edit skinCage.ts; not this file.
+ */
 import {
   buildOrthonormalFrame,
   clamp,

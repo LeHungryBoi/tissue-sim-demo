@@ -1,0 +1,88 @@
+{
+  "generator": "tools/snapshot-body-weight.ts",
+  "voxelPitch": 0.02,
+  "densities": {
+    "fatKgM3": 916,
+    "muscleKgM3": 1060,
+    "boneKgM3": 1850
+  },
+  "grid": [
+    0,
+    0.1,
+    2
+  ],
+  "cells": [
+    {
+      "bodyFat": 0,
+      "muscleMass": 0,
+      "totalKg": 50.77,
+      "muscleKg": 9.998,
+      "fatKg": 23.97,
+      "boneKg": 16.802
+    },
+    {
+      "bodyFat": 0,
+      "muscleMass": 0.1,
+      "totalKg": 63.861,
+      "muscleKg": 19.36,
+      "fatKg": 27.7,
+      "boneKg": 16.802
+    },
+    {
+      "bodyFat": 0,
+      "muscleMass": 2,
+      "totalKg": 205.33,
+      "muscleKg": 87.131,
+      "fatKg": 101.398,
+      "boneKg": 16.802
+    },
+    {
+      "bodyFat": 0.1,
+      "muscleMass": 0,
+      "totalKg": 54.72,
+      "muscleKg": 9.998,
+      "fatKg": 27.92,
+      "boneKg": 16.802
+    },
+    {
+      "bodyFat": 0.1,
+      "muscleMass": 0.1,
+      "totalKg": 70.053,
+      "muscleKg": 19.36,
+      "fatKg": 33.892,
+      "boneKg": 16.802
+    },
+    {
+      "bodyFat": 0.1,
+      "muscleMass": 2,
+      "totalKg": 217.15,
+      "muscleKg": 87.131,
+      "fatKg": 113.218,
+      "boneKg": 16.802
+    },
+    {
+      "bodyFat": 2,
+      "muscleMass": 0,
+      "totalKg": 223.462,
+      "muscleKg": 9.998,
+      "fatKg": 196.662,
+      "boneKg": 16.802
+    },
+    {
+      "bodyFat": 2,
+      "muscleMass": 0.1,
+      "totalKg": 251.59,
+      "muscleKg": 19.36,
+      "fatKg": 215.429,
+      "boneKg": 16.802
+    },
+    {
+      "bodyFat": 2,
+      "muscleMass": 2,
+      "totalKg": 486.359,
+      "muscleKg": 87.131,
+      "fatKg": 382.426,
+      "boneKg": 16.802
+    }
+  ]
+}

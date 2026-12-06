@@ -1,3 +1,9 @@
+/*
+ * Purpose: Binds skin mesh vertices to bones, skin zones, and fat voxels.
+ * Inputs: BindableSkinGeometry, SkeletonBone[]/SkeletonJoint[], FatVoxel[], zone masks.
+ * Outputs: SkinMeshVertexBindings (boneIndices/weights, zones, fat mobility).
+ * To change skin zone ids or masks, edit skinZoneRules.ts; not this file.
+ */
 import { closestPointOnSegment, getJointMap } from './skeleton';
 import { evalSingleBranchSDF, type SkinBranchSDFProxy } from './skin';
 import { smoothSkinBindingsLaplacian } from './skinBindingSmoothing';

@@ -1,3 +1,9 @@
+/*
+ * Purpose: Attaches pointer/raycast interaction (paint, poke, handle drag) to the viewport.
+ * Inputs: AnatomyViewportSceneRuntime plus AttachViewportPointerOptions callbacks.
+ * Outputs: DOM listener wiring and interaction state (poke, brush gizmo, surface hit).
+ * To change camera navigation gestures, edit blenderControls.ts; not this file.
+ */
 import * as THREE from 'three';
 import type { ActivePokeInput } from '../anatomy/softBody';
 import type { Vec3, WheelTarget } from '../anatomy/types';

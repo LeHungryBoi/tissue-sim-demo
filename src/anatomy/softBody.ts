@@ -1,3 +1,9 @@
+/*
+ * Purpose: Current fat soft-body pipeline: buffer setup, reset, and per-frame stepping.
+ * Inputs: FatPhysicsSettings, FatVoxel[], SkeletonBone[], poke input, muscle sim buffers.
+ * Outputs: FatSimBuffers and stepped particle state; re-exports poke/skin deform helpers.
+ * To change the integration or constraint solve, edit xpbdFatSolver.ts; not this file.
+ */
 import { clamp } from './math';
 import type { MuscleSimBuffers } from './musclePhysics';
 import { DEFAULT_FAT_PHYSICS, type ActivePokeInput } from './pokeProbe';
@@ -226,8 +232,10 @@ export function stepFatSimulation(
     let mox = 0, moy = 0, moz = 0;
     if (muscleSim && mIdx >= 0 && mIdx < muscleSim.muscleCount && mInf > 0.01) {
       const m3 = mIdx * 3;
-      const bulgeOut = (muscleSim.contractionBulges[mIdx] ?? 0) * 0.024 * mInf;
-      const lagScale = 0.42 * mInf;
+      // Same belly envelope as muscleDeformation.ts so fat tracks the rendered muscle surface.
+      const env = Math.sin(Math.PI * (fv.muscleAxialT ?? 0.5));
+      const bulgeOut = (muscleSim.contractionBulges[mIdx] ?? 0) * 0.024 * env * mInf;
+      const lagScale = env * mInf;
       mox = wnx * bulgeOut + (muscleSim.bellyLag[m3] + muscleSim.boneWrapPush[m3]) * lagScale;
       moy = wny * bulgeOut + (muscleSim.bellyLag[m3 + 1] + muscleSim.boneWrapPush[m3 + 1]) * lagScale;
       moz = wnz * bulgeOut + (muscleSim.bellyLag[m3 + 2] + muscleSim.boneWrapPush[m3 + 2]) * lagScale;

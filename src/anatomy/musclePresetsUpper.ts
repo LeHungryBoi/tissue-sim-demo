@@ -1,3 +1,9 @@
+/*
+ * Purpose: Neck, thorax, back, and shoulder muscle templates (42 pairs + 1 midline).
+ * Inputs: None; uses makeBilateralPair / makeMidlineMuscle.
+ * Outputs: MuscleDef[] upper-body templates.
+ * To change hip/thigh/calf templates, edit musclePresetsLower.ts; not this file.
+ */
 import { makeBilateralPair, makeMidlineMuscle } from './musclePresetHelpers';
 import type { MuscleDef } from './types';
 

@@ -1,3 +1,9 @@
+/*
+ * Purpose: Builds per-muscle SDF proxies and evaluates muscle field distances.
+ * Inputs: MuscleDef[], query point Vec3, per-muscle radii/regional falloff.
+ * Outputs: MuscleSDFProxy[], MuscleSDFSample, and blended muscle SDF values.
+ * To change skin/fascia SDF evaluation, edit skinSdf.ts / fasciaTracts.ts; not this file.
+ */
 import { buildOrthonormalFrame, evalCatmullRom4, evalCatmullRomVec3, sub3 } from './math';
 import type { MuscleDef, MuscleRegion, Vec3 } from './types';
 

@@ -1,3 +1,9 @@
+/*
+ * Purpose: Canonical skin zone ids, zone names, masks, and voxel/zone compatibility.
+ * Inputs: SkeletonBone[] and query point Vec3 / bone zone ids.
+ * Outputs: SKIN_ZONE_* constants, SkinZoneMasks, and fallback zone classification.
+ * To consume these zones in vertex binding, edit skinMeshVertexBindings.ts; not this file.
+ */
 import { evalSingleBranchSDF, type SkinBranchSDFProxy } from './skin';
 import type { SkeletonBone, Vec3 } from './types';
 

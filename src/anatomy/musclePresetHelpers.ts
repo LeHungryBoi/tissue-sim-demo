@@ -1,3 +1,9 @@
+/*
+ * Purpose: Shared helpers for authoring muscle presets (mirroring, bilateral pairs).
+ * Inputs: MuscleStation[] and left-side MuscleDef templates.
+ * Outputs: Mirrored/bilateral MuscleDef values used by the preset modules.
+ * To compose the full template list, edit musclePresets.ts; not this helper file.
+ */
 import type { MuscleDef, MuscleRegion, MuscleStation } from './types';
 
 export function mirrorStations(stations: MuscleStation[]): MuscleStation[] {

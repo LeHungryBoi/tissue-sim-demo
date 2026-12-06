@@ -1,3 +1,9 @@
+/*
+ * Purpose: Builds skin branch SDF proxies and evaluates the combined skin field.
+ * Inputs: SkinBranch[] rings and a query point Vec3 with world-space scale.
+ * Outputs: SkinBranchSDFProxy[], single-branch and combined skin SDF distances.
+ * To change muscle or bone SDFs, edit muscleSdf.ts / osteologySdf.ts; not this file.
+ */
 import {
   buildOrthonormalFrame,
   computeDefaultDiagRadii,

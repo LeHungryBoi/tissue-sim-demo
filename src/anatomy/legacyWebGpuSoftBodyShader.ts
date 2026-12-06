@@ -1,3 +1,9 @@
+/*
+ * Purpose: WGSL shader source and buffer packing for the legacy WebGPU fat solver.
+ * Inputs: LegacyFatSimBuffers particles/anchors.
+ * Outputs: LEGACY_WEBGPU_FAT_SHADER plus packed Float32Array init buffers.
+ * To change the current fat shader, edit webgpuSoftBodyShader.ts; this file is legacy only.
+ */
 import type { LegacyFatSimBuffers } from './legacySoftBody';
 
 export const LEGACY_WEBGPU_PARTICLE_FLOATS = 24;

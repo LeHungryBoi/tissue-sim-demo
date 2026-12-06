@@ -1,3 +1,9 @@
+/*
+ * Purpose: Creates and disposes the full Three.js anatomy viewport scene and runtime.
+ * Inputs: CreateAnatomyViewportSceneOptions (variant, container, props, GL flags).
+ * Outputs: AnatomyViewportSceneSetup with the scene runtime and a dispose() function.
+ * To change per-frame updates, edit viewportFrameStep.ts; not this setup file.
+ */
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { createMuscleSimBuffers } from '../anatomy/musclePhysics';

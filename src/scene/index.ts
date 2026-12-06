@@ -1,6 +1,8 @@
-/**
- * Public facade for Three.js viewport scene setup, stepping, input, handles, and camera controls.
- * React viewport wrappers should import scene orchestration from this entry point.
+/*
+ * Purpose: Public facade for viewport scene setup, stepping, input, and controls.
+ * Inputs: None; only re-exports from sibling viewport modules.
+ * Outputs: Barrel exports used by React viewport wrappers.
+ * To change scene construction, edit viewportSceneSetup.ts; this file only re-exports.
  */
 
 export type { BlenderViewportControls } from './blenderControls';

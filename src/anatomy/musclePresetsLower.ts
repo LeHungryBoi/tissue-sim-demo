@@ -1,3 +1,9 @@
+/*
+ * Purpose: Abdomen, pelvis/hip, thigh, and calf muscle templates (44 bilateral pairs).
+ * Inputs: None; uses makeBilateralPair with left-leg skeleton landmarks.
+ * Outputs: MuscleDef[] lower-body templates.
+ * To change arm/forearm templates, edit musclePresetsArm.ts; not this file.
+ */
 import { makeBilateralPair } from './musclePresetHelpers';
 import type { MuscleDef } from './types';
 

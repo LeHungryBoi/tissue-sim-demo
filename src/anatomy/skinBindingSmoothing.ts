@@ -1,3 +1,9 @@
+/*
+ * Purpose: Laplacian smoothing of skin bone weights and fat mobility per vertex.
+ * Inputs: Vertex count, triangle indices, bone count, zone masks, bindings, fat mobility.
+ * Outputs: Rewrites boneIndices/boneWeights/fatMobility arrays in place.
+ * To change zone masks or binding rules, edit skinMeshVertexBindings.ts; not this file.
+ */
 export function smoothSkinBindingsLaplacian(
   vCount: number,
   indices: Uint16Array | Uint32Array,

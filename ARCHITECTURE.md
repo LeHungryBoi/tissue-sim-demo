@@ -39,5 +39,4 @@ UI 展示与交互层只通过公共门面（`src/anatomy/index.ts` 与 `src/sce
 ## 研究资料与约定
 
 - `research/anatomy/`：保存人体测量与 Z-Anatomy 基准指标；Z-Anatomy 仅用于 `0%` 基准。
-- `classic/`：保留的早期经典快照，不参与主工程 `src/` 构建。
 - 当前项目为纯客户端多入口 Vite 应用，无 HTTP 后端路由；前端可直接消费的公共接口契约见 `docs/simulation-api.md`。

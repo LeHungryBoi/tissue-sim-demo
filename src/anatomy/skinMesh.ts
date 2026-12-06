@@ -1,3 +1,9 @@
+/*
+ * Purpose: Assembles the unified human skin mesh with bone bindings attached.
+ * Inputs: UnifiedSkinBuildOptions (skin branches, muscles, joints, bones, fat voxels).
+ * Outputs: UnifiedSkinMeshData with vertex bindings ready for DQS deformation.
+ * To change the underlying envelope geometry, edit skinEnvelope.ts; not this file.
+ */
 import { buildSkinSDFProxies, inferAnatomyParams } from './skin';
 import {
   buildEnvelopedSkinSurface,

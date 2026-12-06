@@ -1,3 +1,9 @@
+/*
+ * Purpose: Converts touch events into orbit/pan/pinch gestures with a dead zone.
+ * Inputs: Pointer/touch points, TouchNavigationOptions.
+ * Outputs: TouchNavUpdate deltas (orbit, pan, pinch) plus tap detection.
+ * To change how camera deltas are applied, edit blenderControls.ts; not this file.
+ */
 export interface TouchPoint {
   x: number;
   y: number;

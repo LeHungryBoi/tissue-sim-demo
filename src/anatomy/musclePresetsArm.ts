@@ -1,3 +1,9 @@
+/*
+ * Purpose: Upper-arm and forearm muscle templates (23 bilateral pairs).
+ * Inputs: None; uses makeBilateralPair with left-arm skeleton landmarks.
+ * Outputs: MuscleDef[] arm templates.
+ * To change torso/back/shoulder templates, edit musclePresetsUpper.ts; not this file.
+ */
 import { makeBilateralPair } from './musclePresetHelpers';
 import type { MuscleDef } from './types';
 

@@ -56,9 +56,9 @@
 ### C. 執行順序：單元測試 → 構建檢查 → 瀏覽器視覺
 1. **單元測試優先**（約 35 秒）：
    ```bash
-   npx --yes tsx --test src/anatomy/anatomy.test.ts
+   npm test   # tsx --test src/anatomy/anatomy.invariants.test.ts
    ```
-   包含閉口流形、Euler 示性數、SDF 間隙、跨關節站點順序、體重基準及骨-肌-脂-皮耦合不變量測試，能最先捕獲邏輯回歸。
+   僅包含物理不變量：體重漂移基準（`tests/fixtures/body-weight-reference.json`）、脂肪/肌肉獨立性、大腿與腋下間隙、剛體變換下脂肪無位移。不要新增測試檔。
 2. **構建與型別檢查**：
    ```bash
    npm run lint  # tsc --noEmit

@@ -1,3 +1,9 @@
+/*
+ * Purpose: Re-synchronizes armature meshes, osteology proxies, and the run rig cache.
+ * Inputs: ArmatureSyncTarget (armature group, joint/bone meshes, run pose state).
+ * Outputs: Mutated THREE object transforms/materials inside the scene runtime.
+ * To change layer visibility or mesh rebuilds, edit viewportLayerSync.ts; not this file.
+ */
 import * as THREE from 'three';
 import { createRunRigCache, evaluateRunPose, type RunRigCache } from '../anatomy/runCycle';
 import { createOsteologyProxies } from '../anatomy/skeleton';

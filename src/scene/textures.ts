@@ -1,3 +1,9 @@
+/*
+ * Purpose: Generates procedural canvas textures (muscle fibers, plinth, shadow, skin bump).
+ * Inputs: Renderer max anisotropy.
+ * Outputs: THREE.CanvasTexture instances; no scene or material assignment.
+ * To change how textures are applied to meshes, edit viewportSceneSetup.ts; not this file.
+ */
 import * as THREE from 'three';
 
 /**

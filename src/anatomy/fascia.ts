@@ -1,3 +1,9 @@
+/*
+ * Purpose: Builds the unified fascia sheet mesh over muscles and deforms it per frame.
+ * Inputs: UnifiedFasciaBuildOptions (muscles, voxels, skeleton joints/bones, skin branches).
+ * Outputs: FasciaMeshData for rendering; deformFasciaMesh writes displaced positions.
+ * To change fascia stiffness/tract SDF rules, edit fasciaTracts.ts; not this file.
+ */
 import { evaluateFasciaTractInfo } from './fasciaTracts';
 import { clamp } from './math';
 import { buildMeshSDF, evaluateMeshSDF } from './meshSdf';

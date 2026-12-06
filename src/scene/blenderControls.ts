@@ -1,3 +1,9 @@
+/*
+ * Purpose: Blender-style viewport camera controls (pan, orbit, zoom, touch nav).
+ * Inputs: PerspectiveCamera, DOM element, camera presets, edit mode.
+ * Outputs: Updated camera transform and control event wiring; no scene meshes.
+ * To change the runner camera behaviour, edit RunnerViewportControls.ts; not this file.
+ */
 import * as THREE from 'three';
 import type { CameraPreset } from '../anatomy/types';
 import { TouchNavigationTracker } from './touchNavigation';

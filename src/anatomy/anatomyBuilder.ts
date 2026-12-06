@@ -1,3 +1,9 @@
+/*
+ * Purpose: Orchestrates full anatomy snapshot builds (skeleton, muscles, skin, fascia, fat voxels).
+ * Inputs: AnatomyBuildInput with bodyFat/muscleMass plus skeleton, muscle, and skin definitions.
+ * Outputs: AnatomySnapshot plus proportional rebuild and per-part radius update helpers.
+ * To change fat voxel generation, edit voxelizer.ts; this file only assembles the parts.
+ */
 import { buildUnifiedFasciaMesh } from './fascia';
 import { clamp } from './math';
 import { createDefaultMuscles } from './muscles';

@@ -1,3 +1,9 @@
+/*
+ * Purpose: Inspect-mode helpers: weight heatmaps, zone colors, and vertex pick info.
+ * Inputs: UnifiedSkinMeshData, SkinInspectMode, bone ids, clicked triangle position.
+ * Outputs: Per-vertex colors, VertexInspectInfo, and formatted bone labels.
+ * To change the bone/zone bindings being inspected, edit skinMeshVertexBindings.ts.
+ */
 import { SKIN_ZONE_NAMES } from './skinMeshVertexBindings';
 import type { SkeletonBone, SkinInspectMode, UnifiedSkinMeshData, Vec3 } from './types';
 

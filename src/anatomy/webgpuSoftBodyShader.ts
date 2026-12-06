@@ -1,3 +1,9 @@
+/*
+ * Purpose: WGSL shader source and buffer packing for the WebGPU fat solver.
+ * Inputs: FatSimBuffers particles, anchors, and constraint topology.
+ * Outputs: WEBGPU_FAT_SHADER plus packed Float32Array init buffers.
+ * To change how the shader is dispatched, edit webgpuSoftBody.ts; not this file.
+ */
 import type { FatSimBuffers } from './softBody';
 
 export const WEBGPU_FAT_PARTICLE_FLOATS = 28;
@@ -69,7 +75,9 @@ fn prepare(@builtin(global_invocation_id) gid: vec3<u32>) {
   let mCount = i32(params.muscleCount + 0.5);
   if (mIdx >= 0 && mIdx < mCount && mInf > 0.01) {
     let musVec = boneMatrices[u32(params.boneCount + 0.5) * 4u + u32(mIdx)];
-    world += rotatedNormal * (musVec.w * mInf) + musVec.xyz * (0.42 * mInf);
+    // Belly envelope sin(pi*t) matches muscleDeformation.ts; t is packed in coupling.w.
+    let env = sin(3.14159265 * coupling.w);
+    world += rotatedNormal * (musVec.w * env * mInf) + musVec.xyz * (env * mInf);
   }
   anchors[i].world = vec4<f32>(world, 1.0);
   anchors[i].normal = vec4<f32>(rotatedNormal, 0.0);

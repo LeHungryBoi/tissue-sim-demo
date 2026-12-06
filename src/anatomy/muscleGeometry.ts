@@ -1,3 +1,9 @@
+/*
+ * Purpose: Builds muscle station frames, lattice debug lines, and muscle mesh data.
+ * Inputs: MuscleDef (stations, radii, bone ids).
+ * Outputs: StationFrame[], MuscleMeshData, and smoothed vertex normals.
+ * To change per-frame muscle skinning, edit muscleDeformation.ts; not this file.
+ */
 import {
   add3,
   buildOrthonormalFrame,

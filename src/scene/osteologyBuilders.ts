@@ -1,3 +1,9 @@
+/*
+ * Purpose: Procedural ribcage, cervical, lumbar, and pelvis osteology geometry builders.
+ * Inputs: Scale factors, anchor Z positions, BASE_SPINE_THORAX_Z.
+ * Outputs: Merged THREE.BufferGeometry for each skeletal region.
+ * To change long-bone/patella geometry, edit armatureGeometry.ts; not this file.
+ */
 import * as THREE from 'three';
 import { BASE_SPINE_THORAX_Z } from '../anatomy/skeleton';
 

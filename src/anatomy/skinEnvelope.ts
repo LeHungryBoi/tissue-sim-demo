@@ -1,3 +1,9 @@
+/*
+ * Purpose: Envelops muscles with a compatible outer skin surface via SDF and subdivision.
+ * Inputs: SkinEnvelopeOptions, MuscleDef[]/proxies, skin cage branches, subdivision level.
+ * Outputs: EnvelopedSkinSurface (verts/quads/zone tags) and muscle proxy grid helpers.
+ * To change the final skinned mesh assembly, edit skinMesh.ts; not this file.
+ */
 import { clamp } from './math';
 import { buildMeshSDF, evaluateMeshSDF, isPointInsideMeshSDF } from './meshSdf';
 import { buildMuscleMeshData } from './muscleGeometry';

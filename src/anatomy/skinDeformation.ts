@@ -1,3 +1,9 @@
+/*
+ * Purpose: Deforms the skin mesh with DQS plus viscoelastic fat displacement.
+ * Inputs: UnifiedSkinMeshData, bone skin matrices, FatSimBuffers, fat voxels, poke input.
+ * Outputs: Updated skin vertex positions and recomputed normals.
+ * To change fat voxel physics, edit softBody.ts; not this skin-deform module.
+ */
 import { computeVertexNormalsFast } from './surfaceNets';
 import type { UnifiedSkinMeshData } from './types';
 

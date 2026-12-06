@@ -1,3 +1,9 @@
+/*
+ * Purpose: Defines default skeleton joints/bones and body-proportion frame math.
+ * Inputs: bodyFat/muscleMass percentages, optional live SkeletonJoint[] overrides.
+ * Outputs: SkeletonJoint[]/SkeletonBone[], SkeletonFrameParams, joint map helpers.
+ * To change osteology proxy shapes, edit osteologySdf.ts; not this file.
+ */
 import { clamp } from './math';
 import type { OsteologyProxy, SkeletonBone, SkeletonJoint, Vec3 } from './types';
 

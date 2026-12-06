@@ -1,3 +1,9 @@
+/*
+ * Purpose: Fat voxel neighbor topology (connectivity masks and constraint lists).
+ * Inputs: FatVoxel[] plus optional SkeletonBone[] for bone-blocked connections.
+ * Outputs: NEIGHBOR_OFFSETS, canConnectFatVoxels, and FatConstraintTopology.
+ * To change the solve over this topology, edit xpbdFatSolver.ts; not this file.
+ */
 import type { FatVoxel, SkeletonBone } from './types';
 
 export const NEIGHBOR_OFFSETS: readonly [number, number, number][] = [

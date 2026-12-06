@@ -1,3 +1,9 @@
+/*
+ * Purpose: Aggregates the regional muscle template builders into one baseline list.
+ * Inputs: None; calls the upper/arm/lower body template builders.
+ * Outputs: MuscleDef[] baseline templates anchored in station order.
+ * To change regional muscle catalogues, edit musclePresetsUpper.ts; not this file.
+ */
 import { buildArmMuscleTemplates } from './musclePresetsArm';
 import { buildLowerBodyMuscleTemplates } from './musclePresetsLower';
 import { buildUpperBodyMuscleTemplates } from './musclePresetsUpper';

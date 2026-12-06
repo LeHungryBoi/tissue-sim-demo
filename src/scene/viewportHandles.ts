@@ -1,3 +1,9 @@
+/*
+ * Purpose: Positions brush/poke gizmos and rebuilds editable handle meshes at runtime.
+ * Inputs: AnatomyViewportSceneRuntime, Viewport3DProps, BrushSettings, hit point/normal.
+ * Outputs: Mutated handle mesh transforms/material colors in the live scene.
+ * To change gizmo geometry itself, edit viewportGizmos.ts; not this file.
+ */
 import * as THREE from 'three';
 import { getMuscleStationFrames } from '../anatomy/muscles';
 import { getSkinBranchFrames } from '../anatomy/skin';

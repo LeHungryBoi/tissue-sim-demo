@@ -1,3 +1,9 @@
+/*
+ * Purpose: Builds the continuous quad skin cage surface and its preview wireframe.
+ * Inputs: SkinBranch[] rings, bodyFat/muscleMass scaling, skin zone ids.
+ * Outputs: ContinuousSkinCageResult (verts/quads/zone per vertex) and cage lines.
+ * To change raw ring vertex generation, edit skinCageRings.ts; not this file.
+ */
 import { clamp, sub3 } from './math';
 import { mapBodyFatToFactor } from './skin';
 import {

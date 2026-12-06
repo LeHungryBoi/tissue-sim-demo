@@ -1,5 +1,12 @@
+/*
+ * Purpose: Generates fat voxels inside the body and applies paint/brush edits.
+ * Inputs: MuscleDef[], skin branches, joints/bones, anatomy params, brush settings.
+ * Outputs: FatVoxel[], VoxelStats, brush sphere/color helpers.
+ * To change how voxels are simulated, edit softBody.ts; not this file.
+ */
 import { evaluateFasciaTractInfo } from './fascia';
 import { clamp } from './math';
+import { projectAxialT } from './muscleAxialParam';
 import { buildMeshSDF, evaluateInteriorMeshSDF, isPointInsideMeshSDF } from './meshSdf';
 import {
   buildMuscleSDFProxies,
@@ -235,9 +242,14 @@ export function generateFatVoxels(
         const tractInfo = evaluateFasciaTractInfo(p, bestBranchId);
         const nearestMuscleIdx = nearestMuscle.muscleIndex;
         const muscleInfluence =
-          nearestMuscleIdx >= 0 && dMuscle <= dBone + 0.03
-            ? clamp(1 - Math.max(0, dMuscle) / 0.14, 0.15, 1.0)
-            : 0.08;
+            nearestMuscleIdx >= 0 && dMuscle <= dBone + 0.03
+              ? clamp(1 - Math.max(0, dMuscle) / 0.14, 0.15, 1.0)
+              : 0.08;
+        const muscleAxialT =
+          nearestMuscleIdx >= 0 && muscles[nearestMuscleIdx]
+            ? projectAxialT(muscles[nearestMuscleIdx], p)
+            : 0.5;
+
 
         voxels.push({
           id: id++,
@@ -260,6 +272,7 @@ export function generateFatVoxels(
           boneDist: Math.max(0, dBone),
           nearestMuscleIndex: nearestMuscleIdx,
           muscleInfluence,
+          muscleAxialT,
           compartmentId: tractInfo.compartmentId,
         });
       }

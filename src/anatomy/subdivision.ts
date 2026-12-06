@@ -1,3 +1,9 @@
+/*
+ * Purpose: Quad-mesh subdivision, triangulation, normals, and manifold validation.
+ * Inputs: Quad positions/indices and subdivision level.
+ * Outputs: SubdividedQuadMesh, triangle indices, normals, ManifoldCheckResult.
+ * To change isosurface extraction, edit surfaceNets.ts; not this file.
+ */
 import type { Vec3 } from './types';
 
 export interface SubdividedQuadMesh {

@@ -1,3 +1,9 @@
+/*
+ * Purpose: Shared domain types for skeleton, muscles, skin, fat, and UI settings.
+ * Inputs: None; type declarations only.
+ * Outputs: Vec3, SkeletonBone/Joint, MuscleDef, SkinBranch, FatVoxel, settings types.
+ * To change runtime behavior, edit anatomyBuilder.ts; this file stays types-only.
+ */
 export type Vec3 = [number, number, number];
 
 export type EditMode = 'preview' | 'armature' | 'muscle' | 'skin' | 'paint' | 'inspect';
@@ -130,6 +136,8 @@ export interface FatVoxel {
   nearestMuscleIndex?: number;
   /** Coupling influence weight [0..1] from nearest live contracting muscle belly */
   muscleInfluence?: number;
+  /** Axial parameter [0..1] along the nearest muscle centerline (matches muscle mesh belly envelope) */
+  muscleAxialT?: number;
   /** Fascial compartment ID preventing cross-septal false welding */
   compartmentId?: number;
 }

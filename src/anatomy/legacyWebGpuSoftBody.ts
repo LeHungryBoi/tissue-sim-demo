@@ -1,3 +1,9 @@
+/*
+ * Purpose: Legacy WebGPU fat simulation backend with CPU fallback.
+ * Inputs: LegacyFatSimBuffers, FatVoxel[], GPU device, and legacy physics settings.
+ * Outputs: LegacyWebGpuFatSimulation providing step() and read-back of particle state.
+ * To change the current GPU backend, edit webgpuSoftBody.ts; this file is legacy only.
+ */
 import type { FatVoxel } from './types';
 import {
   DEFAULT_LEGACY_FAT_PHYSICS,

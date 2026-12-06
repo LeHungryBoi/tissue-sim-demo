@@ -1,7 +1,8 @@
-/**
- * Public facade for the soma anatomy, geometry, and soft-tissue simulation engine.
- * UI components, React hooks, and app shells should import domain types and operations
- * from this entry point rather than reaching into internal `src/anatomy/*` modules.
+/*
+ * Purpose: Public facade re-exporting anatomy types, builders, and simulation entry points.
+ * Inputs: None; only re-exports from sibling modules.
+ * Outputs: Barrel exports for UI components, React hooks, and app shells.
+ * To add a public symbol, edit this file; for the implementation see anatomyBuilder.ts.
  */
 
 export type {

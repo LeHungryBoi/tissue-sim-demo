@@ -1,3 +1,9 @@
+/*
+ * Purpose: Creates the brush gizmo and poke-probe 3D helper groups.
+ * Inputs: None at creation; materials/geometry are built procedurally.
+ * Outputs: BrushGizmoGroup and the poke probe THREE.Group.
+ * To move or animate these helpers per frame, edit viewportHandles.ts; not this file.
+ */
 import * as THREE from 'three';
 
 export interface BrushGizmoGroup {

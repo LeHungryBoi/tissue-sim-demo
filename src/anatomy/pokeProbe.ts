@@ -1,3 +1,9 @@
+/*
+ * Purpose: Poke/press interaction math: presets, damping ratio, and poke targets.
+ * Inputs: FatPhysicsSettings, PokePreset, skeleton bones, pointer ray, run phase.
+ * Outputs: DEFAULT_FAT_PHYSICS, ActivePokeInput targets, and damping ratios.
+ * To change how poke forces are integrated, edit softBody.ts; not this file.
+ */
 import { clamp } from './math';
 import { mapBodyFatToFactor } from './skeleton';
 import type { FatPhysicsSettings, PokePreset, SkeletonBone, Vec3 } from './types';

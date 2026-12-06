@@ -1,3 +1,9 @@
+/*
+ * Purpose: Builds the default muscle set from skeleton data and applies node edits.
+ * Inputs: bodyFat/muscleMass settings, SkeletonBone/SkeletonJoint arrays, edit payloads.
+ * Outputs: MuscleDef[] via createDefaultMuscles plus edited stations/radii.
+ * To change muscle station catalogues, edit musclePresets.ts; not this file.
+ */
 import { clamp, dist3, dot3, len3, normalize3, sub3 } from './math';
 import { getMuscleStationFrames } from './muscleGeometry';
 import { buildBaselineMuscleTemplates } from './musclePresets';

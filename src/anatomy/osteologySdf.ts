@@ -1,3 +1,9 @@
+/*
+ * Purpose: Builds osteology proxies (ribcage, sternum, pelvis, scapulae) and bone SDFs.
+ * Inputs: SkeletonJoint[] (optional) plus SkeletonBone[] for capsule distances.
+ * Outputs: OsteologyProxy[], capsule/closest-point helpers, bone and visceral-core SDFs.
+ * To change joint/bone landmarks themselves, edit skeleton.ts; not this file.
+ */
 import {
   BASE_KNEE_X,
   BASE_KNEE_Y,

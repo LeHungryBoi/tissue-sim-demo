@@ -1,3 +1,9 @@
+/*
+ * Purpose: Estimates body mass and composition from generated geometry.
+ * Inputs: Mesh positions/indices, MuscleDef[], FatVoxel[], and SkeletonBone[].
+ * Outputs: Volume helpers, BodyWeightBreakdown masses in kg, and a benchmark report.
+ * To change tissue densities, edit this file; for tissue type shapes see types.ts instead.
+ */
 import { buildMuscleMeshData } from './muscleGeometry';
 import { createDefaultMuscles } from './muscles';
 import { createDefaultSkeleton, createOsteologyProxies } from './skeleton';

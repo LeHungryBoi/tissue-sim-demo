@@ -1,3 +1,9 @@
+/*
+ * Purpose: Signed-distance field over a triangle mesh, used for containment tests.
+ * Inputs: Mesh positions/indices and a query point Vec3.
+ * Outputs: MeshSDF structure, inside/outside tests, and SDF distance queries.
+ * To change muscle or skin SDFs, edit muscleSdf.ts / skinSdf.ts; not this file.
+ */
 import type { Vec3 } from './types';
 
 interface TriGridCell {

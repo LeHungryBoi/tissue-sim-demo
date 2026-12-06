@@ -1,3 +1,9 @@
+/*
+ * Purpose: Legacy fat soft-body pipeline (buffer allocation, reset, and CPU stepping).
+ * Inputs: LegacyFatPhysicsSettings (adds `bulge`), FatVoxel[], skeleton bones, poke input.
+ * Outputs: LegacyFatSimBuffers and stepped particle state for the legacy solver path.
+ * To change the default fat simulation, edit softBody.ts; this file is legacy only.
+ */
 import { stepLegacyFatSubstep } from './legacyFatSolver';
 import { clamp } from './math';
 import type { ActivePokeInput } from './pokeProbe';

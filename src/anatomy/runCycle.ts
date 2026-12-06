@@ -1,3 +1,9 @@
+/*
+ * Purpose: Kinematic run-cycle pose evaluation over the skeleton joints.
+ * Inputs: SkeletonJoint[]/SkeletonBone[], run phase and speed settings, RunRigCache.
+ * Outputs: RigPoseResult joint positions plus cached rig data.
+ * To change the rest-pose skeleton, edit skeleton.ts; not this animation file.
+ */
 import { add3, cross3, dist3, normalize3, scale3, sub3 } from './math';
 import { getJointMap } from './skeleton';
 import type { SkeletonBone, SkeletonJoint, Vec3 } from './types';

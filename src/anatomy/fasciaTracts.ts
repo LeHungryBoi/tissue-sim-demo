@@ -1,3 +1,9 @@
+/*
+ * Purpose: Evaluates investing-fascia stiffness, aponeurotic tract info, and fascia SDF.
+ * Inputs: World point Vec3, muscle SDF proxies, osteology proxies, bones/joints.
+ * Outputs: FasciaTractInfo (stiffness, tract, compartmentId) and fascia SDF distance.
+ * To change fascia mesh topology, edit fascia.ts; this file owns only the field rules.
+ */
 import { clamp } from './math';
 import { evaluateMuscleProxiesSDF, type MuscleSDFProxy } from './muscleSdf';
 import { evaluateOsteologySDF } from './skeleton';

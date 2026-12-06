@@ -1,3 +1,9 @@
+/*
+ * Purpose: Steps one viewport frame: poses the rig, runs simulations, and renders.
+ * Inputs: StepAnatomyViewportFrameOptions, FrameStepScratch, Viewport3DProps, delta time.
+ * Outputs: Mutated runtime buffers/meshes and the rendered frame.
+ * To change layer visibility or mesh rebuilds, edit viewportLayerSync.ts; not this file.
+ */
 import * as THREE from 'three';
 import { deformFasciaMesh } from '../anatomy/fascia';
 import {

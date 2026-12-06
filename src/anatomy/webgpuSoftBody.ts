@@ -1,3 +1,9 @@
+/*
+ * Purpose: Current WebGPU fat simulation backend with CPU fallback.
+ * Inputs: FatSimBuffers, FatVoxel[], GPU device, physics settings, poke input.
+ * Outputs: WebGpuFatSimulation with step() and read-back of particle state.
+ * To change the WGSL kernel or packing, edit webgpuSoftBodyShader.ts; not this file.
+ */
 import type { MuscleSimBuffers } from './musclePhysics';
 import type { FatPhysicsSettings, FatVoxel } from './types';
 import {
@@ -84,7 +90,7 @@ class WebGpuFatSimulationImpl implements WebGpuFatSimulation {
       voxelData[o + 12] = v.muscleInfluence ?? 0;
       voxelData[o + 13] = v.fasciaStiffness ?? 0.30;
       voxelData[o + 14] = v.boneDist ?? v.muscleDist;
-      voxelData[o + 15] = 0;
+      voxelData[o + 15] = v.muscleAxialT ?? 0.5;
     }
 
     const topology = packConstraintTopology(sim);
@@ -263,8 +269,9 @@ class WebGpuFatSimulationImpl implements WebGpuFatSimulation {
         const wnz = boneSkinMatrices[b1Off + 2] * mnx + boneSkinMatrices[b1Off + 6] * mny + boneSkinMatrices[b1Off + 10] * mnz;
         const nInv = 1 / (Math.hypot(wnx, wny, wnz) || 1);
         const o4 = mIdx * 4;
-        const bulgeOut = this.muscleUploadScratch[o4 + 3] * mInf;
-        const lagScale = 0.42 * mInf;
+        const env = Math.sin(Math.PI * (fv.muscleAxialT ?? 0.5));
+        const bulgeOut = this.muscleUploadScratch[o4 + 3] * env * mInf;
+        const lagScale = env * mInf;
         mox = wnx * nInv * bulgeOut + this.muscleUploadScratch[o4] * lagScale;
         moy = wny * nInv * bulgeOut + this.muscleUploadScratch[o4 + 1] * lagScale;
         moz = wnz * nInv * bulgeOut + this.muscleUploadScratch[o4 + 2] * lagScale;

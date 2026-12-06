@@ -1,3 +1,9 @@
+/*
+ * Purpose: Applies layer visibility/materials and rebuilds muscle, skin, fascia, and fat meshes.
+ * Inputs: AnatomyViewportSceneRuntime, Viewport3DProps (mode, layer flags, inspect settings).
+ * Outputs: Updated scene object visibility, materials, and rebuilt geometry buffers.
+ * To change the per-frame simulation step, edit viewportFrameStep.ts; not this file.
+ */
 import * as THREE from 'three';
 import { deformFasciaMesh } from '../anatomy/fascia';
 import { buildMuscleLatticeLines, buildMuscleMeshData } from '../anatomy/muscles';

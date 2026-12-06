@@ -1,3 +1,9 @@
+/*
+ * Purpose: Spatial hash over fat voxels and per-vertex voxel binding lookup.
+ * Inputs: FatVoxel[] and a skin vertex position with skin zone id.
+ * Outputs: VoxelSpatialHash and the set of influencing fat voxels/weights.
+ * To change which voxels are zone-compatible, edit skinZoneRules.ts; not this file.
+ */
 import { isVoxelCompatibleWithZone } from './skinZoneRules';
 import type { FatVoxel, Vec3 } from './types';
 

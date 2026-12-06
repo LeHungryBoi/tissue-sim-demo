@@ -1,3 +1,9 @@
+/*
+ * Purpose: Muscle soft-body simulation buffers plus per-frame stepping.
+ * Inputs: MuscleDef[], skeleton bone/joint data, osteology proxies, poke input.
+ * Outputs: MuscleSimBuffers and stepped per-vertex displacement state.
+ * To change muscle rest-shape geometry, edit muscleGeometry.ts; not this file.
+ */
 import { clamp } from './math';
 import { isShaftHuggingLimbMuscle } from './muscleDeformation';
 import { isDeepOsteologyMuscle } from './muscles';

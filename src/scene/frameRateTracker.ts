@@ -1,3 +1,9 @@
+/*
+ * Purpose: Zero-GC FPS tracking over fixed windows with throttled callbacks.
+ * Inputs: Frame timestamps (ms) and FrameRateTrackerOptions.
+ * Outputs: Smoothed FPS value and change notifications for the HUD.
+ * To change the render loop that reports frames, edit viewportFrameStep.ts; not this file.
+ */
 export interface FrameRateTrackerOptions {
   /** Sampling window duration in milliseconds. Defaults to 500ms. */
   windowMs?: number;

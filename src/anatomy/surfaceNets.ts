@@ -1,3 +1,9 @@
+/*
+ * Purpose: Naive surface-nets isosurface extraction from a sampled scalar field.
+ * Inputs: Dimension/bounds plus a sampleSDF callback over the voxel grid.
+ * Outputs: SurfaceNetsResult (positions/indices) and fast vertex normals.
+ * To change how the field is sampled/voxelized, edit voxelizer.ts; not this file.
+ */
 import type { Vec3 } from './types';
 
 export interface SurfaceNetsResult {
