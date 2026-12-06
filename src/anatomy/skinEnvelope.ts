@@ -11,7 +11,12 @@ import {
   evalAdhesionCreaseDepth,
   type BodyCompartment,
 } from './fatDistribution';
-import { clamp, smoothMin } from './math';
+import {
+  clamp,
+  evalCatmullRom4,
+  evalCatmullRomVec3,
+  smoothMin,
+} from './math';
 import {
   buildMuscleSDFProxies,
   evalSingleMuscleProxy,
@@ -24,6 +29,7 @@ import {
   evaluateVisceralCoreSDF,
   getJointMap,
   inferSkeletonFrameFromJoints,
+  mapMuscleMassToDelta,
 } from './skeleton';
 import {
   buildSkinSDFProxies,
@@ -180,6 +186,162 @@ function smoothMax(a: number, b: number, k: number): number {
   if (k <= 0) return Math.max(a, b);
   const h = Math.max(k - Math.abs(a - b), 0.0) / k;
   return Math.max(a, b) + h * h * k * 0.25;
+}
+
+function smoothstep01(edge0: number, edge1: number, x: number): number {
+  const t = clamp((x - edge0) / (edge1 - edge0), 0, 1);
+  return t * t * (3 - 2 * t);
+}
+
+interface TorsoSliceTable {
+  yMin: number;
+  yMax: number;
+  count: number;
+  invStepY: number;
+  cz: Float32Array;
+  rFront: Float32Array;
+  rBack: Float32Array;
+  rSideL: Float32Array;
+  rSideR: Float32Array;
+  capH: number;
+}
+
+/**
+ * Resamples the vertically monotonic `skin_torso` Catmull-Rom branch onto uniform horizontal
+ * Y slices. Evaluating torso cross-sections by Y avoids 3D closest-point swallowtail caustics
+ * when bodyFat radius exceeds spine curvature radius (142%–200% fat).
+ */
+function buildTorsoSliceTable(branch: SkinBranch, capH: number, count = 64): TorsoSliceTable {
+  const centers = branch.rings.map((r) => r.center);
+  const radiiArr = branch.rings.map((r) => r.radii);
+
+  const yMin = centers[0][1];
+  const yMax = centers[centers.length - 1][1];
+  const cz = new Float32Array(count);
+  const rFront = new Float32Array(count);
+  const rBack = new Float32Array(count);
+  const rSideL = new Float32Array(count);
+  const rSideR = new Float32Array(count);
+
+  const fineN = 160;
+  const fineY = new Float32Array(fineN);
+  for (let i = 0; i < fineN; i++) {
+    fineY[i] = evalCatmullRomVec3(centers, i / (fineN - 1))[1];
+  }
+
+  for (let i = 0; i < count; i++) {
+    const targetY = yMin + ((yMax - yMin) * i) / (count - 1);
+    let lo = 0;
+    let hi = fineN - 1;
+    while (lo + 1 < hi) {
+      const mid = (lo + hi) >> 1;
+      if (fineY[mid] <= targetY) lo = mid;
+      else hi = mid;
+    }
+    const denom = fineY[hi] - fineY[lo];
+    const frac = denom > 1e-6 ? clamp((targetY - fineY[lo]) / denom, 0, 1) : 0;
+    const t = (lo + frac) / (fineN - 1);
+    const c = evalCatmullRomVec3(centers, t);
+    const r = evalCatmullRom4(radiiArr, t);
+    cz[i] = c[2];
+    rFront[i] = Math.max(0.012, r[0]);
+    rBack[i] = Math.max(0.012, r[1]);
+    rSideL[i] = Math.max(0.012, r[2]);
+    rSideR[i] = Math.max(0.012, r[3]);
+  }
+
+  return {
+    yMin,
+    yMax,
+    count,
+    invStepY: (count - 1) / Math.max(1e-5, yMax - yMin),
+    cz,
+    rFront,
+    rBack,
+    rSideL,
+    rSideR,
+    capH,
+  };
+}
+
+function evalTorsoSliceCenterZ(py: number, tbl: TorsoSliceTable): number {
+  const fIdx = clamp((py - tbl.yMin) * tbl.invStepY, 0, tbl.count - 1);
+  const i0 = Math.min(tbl.count - 2, Math.floor(fIdx));
+  const u = fIdx - i0;
+  return tbl.cz[i0] + (tbl.cz[i0 + 1] - tbl.cz[i0]) * u;
+}
+
+function evalTorsoSliceSDF(p: Vec3, tbl: TorsoSliceTable): number {
+  const px = p[0];
+  const py = p[1];
+  const pz = p[2];
+  const fIdx = clamp((py - tbl.yMin) * tbl.invStepY, 0, tbl.count - 1);
+  const i0 = Math.min(tbl.count - 2, Math.floor(fIdx));
+  const u = fIdx - i0;
+
+  const cz = tbl.cz[i0] + (tbl.cz[i0 + 1] - tbl.cz[i0]) * u;
+  const rF = tbl.rFront[i0] + (tbl.rFront[i0 + 1] - tbl.rFront[i0]) * u;
+  const rB = tbl.rBack[i0] + (tbl.rBack[i0 + 1] - tbl.rBack[i0]) * u;
+  const rL = tbl.rSideL[i0] + (tbl.rSideL[i0 + 1] - tbl.rSideL[i0]) * u;
+  const rR = tbl.rSideR[i0] + (tbl.rSideR[i0 + 1] - tbl.rSideR[i0]) * u;
+
+  const pFront = pz - cz;
+  const EPS_Q = 0.014;
+  const tf = 0.5 + (0.5 * pFront) / Math.sqrt(pFront * pFront + EPS_Q * EPS_Q);
+  const ts = 0.5 + (0.5 * px) / Math.sqrt(px * px + EPS_Q * EPS_Q);
+  const rf = rB + (rF - rB) * tf;
+  const rs = rR + (rL - rR) * ts;
+
+  const nx = pFront / rf;
+  const ny = px / rs;
+
+  // Smooth rounded ellipsoidal pelvic floor below pelvisFloor ring (no boxy slab or hard cutoff)
+  let axialTerm = 0;
+  if (py < tbl.yMin) {
+    axialTerm = (py - tbl.yMin) / tbl.capH;
+  }
+
+  const radialNorm = Math.sqrt(nx * nx + ny * ny + axialTerm * axialTerm);
+  const rawDist = (radialNorm - 1.0) * (0.5 * (rf + rs));
+
+  // Approximate vertical slope correction so smoothMin blend radii stay true on steep belly/hip curves
+  const dIdx = tbl.invStepY;
+  const dRfDy = ((tbl.rFront[i0 + 1] - tbl.rFront[i0]) * tf + (tbl.rBack[i0 + 1] - tbl.rBack[i0]) * (1 - tf)) * dIdx;
+  const dCzDy = (tbl.cz[i0 + 1] - tbl.cz[i0]) * dIdx;
+  const dRsDy = ((tbl.rSideL[i0 + 1] - tbl.rSideL[i0]) * ts + (tbl.rSideR[i0 + 1] - tbl.rSideR[i0]) * (1 - ts)) * dIdx;
+  const wFront = radialNorm > 1e-4 ? Math.abs(nx) / radialNorm : 0;
+  const wSide = radialNorm > 1e-4 ? Math.abs(ny) / radialNorm : 0;
+  const slope = wFront * (dRfDy + (pFront >= 0 ? dCzDy : -dCzDy)) + wSide * dRsDy;
+  return rawDist / Math.sqrt(1.0 + Math.min(1.6, slope * slope));
+}
+
+function evalTeardropCheekSDF(
+  px: number,
+  py: number,
+  pz: number,
+  cx: number,
+  cy: number,
+  cz: number,
+  rx: number,
+  ry: number,
+  rz: number,
+  taperY: number,
+): number {
+  const dx = px - cx;
+  const dy = py - cy;
+  const dz = pz - cz;
+  const yn = clamp(dy / ry, -1, 1);
+  // Fuller lower hemisphere, gently tapered upper sacral slope
+  const sc = Math.max(0.55, 1.0 - taperY * yn * 0.5);
+  const erx = rx * sc;
+  const erz = rz * sc;
+  const qx = dx / erx;
+  const qy = dy / ry;
+  const qz = dz / erz;
+  const k0 = Math.hypot(qx, qy, qz);
+  if (k0 < 1e-6) return -Math.min(erx, ry, erz);
+  const k1 = Math.hypot(qx / erx, qy / ry, qz / erz);
+  return (k0 * (k0 - 1.0)) / Math.max(1e-6, k1);
 }
 
 export function buildMuscleProxyGrid(
@@ -487,6 +649,8 @@ export function buildEnvelopedSkinSurface(
   const bodyFat = options.bodyFat ?? inferred.bodyFat;
   const f = mapBodyFatToFactor(bodyFat);
   const fatExtra = Math.max(0, f - 1.0);
+  const mDelta = mapMuscleMassToDelta(muscleMass);
+  const musShift = Math.max(0, mDelta - 1.0);
   const minClearance = options.minMuscleClearance ?? 0.0055;
 
   const jMap = getJointMap(joints);
@@ -497,7 +661,9 @@ export function buildEnvelopedSkinSurface(
   const skinProxies = buildSkinSDFProxies(skinBranches, 16);
   const proxyById = new Map<string, SkinBranchSDFProxy>();
   for (const sp of skinProxies) proxyById.set(sp.id, sp);
-  const proxyTorso = proxyById.get('skin_torso');
+  const torsoBranch = skinBranches.find((b) => b.id === 'skin_torso');
+  const torsoCapH = 0.046 * sf.pelvisScaleX + Math.min(fatExtra, 2.4) * 0.012;
+  const torsoSlices = torsoBranch ? buildTorsoSliceTable(torsoBranch, torsoCapH, 64) : null;
   const proxyArmL = proxyById.get('skin_arm_L');
   const proxyArmR = proxyById.get('skin_arm_R');
   const proxyLegL = proxyById.get('skin_leg_L');
@@ -595,12 +761,13 @@ export function buildEnvelopedSkinSurface(
   const kFasciaLimb = clamp(0.018 + fatExtra * 0.011, 0.015, 0.036);
   const baseDermisTorso = minClearance + 0.002 + Math.max(0, f - 0.62) * 0.005;
   const baseDermisLimb = minClearance + 0.0015 + Math.max(0, f - 0.62) * 0.0035;
-  const padInfluence = 0.26;
+  // Fade regional ellipsoid pad influence down at very high fat so slice envelope stays seamless
+  const padInfluence = 0.22 / (1.0 + fatExtra * 0.72);
 
   const shX = Math.abs(shoulderL[0]);
   const hipY = hipL[1];
-  const torsoMinY = hipY - 0.24 - fatExtra * 0.06;
-  const torsoMaxX = shX + 0.26 + fatExtra * 0.12;
+  const torsoMinY = hipY - 0.28 - fatExtra * 0.08;
+  const torsoMaxX = shX + 0.30 + fatExtra * 0.16;
 
   const makeLimbBoxXY = (a: Vec3, b: Vec3, c: Vec3, pad: number): [number, number, number, number] => [
     Math.min(a[0], b[0], c[0]) - pad,
@@ -689,21 +856,47 @@ export function buildEnvelopedSkinSurface(
     return smoothMax(d, dAnklePlane, 0.004);
   };
 
-  const perineumA: Vec3 = [0, hipY - 0.042, pelvisJ[2] + 0.028];
-  const perineumB: Vec3 = [0, hipY - 0.038, pelvisJ[2] + 0.088];
-  const perineumR = 0.036 * sf.pelvisScaleX + fatExtra * 0.006;
+  // Smooth neutral pelvic floor / mons pubis -> perineum arch (no organ/slit, no hard Y cutoff)
+  const monsPubis: Vec3 = [0, hipY - 0.028, 0.036 + 0.016 * f + fatExtra * 0.016];
+  const perineumMid: Vec3 = [0, hipY - 0.052, -0.002 + fatExtra * 0.004];
+  const perineumR = 0.034 * sf.pelvisScaleX + Math.min(fatExtra, 2.4) * 0.007;
+
+  // Distinct bilateral anatomical gluteal cheek lobes (0% -> 200% fat)
+  const gluteX = 0.064 * sf.pelvisScaleX + fatExtra * 0.019;
+  const gluteY = hipY + 0.016 - Math.min(fatExtra, 2.4) * 0.005;
+  const gluteRx = 0.064 * sf.pelvisScaleX + 0.012 * f + fatExtra * 0.020 + musShift * 0.008;
+  const gluteRy = 0.082 + 0.011 * f + fatExtra * 0.014 + musShift * 0.010;
+  const gluteRz = 0.056 + 0.020 * f + fatExtra * 0.026 + musShift * 0.016;
+  const gluteCenterZ = (torsoSlices ? evalTorsoSliceCenterZ(gluteY, torsoSlices) : -0.012)
+    - (0.048 + 0.015 * f + fatExtra * 0.017 + musShift * 0.010);
+  const kGluteTorso = 0.032 + Math.min(fatExtra, 2.2) * 0.020;
+  const cleftHalfW = 0.028 + Math.min(fatExtra, 2.2) * 0.008;
+  const cleftDepth = 0.020 + 0.006 * Math.max(0, f - 0.62) + Math.min(fatExtra, 2.2) * 0.010;
+  const spineHalfW = 0.032 + Math.min(fatExtra, 2.2) * 0.008;
+  const spineDepth = 0.0065 + Math.min(fatExtra, 2.2) * 0.0035;
+  const infraGluteY = gluteY - gluteRy * 0.80;
+  const infraGluteHalfH = 0.022 + Math.min(fatExtra, 2.2) * 0.007;
+  const infraGluteDepth = 0.007 + Math.min(fatExtra, 2.2) * 0.005;
 
   let _torsoExactMuscle = Infinity;
   const evalTorso = (p: Vec3): number => {
+    const px = p[0], py = p[1], pz = p[2];
     let dEnv: number;
-    if (proxyTorso) {
-      dEnv = evalSingleBranchSDF(p, proxyTorso);
-      if (p[1] > neckBase[1] - 0.04) {
-        dEnv = smoothMin(dEnv, capsuleSDF(p, neckA, neckB, neckR), 0.026);
-      } else if (p[1] < hipY - 0.005) {
-        // Gently round the flat bottom cap of skin_torso in wide Star/T-pose
-        dEnv = smoothMin(dEnv, capsuleSDF(p, perineumA, perineumB, perineumR), 0.026);
-      }
+    let sliceCz = -0.01;
+    if (torsoSlices) {
+      dEnv = evalTorsoSliceSDF(p, torsoSlices);
+      sliceCz = evalTorsoSliceCenterZ(py, torsoSlices);
+      // Neck bridge (smoothly far away below shoulder height)
+      const dNeck = capsuleSDF(p, neckA, neckB, neckR);
+      dEnv = smoothMin(dEnv, dNeck, 0.026);
+      // Smooth neutral mons pubis -> perineum bridge blended unconditionally (zero horizontal seam)
+      const dPerineum = capsuleSDF(p, monsPubis, perineumMid, perineumR);
+      dEnv = smoothMin(dEnv, dPerineum, 0.032);
+      // Bilateral rounded gluteal cheeks (merge each side into torso, keeping midline separation)
+      const dCheekL = evalTeardropCheekSDF(px, py, pz, gluteX, gluteY, gluteCenterZ, gluteRx, gluteRy, gluteRz, 0.24);
+      const dCheekR = evalTeardropCheekSDF(px, py, pz, -gluteX, gluteY, gluteCenterZ, gluteRx, gluteRy, gluteRz, 0.24);
+      const dCheek = Math.min(dCheekL, dCheekR);
+      dEnv = smoothMin(dEnv, dCheek, kGluteTorso);
     } else {
       const dOsteo = evalCompiledOsteoSDF(p, torsoCaps, torsoEllipsoids);
       const dVisc = evaluateVisceralCoreSDF(p, osteoProxies) - 0.012;
@@ -718,14 +911,52 @@ export function buildEnvelopedSkinSurface(
       d = smoothMin(dEnv + 0.0085 * reliefStrength, mBlended - baseDermisTorso, kFasciaTorso);
     }
 
-    const dPad = applyCompartmentFatPads(p[0], p[1], p[2], d, torsoPads);
-    if (dPad < d) d = d * (1 - padInfluence) + dPad * padInfluence;
+    if (padInfluence > 0.02) {
+      const dPad = applyCompartmentFatPads(px, py, pz, d, torsoPads);
+      if (dPad < d) d = d * (1 - padInfluence) + dPad * padInfluence;
+    }
 
-    const crease = evalAdhesionCreaseDepth(p[0], p[1], p[2], adhesions, 'torso');
-    if (crease > 0) d += crease * (p[2] < -0.02 ? 0.92 : 0.65);
+    // Surface-tracking posterior midline furrow (intergluteal cleft + lumbar/spinal groove)
+    // Applies directly on posterior skin at ALL bodyFat levels (never buried inside at 142%–200%).
+    const postWeight = smoothstep01(sliceCz - 0.01, sliceCz - 0.065, pz);
+    if (postWeight > 0.001) {
+      const ax = px < 0 ? -px : px;
+      // Intergluteal cleft fades cleanly into smooth neutral perineum below and sacrum above
+      const cleftEnvY =
+        smoothstep01(hipY - 0.082 - Math.min(fatExtra, 2.2) * 0.012, hipY - 0.036, py) *
+        (1.0 - smoothstep01(hipY + 0.048, hipY + 0.112, py));
+      if (cleftEnvY > 0.001 && ax < cleftHalfW * 2.6) {
+        const u = ax / cleftHalfW;
+        d += cleftDepth * Math.exp(-u * u * 1.45) * cleftEnvY * postWeight;
+      }
+      // Subtle spinal / lumbar midline furrow above the sacrum
+      const spineEnvY =
+        smoothstep01(hipY + 0.055, hipY + 0.135, py) *
+        (1.0 - smoothstep01(neckBase[1] - 0.14, neckBase[1] - 0.03, py));
+      if (spineEnvY > 0.001 && ax < spineHalfW * 2.4) {
+        const u = ax / spineHalfW;
+        d += spineDepth * Math.exp(-u * u * 1.4) * spineEnvY * postWeight;
+      }
+      // Soft bilateral infragluteal fold under each butt cheek
+      const dyFold = Math.abs(py - infraGluteY);
+      if (dyFold < infraGluteHalfH * 2.2) {
+        const foldX =
+          smoothstep01(0.012, 0.048, ax) *
+          (1.0 - smoothstep01(gluteX + gluteRx * 0.45, gluteX + gluteRx * 1.05, ax));
+        if (foldX > 0.001) {
+          const uy = dyFold / infraGluteHalfH;
+          d += infraGluteDepth * Math.exp(-uy * uy * 1.6) * foldX * postWeight;
+        }
+      }
+    }
+
+    const crease = evalAdhesionCreaseDepth(px, py, pz, adhesions, 'torso');
+    if (crease > 0 && pz >= sliceCz) {
+      d += crease * 0.55;
+    }
 
     if (mExact < Infinity) d = Math.min(d, mExact - minClearance);
-    return smoothMax(d, p[1] - neckCut[1], 0.004);
+    return smoothMax(d, py - neckCut[1], 0.004);
   };
 
   const kLegMax = 0.036 + Math.min(fatExtra, 1.5) * 0.012;
@@ -826,10 +1057,12 @@ export function buildEnvelopedSkinSurface(
       expand(r.center, maxR + 0.045);
     }
   }
+  expand([gluteX, gluteY, gluteCenterZ], Math.max(gluteRx, gluteRy, gluteRz) + 0.045);
+  expand([-gluteX, gluteY, gluteCenterZ], Math.max(gluteRx, gluteRy, gluteRz) + 0.045);
   bMin[1] = Math.min(bMin[1], Math.min(ankleL[1], ankleR[1]) - 0.035);
   bMax[1] = Math.max(bMax[1], neckCut[1] + 0.035);
 
-  // Target uniform voxel pitch so wide Star/T-pose keeps crisp torso & limb resolution
+  // Target uniform voxel pitch so wide Star/T-pose keeps crisp torso & limb resolution even at 200% fat
   const spanX = bMax[0] - bMin[0];
   const spanY = bMax[1] - bMin[1];
   const spanZ = bMax[2] - bMin[2];
@@ -839,12 +1072,12 @@ export function buildEnvelopedSkinSurface(
     ? [
         Math.round(clamp(spanX / targetPitch, 76, 136)),
         Math.round(clamp(spanY / targetPitch, 96, 136)),
-        Math.round(clamp(spanZ / targetPitch, 42, 58)),
+        Math.round(clamp(spanZ / targetPitch, 42, 76)),
       ]
     : [
         Math.round(clamp(spanX / targetPitch, 68, 108)),
         Math.round(clamp(spanY / targetPitch, 86, 108)),
-        Math.round(clamp(spanZ / targetPitch, 36, 46)),
+        Math.round(clamp(spanZ / targetPitch, 36, 62)),
       ];
   const taubinPasses = options.smoothingIterations ?? 7;
 
