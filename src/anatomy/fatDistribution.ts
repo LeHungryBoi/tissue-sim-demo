@@ -5,6 +5,7 @@
  * Outputs: CompiledFatField, DEFAULT_FAT_PADS, DEFAULT_ADHESION_LINES, and preview wireframe lines.
  * To tune body fat shape, edit DEFAULT_FAT_PADS / DEFAULT_ADHESION_LINES in this file.
  */
+import { inferLimbPoseRotationsZ } from './bindPose';
 import { clamp, smoothMin } from './math';
 import { getJointMap, inferSkeletonFrameFromJoints, mapBodyFatToFactor } from './skeleton';
 import type { SkeletonJoint, Vec3 } from './types';
@@ -591,6 +592,7 @@ export function compileFatField(
 
   const jMap = getJointMap(joints);
   const sf = inferSkeletonFrameFromJoints(joints);
+  const limbRot = inferLimbPoseRotationsZ(joints);
 
   const scaleXZ = (mode: ScaleMode): [number, number] => {
     if (mode === 'torso') return [sf.ribScaleX, sf.ribScaleZ];
@@ -625,10 +627,24 @@ export function compileFatField(
     const gy = (def.growthOffset ? def.growthOffset[1] * fatExtra : 0) - (def.droopY ?? 0) * fatExtra;
     const gz = def.growthOffset ? def.growthOffset[2] * fatExtra : 0;
 
+    let ox = def.offset[0] * sx + gx;
+    let oy = def.offset[1] + gy;
+    const oz = def.offset[2] * sz + gz;
+
+    const rotZ = def.compartment === 'torso' ? 0 : limbRot[def.compartment];
+    if (Math.abs(rotZ) > 1e-6) {
+      const cz = Math.cos(rotZ);
+      const szRot = Math.sin(rotZ);
+      const rxOff = ox * cz - oy * szRot;
+      const ryOff = ox * szRot + oy * cz;
+      ox = rxOff;
+      oy = ryOff;
+    }
+
     const center: Vec3 = [
-      anchor[0] + def.offset[0] * sx + gx,
-      anchor[1] + def.offset[1] + gy,
-      anchor[2] + def.offset[2] * sz + gz,
+      anchor[0] + ox,
+      anchor[1] + oy,
+      anchor[2] + oz,
     ];
     const rx = Math.max(0.008, def.radii[0] * leanMult * sx + def.growthRadii[0] * fatExtra);
     const ry = Math.max(0.008, def.radii[1] * leanMult + def.growthRadii[1] * fatExtra);
@@ -644,7 +660,10 @@ export function compileFatField(
       if (max[k] > fMax[k]) fMax[k] = max[k];
     }
 
-    const rot = buildInvEulerMatrix(def.tilt);
+    const effectiveTilt: Vec3 | undefined = Math.abs(rotZ) > 1e-6
+      ? [def.tilt?.[0] ?? 0, def.tilt?.[1] ?? 0, (def.tilt?.[2] ?? 0) + rotZ]
+      : def.tilt;
+    const rot = buildInvEulerMatrix(effectiveTilt);
     const compiled: CompiledFatPad = {
       id: def.id,
       compartment: def.compartment,

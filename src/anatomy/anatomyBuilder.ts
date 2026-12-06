@@ -4,6 +4,7 @@
  * Outputs: AnatomySnapshot plus proportional rebuild and per-part radius update helpers.
  * To change fat voxel generation, edit voxelizer.ts; this file only assembles the parts.
  */
+import { applyStarBindPose } from './bindPose';
 import { buildUnifiedFasciaMesh } from './fascia';
 import { clamp } from './math';
 import { createDefaultMuscles } from './muscles';
@@ -127,10 +128,16 @@ export function buildProportionalAnatomy(
   muscles: MuscleDef[];
   skinBranches: SkinBranch[];
 } {
-  const { joints, bones } = createDefaultSkeleton(bodyFat, muscleMass, skeletonScale);
-  const muscles = createDefaultMuscles(muscleMass, bodyFat, skeletonScale);
-  const skinBranches = createDefaultSkinBranches(bodyFat, muscleMass, skeletonScale);
-  return { joints, bones, muscles, skinBranches };
+  const { joints: aJoints, bones } = createDefaultSkeleton(bodyFat, muscleMass, skeletonScale);
+  const aMuscles = createDefaultMuscles(muscleMass, bodyFat, skeletonScale);
+  const aSkinBranches = createDefaultSkinBranches(bodyFat, muscleMass, skeletonScale);
+  const posed = applyStarBindPose(aJoints, aMuscles, aSkinBranches);
+  return {
+    joints: posed.joints,
+    bones,
+    muscles: posed.muscles,
+    skinBranches: posed.skinBranches,
+  };
 }
 
 export function updateMuscleStationRadius(
@@ -219,7 +226,7 @@ export function resetSingleMusclePair(
   skeletonScale: number,
   mirrorX: boolean,
 ): MuscleDef[] {
-  const defaults = createDefaultMuscles(muscleMass, bodyFat, skeletonScale);
+  const { muscles: defaults } = buildProportionalAnatomy(bodyFat, muscleMass, skeletonScale);
   const defTarget = defaults.find((m) => m.id === muscleId);
   if (!defTarget) return muscles;
   const defMirror =
