@@ -8,6 +8,7 @@ import type {
   MuscleSimBuffers,
   OsteologyProxy,
   RunRigCache,
+  SelfCollisionContext,
   SkeletonBone,
   Vec3,
   WebGpuFatSimulation,
@@ -84,6 +85,7 @@ export interface AnatomyViewportSceneRuntime {
   voxelInstanced: THREE.InstancedMesh | null;
   handleMeshes: THREE.Mesh[];
   rigCache: RunRigCache;
+  selfCollisionContext: SelfCollisionContext;
   simBuffers: FatSimBuffers;
   legacySimBuffers: LegacyFatSimBuffers | null;
   webGpuSimulation: Promise<WebGpuFatSimulation | null>;

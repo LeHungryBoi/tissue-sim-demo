@@ -1020,7 +1020,7 @@ export function buildEnvelopedSkinSurface(
         const ud = armIsL ? upperDirL : upperDirR;
         const uArm = (px - sh[0]) * ud[0] + (py - sh[1]) * ud[1] + (pz - sh[2]) * ud[2];
         const tArm = 1 - clamp((uArm - 0.008) / 0.088, 0, 1);
-        const yArmT = clamp((py - (sh[1] - 0.068)) / 0.058, 0, 1);
+        const yArmT = clamp((py - (sh[1] - 0.088 - Math.min(fatExtra, 1.5) * 0.010)) / 0.068, 0, 1);
         const kArm =
           kArmMax *
           (tArm * tArm * (3 - 2 * tArm)) *

@@ -17,6 +17,7 @@ import {
   computeCyclePoke,
   deformSkinMesh,
   resetFatSimBuffers,
+  updateSelfCollisionContext,
   type ActivePokeInput,
   type FatSimBuffers,
 } from '../anatomy/softBody';
@@ -157,6 +158,12 @@ export async function stepAnatomyViewportFrame({
   sr.wasSimActive = simActive;
 
   const pose = evaluateRunPose(sr.rigCache, sr.runPhase, runActive);
+  updateSelfCollisionContext(
+    sr.selfCollisionContext,
+    pose.jointPositions,
+    p.bodyFat,
+    p.muscleMass ?? 0.5,
+  );
 
   const activePoke: ActivePokeInput | null = manualPokeActive
     ? manualPoke
@@ -258,6 +265,7 @@ export async function stepAnatomyViewportFrame({
       p.fatPhysics,
       activePoke,
       sr.muscleSimBuffers,
+      sr.selfCollisionContext,
     );
     maxDisp = result.maxDisp;
     if (result.webGpuFailed) sr.webGpuFailed = true;
@@ -277,6 +285,7 @@ export async function stepAnatomyViewportFrame({
       sr.skinPosBuffer,
       sr.skinNormBuffer,
       simActive,
+      sr.selfCollisionContext,
     );
     const geo = sr.skinMesh.geometry;
     (geo.attributes.position as THREE.BufferAttribute).needsUpdate = true;
@@ -313,6 +322,7 @@ export async function stepAnatomyViewportFrame({
       sr.fasciaPosBuffer,
       sr.fasciaNormBuffer,
       simActive,
+      sr.selfCollisionContext,
     );
     const fGeo = sr.fasciaMesh.geometry;
     (fGeo.attributes.position as THREE.BufferAttribute).needsUpdate = true;

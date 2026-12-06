@@ -9,7 +9,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { createMuscleSimBuffers } from '../anatomy/musclePhysics';
 import { createRunRigCache } from '../anatomy/runCycle';
 import { createOsteologyProxies } from '../anatomy/skeleton';
-import { createFatSimBuffers } from '../anatomy/softBody';
+import { createFatSimBuffers, createSelfCollisionContext } from '../anatomy/softBody';
 import { createLegacyFatSimBuffers } from '../anatomy/legacySoftBody';
 import { createLegacyWebGpuFatSimulation, type LegacyWebGpuFatSimulation } from '../anatomy/legacyWebGpuSoftBody';
 import { createWebGpuFatSimulation, type WebGpuFatSimulation } from '../anatomy/webgpuSoftBody';
@@ -368,6 +368,7 @@ export function createAnatomyViewportScene({
   const osteoProxies = createOsteologyProxies(joints);
   const muscleSimBuffers = createMuscleSimBuffers(initialProps.muscles, bones);
   const rigCache = createRunRigCache(joints, bones);
+  const selfCollisionContext = createSelfCollisionContext();
   const simBuffers = createFatSimBuffers(voxels, bones);
   const initialFatSolver = initialProps.fatSolver;
   const initialWebGpuSimulation: Promise<WebGpuFatSimulation | null> =
@@ -427,6 +428,7 @@ export function createAnatomyViewportScene({
     voxelInstanced: null,
     handleMeshes: [],
     rigCache,
+    selfCollisionContext,
     simBuffers,
     legacySimBuffers: initialFatSolver === 'legacy' ? createLegacyFatSimBuffers(voxels) : null,
     webGpuSimulation: initialWebGpuSimulation,

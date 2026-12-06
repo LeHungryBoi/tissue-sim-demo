@@ -128,15 +128,26 @@ export function smoothstepZone(e0: number, e1: number, x: number): number {
 
 export function isVoxelCompatibleWithZone(zoneId: number, boneZone: number, y: number): boolean {
   if (zoneId <= SKIN_ZONE_TRAPS_NECK) {
-    if ((boneZone === 1 || boneZone === 2) && y <= 1.26) return false;
-    if (boneZone === 3 || boneZone === 4) return false;
+    if (boneZone === 1 || boneZone === 2 || boneZone === 3 || boneZone === 4) return false;
     return true;
   }
-  if (zoneId >= SKIN_ZONE_SHOULDER_L && zoneId <= SKIN_ZONE_FOREARM_L) {
-    return boneZone === 1 || (boneZone === 0 && y > 1.26);
+  if (zoneId === SKIN_ZONE_SHOULDER_L) {
+    return boneZone === 1 || (boneZone === 0 && y > 1.22);
   }
-  if (zoneId >= SKIN_ZONE_SHOULDER_R && zoneId <= SKIN_ZONE_FOREARM_R) {
-    return boneZone === 2 || (boneZone === 0 && y > 1.26);
+  if (zoneId === SKIN_ZONE_UPPER_ARM_L) {
+    return boneZone === 1 || (boneZone === 0 && y > 1.24);
+  }
+  if (zoneId === SKIN_ZONE_FOREARM_L) {
+    return boneZone === 1;
+  }
+  if (zoneId === SKIN_ZONE_SHOULDER_R) {
+    return boneZone === 2 || (boneZone === 0 && y > 1.22);
+  }
+  if (zoneId === SKIN_ZONE_UPPER_ARM_R) {
+    return boneZone === 2 || (boneZone === 0 && y > 1.24);
+  }
+  if (zoneId === SKIN_ZONE_FOREARM_R) {
+    return boneZone === 2;
   }
   if (zoneId >= SKIN_ZONE_HIP_CREASE_L && zoneId <= SKIN_ZONE_SHIN_L) {
     return boneZone !== 1 && boneZone !== 2 && boneZone !== 4;
@@ -180,8 +191,8 @@ export function classifyFallbackSkinZone(
 
   const isArmDominant =
     armVsTorsoDiff > -0.045 &&
-    p[1] > 0.85 &&
-    (bestBranchId === 'skin_arm_L' || bestBranchId === 'skin_arm_R' || p[1] > 1.245);
+    p[1] > 0.72 &&
+    (bestBranchId === 'skin_arm_L' || bestBranchId === 'skin_arm_R' || dShoulder > -0.045);
 
   const isBelowLegCrease = p[1] < hipCreaseY - 0.022;
   const isNearLegRoot =

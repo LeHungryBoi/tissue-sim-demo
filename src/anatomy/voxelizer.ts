@@ -261,6 +261,17 @@ export function generateFatVoxels(
         const saved = stiffnessMemory?.get(key);
         const stiffness = saved !== undefined ? saved : DEFAULT_VOXEL_STIFFNESS;
         const tractInfo = evaluateFasciaTractInfo(p, bestBranchId);
+        const primaryBoneId = bones[primaryBone]?.id ?? '';
+        let compartmentId = tractInfo.compartmentId;
+        if (bestBranchId === 'skin_arm_L') {
+          compartmentId = primaryBoneId === 'b_forearmL' ? 3 : 1;
+        } else if (bestBranchId === 'skin_arm_R') {
+          compartmentId = primaryBoneId === 'b_forearmR' ? 4 : 2;
+        } else if (bestBranchId === 'skin_leg_L') {
+          compartmentId = primaryBoneId === 'b_shinL' ? 7 : 5;
+        } else if (bestBranchId === 'skin_leg_R') {
+          compartmentId = primaryBoneId === 'b_shinR' ? 8 : 6;
+        }
         const nearestMuscleIdx = nearestMuscle.muscleIndex;
         const muscleInfluence =
             nearestMuscleIdx >= 0 && dMuscle <= dBone + 0.03
@@ -294,7 +305,7 @@ export function generateFatVoxels(
           nearestMuscleIndex: nearestMuscleIdx,
           muscleInfluence,
           muscleAxialT,
-          compartmentId: tractInfo.compartmentId,
+          compartmentId,
         });
       }
     }

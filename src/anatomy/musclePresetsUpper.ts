@@ -97,22 +97,22 @@ export function buildUpperBodyMuscleTemplates(): MuscleDef[] {
   // 11. Pectoralis Major - Sternocostal Head (existing primary ID `pec`)
   addPair('pec', 'Pectoralis Major (Sternocostal)', 'torso', 'thorax', 'b_sternum', 'b_sternum', [
     { center: [0.022, 1.304, 0.088], frontRef: [0, 0, 1], radii: [0.017, 0.014, 0.056, 0.052] },
-    { center: [0.088, 1.308, 0.078], frontRef: [0, 0, 1], radii: [0.020, 0.016, 0.052, 0.048] },
-    { center: [0.162, 1.338, 0.006], frontRef: [0, 0, 1], radii: [0.012, 0.011, 0.022, 0.020] },
+    { center: [0.094, 1.308, 0.074], frontRef: [0, 0, 1], radii: [0.020, 0.016, 0.050, 0.046] },
+    { center: [0.184, 1.334, -0.008], frontRef: [0, 0, 1], radii: [0.012, 0.011, 0.020, 0.018] },
   ], 'b_upperArmL', 'b_upperArmR');
 
   // 12. Pectoralis Major - Clavicular Head (medial clavicle -> bicipital groove)
   addPair('pecClav', 'Pectoralis Major (Clavicular)', 'torso', 'thorax', 'b_clavL', 'b_clavR', [
     { center: [0.042, 1.376, 0.068], frontRef: [0, 0, 1], radii: [0.013, 0.011, 0.028, 0.026] },
-    { center: [0.106, 1.366, 0.048], frontRef: [0, 0, 1], radii: [0.015, 0.012, 0.026, 0.024] },
-    { center: [0.164, 1.332, 0.000], frontRef: [0, 0, 1], radii: [0.010, 0.009, 0.015, 0.014] },
+    { center: [0.112, 1.364, 0.044], frontRef: [0, 0, 1], radii: [0.015, 0.012, 0.025, 0.023] },
+    { center: [0.184, 1.326, -0.010], frontRef: [0, 0, 1], radii: [0.010, 0.009, 0.015, 0.014] },
   ], 'b_upperArmL', 'b_upperArmR');
 
   // 13. Pectoralis Major - Abdominal Part (lower costal arch/rectus sheath -> bicipital groove)
   addPair('pecAbd', 'Pectoralis Major (Abdominal)', 'torso', 'thorax', 'b_thorax', 'b_thorax', [
-    { center: [0.056, 1.236, 0.094], frontRef: [0, 0, 1], radii: [0.012, 0.010, 0.030, 0.028] },
-    { center: [0.114, 1.268, 0.068], frontRef: [0, 0, 1], radii: [0.013, 0.011, 0.028, 0.026] },
-    { center: [0.164, 1.324, 0.004], frontRef: [0, 0, 1], radii: [0.009, 0.008, 0.015, 0.014] },
+    { center: [0.054, 1.248, 0.082], frontRef: [0, 0, 1], radii: [0.012, 0.010, 0.030, 0.028] },
+    { center: [0.118, 1.280, 0.054], frontRef: [0, 0, 1], radii: [0.013, 0.011, 0.026, 0.024] },
+    { center: [0.184, 1.318, -0.008], frontRef: [0, 0, 1], radii: [0.009, 0.008, 0.014, 0.013] },
   ], 'b_upperArmL', 'b_upperArmR');
 
   // 14. Pectoralis Minor (deep anterior chest / anterior axillary wall: ribs 3-5 -> coracoid)
@@ -228,16 +228,16 @@ export function buildUpperBodyMuscleTemplates(): MuscleDef[] {
   addPair('lat', 'Latissimus Dorsi', 'torso', 'back', 'b_thorax', 'b_thorax', [
     { center: [0.042, 0.962, -0.072], frontRef: [0, 0, 1], radii: [0.009, 0.010, 0.036, 0.032] },
     { center: [0.064, 1.094, -0.082], frontRef: [0, 0, 1], radii: [0.010, 0.011, 0.042, 0.036] },
-    { center: [0.094, 1.224, -0.088], frontRef: [0, 0, 1], radii: [0.011, 0.012, 0.038, 0.034] },
-    { center: [0.148, 1.324, -0.028], frontRef: [0, 0, 1], radii: [0.009, 0.010, 0.016, 0.015] },
+    { center: [0.104, 1.232, -0.078], frontRef: [0, 0, 1], radii: [0.011, 0.012, 0.036, 0.032] },
+    { center: [0.180, 1.326, -0.022], frontRef: [0, 0, 1], radii: [0.009, 0.010, 0.015, 0.014] },
   ], 'b_upperArmL', 'b_upperArmR');
 
   // 29. Latissimus Dorsi - Lateral Costal / Axillary Fold (lower ribs/iliac crest -> posterior axillary wall)
   addPair('latLat', 'Latissimus Dorsi (Lateral)', 'torso', 'back', 'b_thorax', 'b_thorax', [
     { center: [0.084, 1.012, -0.052], frontRef: [0, 0, 1], radii: [0.010, 0.011, 0.020, 0.017] },
-    { center: [0.106, 1.148, -0.056], frontRef: [0, 0, 1], radii: [0.011, 0.012, 0.021, 0.018] },
-    { center: [0.120, 1.258, -0.058], frontRef: [0, 0, 1], radii: [0.010, 0.011, 0.019, 0.016] },
-    { center: [0.152, 1.326, -0.026], frontRef: [0, 0, 1], radii: [0.008, 0.009, 0.014, 0.013] },
+    { center: [0.108, 1.150, -0.054], frontRef: [0, 0, 1], radii: [0.011, 0.012, 0.021, 0.018] },
+    { center: [0.128, 1.262, -0.048], frontRef: [0, 0, 1], radii: [0.010, 0.011, 0.018, 0.016] },
+    { center: [0.182, 1.324, -0.020], frontRef: [0, 0, 1], radii: [0.008, 0.009, 0.013, 0.012] },
   ], 'b_upperArmL', 'b_upperArmR');
 
   // 30. Longissimus Thoracis / Erector Spinae (existing ID `erector`: sacral/lumbar -> thoracic spine)

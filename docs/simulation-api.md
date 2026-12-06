@@ -40,9 +40,9 @@
 
 ### 4. 求解器默认参数与运行时缓冲控制
 - 常量：`DEFAULT_FAT_PHYSICS`（XPBD 默认 `{ softness, damping, coupling }`）、`DEFAULT_LEGACY_FAT_PHYSICS`（Legacy 默认 `{ bulge }`）。
-- 缓冲重置/生命周期：`resetFatSimBuffers(sim)`、`resetMuscleSimBuffers(sim)`、`createLegacyFatSimBuffers(voxels)`、`createWebGpuFatSimulation(...)`、`createLegacyWebGpuFatSimulation(...)`。
+- 缓冲重置/生命周期：`resetFatSimBuffers(sim)`、`resetMuscleSimBuffers(sim)`、`createSelfCollisionContext()`、`updateSelfCollisionContext(...)`、`createLegacyFatSimBuffers(voxels)`、`createWebGpuFatSimulation(...)`、`createLegacyWebGpuFatSimulation(...)`。
 - 数学工具：`clamp(value, min, max)`。
-- 领域类型：完整类型均从 `../anatomy` 导出（含 `EditMode`、`LayerVisibility`、`RunSettings`、`FatPhysicsSettings`、`PokeSettings`、`BrushSettings`、`CameraPreset`、`SkinInspectMode`、`MuscleDef`、`SkinBranch`、`UnifiedSkinMeshData`、`FasciaMeshData`、`FatVoxel`、`VoxelStats` 等）。
+- 领域类型：完整类型均从 `../anatomy` 导出（含 `EditMode`、`LayerVisibility`、`RunSettings`、`FatPhysicsSettings`、`PokeSettings`、`BrushSettings`、`CameraPreset`、`SkinInspectMode`、`MuscleDef`、`SkinBranch`、`UnifiedSkinMeshData`、`FasciaMeshData`、`FatVoxel`、`VoxelStats`、`SelfCollisionContext` 等）。
 
 ---
 

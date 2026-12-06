@@ -309,13 +309,22 @@ export function bindSkinMeshVertices(
     ) {
       const isL = zoneId === SKIN_ZONE_SHOULDER_L || zoneId === SKIN_ZONE_UPPER_ARM_L;
       const armDom = smoothstepZone(-0.055, 0.085, armVsTorsoDiff);
-      const shCapBisect = smoothstepZone(-0.075, 0.065, dShBisect);
-      const shLift = 1.0 - smoothstepZone(-0.04, 0.16, dShoulder);
+      const axialArmFrac = smoothstepZone(-0.025, 0.125, dShoulder);
+      const capArmFrac = smoothstepZone(-0.055, 0.065, dShBisect);
+      const latGate = smoothstepZone(Math.abs(sh[0]) - 0.035, Math.abs(sh[0]) + 0.045, Math.abs(p[0]));
+      const distalArmOverride = smoothstepZone(0.085, 0.175, dShoulder);
+      const rootArmBlend = Math.min(
+        1,
+        Math.max(
+          axialArmFrac * capArmFrac * Math.max(0.45 + 0.55 * armDom, latGate),
+          distalArmOverride,
+        ),
+      );
       const foreFrac =
         zoneId === SKIN_ZONE_UPPER_ARM_L || zoneId === SKIN_ZONE_UPPER_ARM_R
           ? smoothstepZone(-0.068, 0.068, dElbow)
           : 0;
-      const upperShare = armDom * (0.35 + 0.65 * shCapBisect) * (1.0 - shLift * 0.22) * (1.0 - foreFrac);
+      const upperShare = rootArmBlend * (1.0 - foreFrac);
       const torsoShare = Math.max(0, 1.0 - foreFrac - upperShare);
       rawBoneW[isL ? biUpperL : biUpperR] += upperShare;
       wTotal += upperShare;

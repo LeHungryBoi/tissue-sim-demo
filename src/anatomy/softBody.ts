@@ -7,6 +7,10 @@
 import { clamp } from './math';
 import type { MuscleSimBuffers } from './musclePhysics';
 import { DEFAULT_FAT_PHYSICS, type ActivePokeInput } from './pokeProbe';
+import {
+  resolveFatVoxelSelfCollisions,
+  type SelfCollisionContext,
+} from './selfCollision';
 import { buildFatConstraintTopology, canConnectFatVoxels, NEIGHBOR_OFFSETS } from './softBodyTopology';
 import { integrateViscoelasticVoxels, solveXpbdFatConstraints } from './xpbdFatSolver';
 import type {
@@ -21,6 +25,11 @@ export {
   DEFAULT_FAT_PHYSICS,
   type ActivePokeInput,
 } from './pokeProbe';
+export {
+  createSelfCollisionContext,
+  updateSelfCollisionContext,
+  type SelfCollisionContext,
+} from './selfCollision';
 export { deformSkinMesh } from './skinDeformation';
 
 export interface FatSimBuffers {
@@ -174,6 +183,7 @@ export function stepFatSimulation(
   fatPhysics: FatPhysicsSettings = DEFAULT_FAT_PHYSICS,
   poke: ActivePokeInput | null = null,
   muscleSim: MuscleSimBuffers | null = null,
+  selfCollision: SelfCollisionContext | null = null,
 ): number {
   const dt = Math.min(Math.max(dtRaw, 0.004), 0.04);
   const n = voxels.length;
@@ -289,14 +299,20 @@ export function stepFatSimulation(
     return 0;
   }
 
-  // Stage 2: Sub-stepped viscoelastic response & XPBD constraints
+  // Stage 2: Sub-stepped viscoelastic response, body self-collision contact & XPBD constraints
   for (let s = 0; s < subSteps; s++) {
     integrateViscoelasticVoxels(
       sim, voxels, subDt, softScale, dampRatioBase, couplingStrength, jScale, running, poke, muscleSim,
     );
+    if (selfCollision) {
+      resolveFatVoxelSelfCollisions(selfCollision, sim, voxels, 0.72);
+    }
     if (couplingStrength > 1e-4) {
       solveXpbdFatConstraints(sim, voxels, subDt, softScale, couplingStrength, 4);
     }
+  }
+  if (selfCollision) {
+    resolveFatVoxelSelfCollisions(selfCollision, sim, voxels, 0.85);
   }
 
   // Stage 3: Final safety envelope & world position writeout

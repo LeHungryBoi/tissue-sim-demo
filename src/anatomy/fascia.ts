@@ -9,6 +9,10 @@ import { clamp } from './math';
 import { buildMeshSDF, evaluateMeshSDF } from './meshSdf';
 import type { MuscleSimBuffers } from './musclePhysics';
 import { buildMuscleSDFProxies } from './muscleSdf';
+import {
+  applySurfaceCreaseAndSelfCollision,
+  type SelfCollisionContext,
+} from './selfCollision';
 import { buildSkinSDFProxies, inferAnatomyParams } from './skin';
 import {
   buildEnvelopedSkinSurface,
@@ -79,38 +83,72 @@ export function buildUnifiedFasciaMesh(
   const vCount = positions.length / 3;
 
   const neckCutY = joints.find((j) => j.id === 'neckCut')?.position[1] ?? 1.508;
-  const ankleCutY = joints.find((j) => j.id === 'ankleCutL')?.position[1] ?? 0.086;
-  const wristCutY = joints.find((j) => j.id === 'wristCutL')?.position[1] ?? 0.848;
   const shoulderJointL = joints.find((j) => j.id === 'shoulderL');
   const axillaCenterX = shoulderJointL ? Math.max(0.14, Math.abs(shoulderJointL.position[0]) - 0.03) : 0.18;
+  const axillaCenterY = shoulderJointL ? shoulderJointL.position[1] - 0.075 : 1.295;
+
+  const posOf = (id: string, fallback: Vec3): Vec3 =>
+    joints.find((j) => j.id === id)?.position ?? fallback;
+  const unitAxis = (a: Vec3, b: Vec3): Vec3 => {
+    const dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2];
+    const l = Math.hypot(dx, dy, dz) || 1;
+    return [dx / l, dy / l, dz / l];
+  };
+  const elbowL = posOf('elbowL', [0.252, 1.088, -0.032]);
+  const wristL = posOf('wristCutL', [0.304, 0.848, 0.014]);
+  const elbowR = posOf('elbowR', [-0.252, 1.088, -0.032]);
+  const wristR = posOf('wristCutR', [-0.304, 0.848, 0.014]);
+  const wristDirL = unitAxis(elbowL, wristL);
+  const wristDirR = unitAxis(elbowR, wristR);
+
+  const kneeL = posOf('kneeL', [0.084, 0.468, -0.012]);
+  const ankleL = posOf('ankleCutL', [0.082, 0.086, -0.024]);
+  const kneeR = posOf('kneeR', [-0.084, 0.468, -0.012]);
+  const ankleR = posOf('ankleCutR', [-0.082, 0.086, -0.024]);
+  const shinDirL = unitAxis(kneeL, ankleL);
+  const shinDirR = unitAxis(kneeR, ankleR);
 
   // Precompute cutoff-cap masks so Taubin smoothing preserves crisp flat cut planes
   const initialNormals = new Float32Array(vCount * 3);
   computeVertexNormalsFast(positions, indices, initialNormals);
-  const lockY = new Uint8Array(vCount);
+  const lockPlane = new Uint8Array(vCount);
   const cutoffProximity = new Float32Array(vCount);
 
   for (let v = 0; v < vCount; v++) {
     const v3 = v * 3;
+    const x = positions[v3];
     const y = positions[v3 + 1];
-    const nyAbs = Math.abs(initialNormals[v3 + 1]);
+    const z = positions[v3 + 2];
+    const nx = initialNormals[v3];
+    const ny = initialNormals[v3 + 1];
+    const nz = initialNormals[v3 + 2];
+    const nyAbs = Math.abs(ny);
     const zone = vertexZones[v];
     let prox = 0;
 
     if (zone === SKIN_ZONE_TRAPS_NECK) {
       const d = neckCutY - y;
       if (d < 0.045) prox = Math.max(prox, clamp(1 - d / 0.045, 0, 1));
-      if (d < 0.010 && nyAbs > 0.65) lockY[v] = 1;
+      if (d < 0.010 && nyAbs > 0.65) lockPlane[v] = 1;
     }
-    if (y < ankleCutY + 0.045) {
-      const d = y - ankleCutY;
-      prox = Math.max(prox, clamp(1 - d / 0.045, 0, 1));
-      if (d < 0.010 && nyAbs > 0.65) lockY[v] = 1;
+    const isLeftSide = x >= 0;
+    const ank = isLeftSide ? ankleL : ankleR;
+    const sDir = isLeftSide ? shinDirL : shinDirR;
+    const dAnkle = -((x - ank[0]) * sDir[0] + (y - ank[1]) * sDir[1] + (z - ank[2]) * sDir[2]);
+    if (dAnkle < 0.045) {
+      prox = Math.max(prox, clamp(1 - dAnkle / 0.045, 0, 1));
+      const nDotAnkle = Math.abs(nx * sDir[0] + ny * sDir[1] + nz * sDir[2]);
+      if (dAnkle < 0.010 && nDotAnkle > 0.65) lockPlane[v] = 1;
     }
-    if ((zone === SKIN_ZONE_FOREARM_L || zone === SKIN_ZONE_FOREARM_R) && y < wristCutY + 0.045) {
-      const d = y - wristCutY;
-      prox = Math.max(prox, clamp(1 - d / 0.045, 0, 1));
-      if (d < 0.010 && nyAbs > 0.65) lockY[v] = 1;
+    if (zone === SKIN_ZONE_FOREARM_L || zone === SKIN_ZONE_FOREARM_R) {
+      const wr = zone === SKIN_ZONE_FOREARM_L ? wristL : wristR;
+      const wDir = zone === SKIN_ZONE_FOREARM_L ? wristDirL : wristDirR;
+      const dWrist = -((x - wr[0]) * wDir[0] + (y - wr[1]) * wDir[1] + (z - wr[2]) * wDir[2]);
+      if (dWrist < 0.045) {
+        prox = Math.max(prox, clamp(1 - dWrist / 0.045, 0, 1));
+        const nDotWrist = Math.abs(nx * wDir[0] + ny * wDir[1] + nz * wDir[2]);
+        if (dWrist < 0.010 && nDotWrist > 0.65) lockPlane[v] = 1;
+      }
     }
     cutoffProximity[v] = prox;
   }
@@ -143,10 +181,10 @@ export function buildUnifiedFasciaMesh(
       if (cnt === 0) continue;
       const v3 = v * 3;
       const inv = 1 / cnt;
-      const damp = lockY[v] ? 0.35 : 1.0 - cutoffProximity[v] * 0.45;
+      const damp = lockPlane[v] ? 0.25 : 1.0 - cutoffProximity[v] * 0.45;
       const w = weight * damp;
       positions[v3] += (neighborAccum[v3] * inv - positions[v3]) * w;
-      if (!lockY[v]) {
+      if (!lockPlane[v]) {
         positions[v3 + 1] += (neighborAccum[v3 + 1] * inv - positions[v3 + 1]) * w;
       }
       positions[v3 + 2] += (neighborAccum[v3 + 2] * inv - positions[v3 + 2]) * w;
@@ -190,9 +228,9 @@ export function buildUnifiedFasciaMesh(
       offset = Math.min(offset, baseOffset * (1 - innerT * 0.48));
     }
     // Gentle taper inside deep axilla crease so shoulder-torso fold stays smooth
-    if (y > 1.21 && y < 1.37 && Math.abs(absX - axillaCenterX) < 0.048) {
+    if (Math.abs(y - axillaCenterY) < 0.08 && Math.abs(absX - axillaCenterX) < 0.048) {
       const axT = clamp(1 - Math.abs(absX - axillaCenterX) / 0.048, 0, 1) *
-        clamp(1 - Math.abs(y - 1.29) / 0.08, 0, 1);
+        clamp(1 - Math.abs(y - axillaCenterY) / 0.08, 0, 1);
       offset = Math.min(offset, baseOffset * (1 - axT * 0.34));
     }
 
@@ -364,6 +402,7 @@ export function buildUnifiedFasciaMesh(
     voxelWeights,
     tractStrength,
     colors,
+    skinZones: vertexZones,
   };
 }
 
@@ -379,6 +418,7 @@ export function deformFasciaMesh(
   outPositions: Float32Array,
   outNormals: Float32Array,
   active: boolean,
+  selfCollision: SelfCollisionContext | null = null,
 ): void {
   if (!active) {
     outPositions.set(fasciaData.restPositions);
@@ -530,6 +570,16 @@ export function deformFasciaMesh(
     outPositions[v3] = wx;
     outPositions[v3 + 1] = wy;
     outPositions[v3 + 2] = wz;
+  }
+
+  if (fasciaData.skinZones) {
+    applySurfaceCreaseAndSelfCollision(
+      selfCollision,
+      fasciaData.skinZones,
+      outPositions,
+      indices,
+      true,
+    );
   }
 
   computeVertexNormalsFast(outPositions, indices, outNormals);

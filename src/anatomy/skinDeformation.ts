@@ -4,6 +4,10 @@
  * Outputs: Updated skin vertex positions and recomputed normals.
  * To change fat voxel physics, edit softBody.ts; not this skin-deform module.
  */
+import {
+  applySurfaceCreaseAndSelfCollision,
+  type SelfCollisionContext,
+} from './selfCollision';
 import { computeVertexNormalsFast } from './surfaceNets';
 import type { UnifiedSkinMeshData } from './types';
 
@@ -24,6 +28,7 @@ export function deformSkinMesh(
   outPositions: Float32Array,
   outNormals: Float32Array,
   active: boolean,
+  selfCollision: SelfCollisionContext | null = null,
 ): void {
   if (!active) {
     outPositions.set(skinData.restPositions);
@@ -248,6 +253,14 @@ export function deformSkinMesh(
       outPositions[v3 + 2] += _fatDispBufA[v3 + 2];
     }
   }
+
+  applySurfaceCreaseAndSelfCollision(
+    selfCollision,
+    skinData.skinZones,
+    outPositions,
+    indices,
+    false,
+  );
 
   computeVertexNormalsFast(outPositions, indices, outNormals);
 }

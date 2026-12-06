@@ -186,6 +186,8 @@ export interface FasciaMeshData {
   tractStrength: Float32Array;
   /** Vertex RGB color encoding pearlescent deep sheath vs bright aponeurotic tendon tracts */
   colors: Float32Array;
+  /** Optional anatomical skinning zone ID per vertex matching outer skin topology */
+  skinZones?: Uint8Array;
 }
 
 export interface BrushSettings {

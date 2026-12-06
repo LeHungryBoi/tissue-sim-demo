@@ -81,10 +81,13 @@ export { computeVoxelStats, paintVoxelsWithSphereBrush, stiffnessToRgb } from '.
 
 export { resetMuscleSimBuffers, type MuscleSimBuffers } from './musclePhysics';
 export {
+  createSelfCollisionContext,
   DEFAULT_FAT_PHYSICS,
   resetFatSimBuffers,
+  updateSelfCollisionContext,
   type ActivePokeInput,
   type FatSimBuffers,
+  type SelfCollisionContext,
 } from './softBody';
 export {
   DEFAULT_LEGACY_FAT_PHYSICS,

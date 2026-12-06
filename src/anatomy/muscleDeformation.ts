@@ -160,41 +160,47 @@ export function deformMuscleMeshData(
   const proximalIsUpperArm =
     muscle.boneId === 'b_upperArmL' || muscle.boneId === 'b_upperArmR';
   // Match applyStarBindPose's exact per-station arm rotation profiles so lowering arms from
-  // horizontal Star/T-pose into gait round-trips cleanly back to Z-Anatomy A-pose instead of
-  // pivoting medial chest/back bellies (pec, pecClav, lat, rotator cuff) upward through the clavicle.
+  // 45° A-pose bind pose into gait round-trips cleanly while keeping pec/lat/rotator cuff attached.
   const isProximalShoulderBridge =
     crossJoint &&
     distalIsUpperArm &&
     !proximalIsUpperArm &&
     muscle.region !== 'arm' &&
     muscle.region !== 'forearm';
+  const isScapularCuffBridge = isProximalShoulderBridge && muscle.region === 'shoulder';
   const isMidShaftShoulderBridge =
     crossJoint && distalIsUpperArm && !proximalIsUpperArm && muscle.region === 'arm';
   const isShoulderCap = crossJoint && proximalIsUpperArm && muscle.region === 'shoulder';
 
-  const blendStart = isProximalShoulderBridge
-    ? 0.80
-    : isMidShaftShoulderBridge
-      ? 0.35
-      : isShoulderCap
-        ? 0.22
-        : shaftHugging
-          ? 0.72
-          : 0.20;
-  const blendSpan = isProximalShoulderBridge
-    ? 0.20
-    : isMidShaftShoulderBridge
-      ? 0.65
-      : isShoulderCap
-        ? 0.60
-        : shaftHugging
-          ? 0.26
-          : 0.68;
-  const maxDistalWeight = isProximalShoulderBridge
-    ? 0.20
-    : isMidShaftShoulderBridge
-      ? 0.92
-      : 1.0;
+  const blendStart = isScapularCuffBridge
+    ? 0.45
+    : isProximalShoulderBridge
+      ? 0.52
+      : isMidShaftShoulderBridge
+        ? 0.35
+        : isShoulderCap
+          ? 0.22
+          : shaftHugging
+            ? 0.72
+            : 0.20;
+  const blendSpan = isScapularCuffBridge
+    ? 0.55
+    : isProximalShoulderBridge
+      ? 0.48
+      : isMidShaftShoulderBridge
+        ? 0.65
+        : isShoulderCap
+          ? 0.60
+          : shaftHugging
+            ? 0.26
+            : 0.68;
+  const maxDistalWeight = isScapularCuffBridge
+    ? 0.94
+    : isProximalShoulderBridge
+      ? 0.85
+      : isMidShaftShoulderBridge
+        ? 0.92
+        : 1.0;
 
   for (let v = 0; v < vCount; v++) {
     const v3 = v * 3;
@@ -245,7 +251,9 @@ export function deformMuscleMeshData(
     let wy = ry + 2.0 * (brz * ux - brx * uz) + ty;
     let wz = rz + 2.0 * (brx * uy - bry * ux) + tz;
 
-    const bellyEnvelope = Math.sin(Math.PI * axialT);
+    const flexBias = Math.max(0, bulge);
+    const tShaped = clamp(axialT - flexBias * 0.14 * Math.sin(Math.PI * axialT), 0, 1);
+    const bellyEnvelope = Math.sin(Math.PI * tShaped);
     const radialOffset = bellyEnvelope * (bulge * 0.024 - pokeIn);
     if (Math.abs(radialOffset) > 1e-6) {
       const nx = restNorm[v3];

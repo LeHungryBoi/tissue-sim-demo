@@ -5,6 +5,10 @@
  * To change the WGSL kernel or packing, edit webgpuSoftBodyShader.ts; not this file.
  */
 import type { MuscleSimBuffers } from './musclePhysics';
+import {
+  resolveFatVoxelSelfCollisions,
+  type SelfCollisionContext,
+} from './selfCollision';
 import type { FatPhysicsSettings, FatVoxel } from './types';
 import {
   DEFAULT_FAT_PHYSICS,
@@ -35,6 +39,7 @@ export interface WebGpuFatSimulation {
     dtRaw: number, jiggleScale: number, running: boolean,
     fatPhysics: FatPhysicsSettings, poke: ActivePokeInput | null,
     muscleSim?: MuscleSimBuffers | null,
+    selfCollision?: SelfCollisionContext | null,
   ): Promise<number>;
   dispose(): void;
 }
@@ -53,7 +58,7 @@ class WebGpuFatSimulationImpl implements WebGpuFatSimulation {
   private readonly bindGroup: any;
   private readonly pipelines: Record<string, any>;
   private readonly boneCount: number;
-  private readonly muscleUploadScratch = new Float32Array(64 * 4);
+  private readonly muscleUploadScratch = new Float32Array(256 * 4);
   private uploadedInitialState = false;
   private disposed = false;
   private lost = false;
@@ -100,8 +105,8 @@ class WebGpuFatSimulationImpl implements WebGpuFatSimulation {
     const initialLambdas = new Float32Array(Math.max(1, lambdaCount));
     this.paramsBuffer = create(96, usage.UNIFORM | usage.COPY_DST);
     this.voxelBuffer = create(voxelData.byteLength, storageCopy);
-    // Reserve space after bone matrices for up to 64 live muscle coupling vec4s
-    this.boneMatrixBuffer = create(Math.max(64, boneCount * 64 + 64 * 16), storageCopy);
+    // Reserve space after bone matrices for up to 256 live muscle coupling vec4s (covers all 219 muscles)
+    this.boneMatrixBuffer = create(Math.max(64, boneCount * 64 + 256 * 16), storageCopy);
     this.topologyBuffer = create(topology.byteLength, storageCopy);
     this.anchorBuffer = create(this.count * ANCHOR_FLOATS * 4, storageCopy);
     this.particleBuffer = create(this.count * PARTICLE_FLOATS * 4, storageCopy);
@@ -163,6 +168,7 @@ class WebGpuFatSimulationImpl implements WebGpuFatSimulation {
     fatPhysics: FatPhysicsSettings = DEFAULT_FAT_PHYSICS,
     poke: ActivePokeInput | null = null,
     muscleSim: MuscleSimBuffers | null = null,
+    selfCollision: SelfCollisionContext | null = null,
   ): Promise<number> {
     if (this.disposed || this.lost) throw new Error('WebGPU tissue simulation lost its device');
     if (this.count !== voxels.length || this.count !== sim.voxelCount) {
@@ -180,7 +186,7 @@ class WebGpuFatSimulationImpl implements WebGpuFatSimulation {
     const dt = Math.min(Math.max(dtRaw, 0.004), 0.04);
     const subSteps = 2;
     const solverIterations = 4;
-    const mCount = muscleSim ? Math.min(64, muscleSim.muscleCount) : 0;
+    const mCount = muscleSim ? Math.min(256, muscleSim.muscleCount) : 0;
     const params = new Float32Array(24);
     params[0] = dt;
     params[1] = 1 / dt;
@@ -279,15 +285,27 @@ class WebGpuFatSimulationImpl implements WebGpuFatSimulation {
       sim.muscleOffset[destination] = mox;
       sim.muscleOffset[destination + 1] = moy;
       sim.muscleOffset[destination + 2] = moz;
-      sim.skinDisp[destination] = dx + mox;
-      sim.skinDisp[destination + 1] = dy + moy;
-      sim.skinDisp[destination + 2] = dz + moz;
-      sim.voxelWorldPos[destination] = mapped[source + 4];
-      sim.voxelWorldPos[destination + 1] = mapped[source + 5];
-      sim.voxelWorldPos[destination + 2] = mapped[source + 6];
-      maxDisp = Math.max(maxDisp, Math.hypot(dx, dy, dz));
+      sim.anchorWorldPos[destination] = mapped[source + 4] - dx;
+      sim.anchorWorldPos[destination + 1] = mapped[source + 5] - dy;
+      sim.anchorWorldPos[destination + 2] = mapped[source + 6] - dz;
     }
     this.readbackBuffer.unmap();
+    if (selfCollision) {
+      resolveFatVoxelSelfCollisions(selfCollision, sim, voxels, 0.85);
+    }
+    for (let i = 0; i < this.count; i++) {
+      const destination = i * 3;
+      const dx = sim.voxelDisp[destination];
+      const dy = sim.voxelDisp[destination + 1];
+      const dz = sim.voxelDisp[destination + 2];
+      sim.skinDisp[destination] = dx + sim.muscleOffset[destination];
+      sim.skinDisp[destination + 1] = dy + sim.muscleOffset[destination + 1];
+      sim.skinDisp[destination + 2] = dz + sim.muscleOffset[destination + 2];
+      sim.voxelWorldPos[destination] = sim.anchorWorldPos[destination] + dx;
+      sim.voxelWorldPos[destination + 1] = sim.anchorWorldPos[destination + 1] + dy;
+      sim.voxelWorldPos[destination + 2] = sim.anchorWorldPos[destination + 2] + dz;
+      maxDisp = Math.max(maxDisp, Math.hypot(dx, dy, dz));
+    }
     sim.hasPrevFrame = true;
     return maxDisp;
   }
@@ -343,11 +361,12 @@ export async function stepFatSimulationWithFallback(
   jiggleScale: number, running: boolean, fatPhysics: FatPhysicsSettings,
   poke: ActivePokeInput | null,
   muscleSim: MuscleSimBuffers | null = null,
+  selfCollision: SelfCollisionContext | null = null,
 ): Promise<{ maxDisp: number; webGpuFailed: boolean }> {
   if (backend) {
     try {
       const maxDisp = await backend.step(
-        sim, voxels, boneSkinMatrices, dtRaw, jiggleScale, running, fatPhysics, poke, muscleSim,
+        sim, voxels, boneSkinMatrices, dtRaw, jiggleScale, running, fatPhysics, poke, muscleSim, selfCollision,
       );
       return { maxDisp, webGpuFailed: false };
     } catch (error) {
@@ -355,14 +374,14 @@ export async function stepFatSimulationWithFallback(
       backend.dispose();
       resetFatSimBuffers(sim);
       const maxDisp = stepFatSimulation(
-        sim, voxels, boneSkinMatrices, boneCenters, dtRaw, jiggleScale, running, fatPhysics, poke, muscleSim,
+        sim, voxels, boneSkinMatrices, boneCenters, dtRaw, jiggleScale, running, fatPhysics, poke, muscleSim, selfCollision,
       );
       return { maxDisp, webGpuFailed: true };
     }
   }
   return {
     maxDisp: stepFatSimulation(
-      sim, voxels, boneSkinMatrices, boneCenters, dtRaw, jiggleScale, running, fatPhysics, poke, muscleSim,
+      sim, voxels, boneSkinMatrices, boneCenters, dtRaw, jiggleScale, running, fatPhysics, poke, muscleSim, selfCollision,
     ),
     webGpuFailed: false,
   };

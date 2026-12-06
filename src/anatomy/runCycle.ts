@@ -227,27 +227,32 @@ export function evaluateRunPose(
     outJoints.set('neckBase', transformTorso('neckBase', 0.90));
     outJoints.set('neckCut', transformTorso('neckCut', 0.70));
 
-    // Shoulder girdle kinematics (clavicle + acromioclavicular segment follows arm drive)
+    // Shoulder girdle kinematics (scapulohumeral rhythm: clavicle & scapula elevate, protract, and upward-rotate with arm swing)
     for (const side of ['L', 'R'] as const) {
       const sign = side === 'L' ? 1 : -1;
       const pArm = side === 'L' ? phase + Math.PI : phase;
       const armForward = Math.cos(pArm); // +1 when this arm drives forward
 
       const clavBase = transformTorso(`clavicle${side}`, 1.0);
-      const clavLift = 0.008 * Math.max(0, armForward) + 0.004 * bounceY;
-      const clavProtract = 0.012 * armForward;
-      const clavRotZ = sign * 0.03 * armForward;
+      const clavLift =
+        0.015 * Math.max(0, armForward) - 0.004 * Math.max(0, -armForward) + 0.005 * bounceY;
+      const clavProtract = 0.020 * armForward;
+      const clavRotZ = sign * (0.14 * Math.max(0, armForward) - 0.06 * Math.max(0, -armForward));
       const relClav = sub3(clavBase, sternumTop);
       const clavSteered = add3(sternumTop, rotateZ(relClav, clavRotZ));
-      const claviclePos: Vec3 = [clavSteered[0], clavSteered[1] + clavLift, clavSteered[2] + clavProtract];
+      const claviclePos: Vec3 = [
+        clavSteered[0],
+        clavSteered[1] + clavLift,
+        clavSteered[2] + clavProtract,
+      ];
       outJoints.set(`clavicle${side}`, claviclePos);
 
       const shRestTransformed = transformTorso(`shoulder${side}`, 1.0);
-      const relScap = sub3(shRestTransformed, clavBase);
+      const relScap = rotateZ(sub3(shRestTransformed, clavBase), clavRotZ * 0.55);
       const shoulderPos: Vec3 = [
         claviclePos[0] + relScap[0],
-        claviclePos[1] + relScap[1] + 0.005 * armForward,
-        claviclePos[2] + relScap[2] + 0.010 * armForward,
+        claviclePos[1] + relScap[1] + 0.009 * Math.max(0, armForward),
+        claviclePos[2] + relScap[2] + 0.015 * armForward,
       ];
       outJoints.set(`shoulder${side}`, shoulderPos);
 
@@ -305,7 +310,8 @@ export function evaluateRunPose(
       const shoulderPitch = -(0.06 + 0.56 * cArm);
       // Dynamic elbow pump: bends deeper (~102 deg flexion) during forward arm drive, opens (~44 deg) on backswing
       const elbowFlex = -(1.25 + 0.56 * cArm);
-      const inwardAngle = sign * 0.10 * cArm;
+      // Negative sign*cArm sweeps arm slightly inward across front torso on forward drive and clear of hip on backswing
+      const inwardAngle = -sign * 0.08 * cArm;
 
       let upperDir: Vec3 = [sign * 0.258, -0.966, 0];
       upperDir = normalize3(
@@ -315,7 +321,7 @@ export function evaluateRunPose(
 
       let foreDir: Vec3 = [sign * 0.14, -0.990, 0];
       foreDir = normalize3(
-        rotateY(rotateZ(rotateX(foreDir, shoulderPitch + elbowFlex), inwardAngle * 1.3), thoraxYaw),
+        rotateY(rotateZ(rotateX(foreDir, shoulderPitch + elbowFlex), inwardAngle * 1.4), thoraxYaw),
       );
       const wrist = add3(elbow, scale3(foreDir, cache.forearmLen));
 

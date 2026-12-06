@@ -222,16 +222,38 @@ export function stepMuscleSimulation(
     const curLen = Math.max(0.035, Math.hypot(ix - ox, iy - oy, iz - oz));
     sim.currentLengths[i] = curLen;
 
+    const prevRatio = sim.stretchRatios[i];
     const ratio = clamp(curLen / sim.restLengths[i], 0.72, 1.32);
     sim.stretchRatios[i] = ratio;
 
-    // Volume-conserving Poisson expansion (incompressible fiber L * r^2 = const => r/r0 ~ ratio^-0.5)
-    // Slightly stronger concentric bulge (-0.55) to reflect pennate fiber rotation during shortening.
-    const poissonExp = ratio < 1.0 ? -0.55 : -0.48;
-    const targetBulge = clamp(Math.pow(ratio, poissonExp) - 1.0, -0.18, 0.24);
+    // Active biomechanical flex:
+    // 1. Concentric shortening drives pennate fiber rotation & active recruitment bulge
+    // 2. Shortening velocity (dRatio/dt < 0) adds concentric contraction impulse
+    // 3. Running / posed prime-movers hold baseline athletic neural tone even near mid-stroke
+    const ratioRate = !firstFrame && running ? (ratio - prevRatio) * invDt : 0;
+    const concentricImpulse = clamp(-ratioRate * 0.14, 0, 0.11);
+    const isActiveShortening = ratio < 1.0;
+    const poissonExp = isActiveShortening ? -0.68 : -0.40;
+    const activeFlexBoost = isActiveShortening
+      ? 0.055 * clamp((1.0 - ratio) / 0.08, 0, 1)
+      : 0;
+    const isMoverGroup =
+      mus.region === 'arm' ||
+      mus.region === 'shoulder' ||
+      mus.region === 'thorax' ||
+      mus.region === 'back' ||
+      mus.region === 'thigh' ||
+      mus.region === 'calf' ||
+      mus.region === 'pelvis';
+    const postureTone = running && isMoverGroup ? 0.032 : 0;
+    const targetBulge = clamp(
+      Math.pow(ratio, poissonExp) - 1.0 + activeFlexBoost + concentricImpulse + postureTone,
+      -0.14,
+      0.34,
+    );
     sim.contractionBulges[i] += (targetBulge - sim.contractionBulges[i]) * bulgeAlpha;
 
-    // Posed mid-belly position (blend 62% proximal + 38% distal if cross-joint)
+    // Posed mid-belly position (blend proximal & distal if cross-joint)
     let mx = boneSkinMatrices[pOff + 0] * midSt[0] + boneSkinMatrices[pOff + 4] * midSt[1] + boneSkinMatrices[pOff + 8] * midSt[2] + boneSkinMatrices[pOff + 12];
     let my = boneSkinMatrices[pOff + 1] * midSt[0] + boneSkinMatrices[pOff + 5] * midSt[1] + boneSkinMatrices[pOff + 9] * midSt[2] + boneSkinMatrices[pOff + 13];
     let mz = boneSkinMatrices[pOff + 2] * midSt[0] + boneSkinMatrices[pOff + 6] * midSt[1] + boneSkinMatrices[pOff + 10] * midSt[2] + boneSkinMatrices[pOff + 14];
@@ -246,29 +268,56 @@ export function stepMuscleSimulation(
       mz = mz * proxW + mdz * distW;
     }
 
-    // Live osteology clearance wrapping in posed bone space
+    // Live osteology clearance wrapping in posed bone space (mid-belly + lateral tendon check for torso-axilla sheets)
     let wrapX = 0;
     let wrapY = 0;
     let wrapZ = 0;
     if (mus.region !== 'neck' && !isDeepOsteologyMuscle(mus.id)) {
-      const dOsteo = evalOsteoAt(mx, my, mz, bones, jointMap, osteoProxies, boneSkinMatrices, boneIdxById);
-      if (dOsteo < 0.005) {
+      const evalWrapPush = (wx: number, wy: number, wz: number, minClear: number): [number, number, number, number] => {
+        const dOsteo = evalOsteoAt(wx, wy, wz, bones, jointMap, osteoProxies, boneSkinMatrices, boneIdxById);
+        if (dOsteo >= minClear) return [0, 0, 0, 0];
         const eps = 0.006;
         const gx =
-          evalOsteoAt(mx + eps, my, mz, bones, jointMap, osteoProxies, boneSkinMatrices, boneIdxById) -
-          evalOsteoAt(mx - eps, my, mz, bones, jointMap, osteoProxies, boneSkinMatrices, boneIdxById);
+          evalOsteoAt(wx + eps, wy, wz, bones, jointMap, osteoProxies, boneSkinMatrices, boneIdxById) -
+          evalOsteoAt(wx - eps, wy, wz, bones, jointMap, osteoProxies, boneSkinMatrices, boneIdxById);
         const gy =
-          evalOsteoAt(mx, my + eps, mz, bones, jointMap, osteoProxies, boneSkinMatrices, boneIdxById) -
-          evalOsteoAt(mx, my - eps, mz, bones, jointMap, osteoProxies, boneSkinMatrices, boneIdxById);
+          evalOsteoAt(wx, wy + eps, wz, bones, jointMap, osteoProxies, boneSkinMatrices, boneIdxById) -
+          evalOsteoAt(wx, wy - eps, wz, bones, jointMap, osteoProxies, boneSkinMatrices, boneIdxById);
         const gz =
-          evalOsteoAt(mx, my, mz + eps, bones, jointMap, osteoProxies, boneSkinMatrices, boneIdxById) -
-          evalOsteoAt(mx, my, mz - eps, bones, jointMap, osteoProxies, boneSkinMatrices, boneIdxById);
+          evalOsteoAt(wx, wy, wz + eps, bones, jointMap, osteoProxies, boneSkinMatrices, boneIdxById) -
+          evalOsteoAt(wx, wy, wz - eps, bones, jointMap, osteoProxies, boneSkinMatrices, boneIdxById);
         const gLen = Math.hypot(gx, gy, gz);
-        if (gLen > 1e-5) {
-          const push = clamp(0.005 - dOsteo, 0, 0.018);
-          wrapX = (gx / gLen) * push;
-          wrapY = (gy / gLen) * push;
-          wrapZ = (gz / gLen) * push;
+        if (gLen <= 1e-5) return [0, 0, 0, 0];
+        const push = clamp(minClear - dOsteo, 0, 0.022);
+        return [(gx / gLen) * push, (gy / gLen) * push, (gz / gLen) * push, push];
+      };
+
+      const [mwx, mwy, mwz, mPush] = evalWrapPush(mx, my, mz, 0.005);
+      wrapX = mwx;
+      wrapY = mwy;
+      wrapZ = mwz;
+
+      const bridgesAxilla =
+        dIdx !== pIdx &&
+        (mus.distalBoneId === 'b_upperArmL' || mus.distalBoneId === 'b_upperArmR') &&
+        (mus.region === 'thorax' || mus.region === 'back' || mus.region === 'shoulder');
+      if (bridgesAxilla) {
+        const latIdx = Math.max(midIdx, mus.stations.length - 2);
+        const latSt = mus.stations[latIdx]?.center ?? midSt;
+        const lpx = boneSkinMatrices[pOff + 0] * latSt[0] + boneSkinMatrices[pOff + 4] * latSt[1] + boneSkinMatrices[pOff + 8] * latSt[2] + boneSkinMatrices[pOff + 12];
+        const lpy = boneSkinMatrices[pOff + 1] * latSt[0] + boneSkinMatrices[pOff + 5] * latSt[1] + boneSkinMatrices[pOff + 9] * latSt[2] + boneSkinMatrices[pOff + 13];
+        const lpz = boneSkinMatrices[pOff + 2] * latSt[0] + boneSkinMatrices[pOff + 6] * latSt[1] + boneSkinMatrices[pOff + 10] * latSt[2] + boneSkinMatrices[pOff + 14];
+        const ldx = boneSkinMatrices[dOff + 0] * latSt[0] + boneSkinMatrices[dOff + 4] * latSt[1] + boneSkinMatrices[dOff + 8] * latSt[2] + boneSkinMatrices[dOff + 12];
+        const ldy = boneSkinMatrices[dOff + 1] * latSt[0] + boneSkinMatrices[dOff + 5] * latSt[1] + boneSkinMatrices[dOff + 9] * latSt[2] + boneSkinMatrices[dOff + 13];
+        const ldz = boneSkinMatrices[dOff + 2] * latSt[0] + boneSkinMatrices[dOff + 6] * latSt[1] + boneSkinMatrices[dOff + 10] * latSt[2] + boneSkinMatrices[dOff + 14];
+        const lx = lpx * 0.55 + ldx * 0.45;
+        const ly = lpy * 0.55 + ldy * 0.45;
+        const lz = lpz * 0.55 + ldz * 0.45;
+        const [twx, twy, twz, tPush] = evalWrapPush(lx, ly, lz, 0.008);
+        if (tPush > mPush) {
+          wrapX = twx;
+          wrapY = twy;
+          wrapZ = twz;
         }
       }
     }
