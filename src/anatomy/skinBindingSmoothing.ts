@@ -39,7 +39,7 @@ export function smoothSkinBindingsLaplacian(
     }
   }
 
-  // Zone-masked 4-pass Laplacian feathering: smooths transitions inside zone allowlists only
+  // Zone-masked 8-pass Laplacian feathering: smooths hip/glute & shoulder transitions inside zone allowlists
   const denseW = new Float32Array(vCount * boneCount);
   for (let v = 0; v < vCount; v++) {
     const vOff = v * boneCount;
@@ -49,7 +49,7 @@ export function smoothSkinBindingsLaplacian(
   }
 
   const denseAccum = new Float32Array(vCount * boneCount);
-  for (let pass = 0; pass < 4; pass++) {
+  for (let pass = 0; pass < 8; pass++) {
     denseAccum.fill(0);
     mobCounts.fill(0);
     for (let t = 0; t < triCount; t += 3) {

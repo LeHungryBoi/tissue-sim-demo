@@ -350,6 +350,17 @@ export async function stepAnatomyViewportFrame({
     }
   }
 
+  if (sr.skinCageGroup.visible || transitioningToRest) {
+    for (let i = 0; i < sr.skinCageGroup.children.length; i++) {
+      const ch = sr.skinCageGroup.children[i];
+      const bi = ch.userData.boneIndex as number | undefined;
+      if (bi !== undefined && bi >= 0) {
+        ch.matrix.fromArray(pose.boneSkinMatrices, bi * 16);
+        ch.matrixWorldNeedsUpdate = true;
+      }
+    }
+  }
+
   if (p.layers.muscles || transitioningToRest) {
     if (simActive) prepareMuscleBoneDualQuats(pose.boneSkinMatrices);
     for (let i = 0; i < p.muscles.length; i++) {

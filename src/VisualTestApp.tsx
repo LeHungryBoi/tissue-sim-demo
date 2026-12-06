@@ -2,7 +2,10 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import {
   buildAnatomySnapshot,
   buildProportionalAnatomy,
+  DEFAULT_ADHESION_LINES,
+  DEFAULT_FAT_PADS,
   DEFAULT_FAT_PHYSICS,
+  FAT_PAD_LEGEND_ITEMS,
   type BrushSettings,
   type CameraPreset,
   type EditMode,
@@ -171,15 +174,24 @@ export default function VisualTestApp() {
     },
   });
 
-  const effectiveOpacity = opacityOverride !== null ? opacityOverride : view === 'combined' ? 0.5 : 1;
+  const isFatPadView = view === 'fatPads' || view === 'cage';
+  const effectiveOpacity =
+    opacityOverride !== null
+      ? opacityOverride
+      : view === 'fatPads'
+        ? 0.22
+        : view === 'combined'
+          ? 0.5
+          : 1;
   const layers = useMemo<LayerVisibility>(() => ({
-    skin: (view === 'skin' || view === 'cage' || view === 'combined') && effectiveOpacity > 0.01,
-    muscles: view === 'muscles' || view === 'anatomy' || view === 'fascia' || view === 'combined' || effectiveOpacity < 0.99,
+    skin: (view === 'skin' || isFatPadView || view === 'combined') && effectiveOpacity > 0.01,
+    muscles: view === 'muscles' || view === 'anatomy' || view === 'fascia' || view === 'combined' || isFatPadView || effectiveOpacity < 0.99,
     fascia: view === 'fascia' || view === 'combined',
-    skeleton: view === 'skeleton' || view === 'anatomy' || view === 'combined' || effectiveOpacity < 0.99,
+    skeleton: view === 'skeleton' || view === 'anatomy' || view === 'combined' || isFatPadView || effectiveOpacity < 0.99,
     fat: showFatVoxels,
+    fatPads: isFatPadView,
     showAllLattices: false,
-  }), [view, effectiveOpacity, showFatVoxels]);
+  }), [view, isFatPadView, effectiveOpacity, showFatVoxels]);
   const runSettings = useMemo<RunSettings>(() => ({ playing: pose, speed: 0, jiggleScale: 1.05 }), [pose]);
   const poke = useMemo<PokeSettings>(() => ({ preset: 'none', force: 0.058 }), []);
   const brush = useMemo<BrushSettings>(() => ({
@@ -222,7 +234,23 @@ export default function VisualTestApp() {
       <h2 style={{fontSize:18,margin:'0 0 5px'}}>Tissue Visual Test</h2>
       <p style={{color:'#9aa9bd',fontSize:11,marginTop:0}}>Repeatable static mesh and material inspection ({muscles.length} muscles)</p>
       <h3>View</h3>
-      {(['skin','cage','muscles','anatomy','fascia','skeleton','combined'] as const).map(v=><button key={v} onClick={()=>setView(v)} style={{margin:3,padding:7,background:view===v?'#315a8a':'#273244',color:'white',border:'1px solid #53657e',borderRadius:6}}>{v}</button>)}
+      {(['skin','fatPads','muscles','anatomy','fascia','skeleton','combined'] as const).map(v=><button key={v} onClick={()=>setView(v)} style={{margin:3,padding:7,background:view===v?'#315a8a':'#273244',color:'white',border:'1px solid #53657e',borderRadius:6}}>{v}</button>)}
+      {isFatPadView && (
+        <div style={{marginTop:10,padding:8,background:'#182130',border:'1px solid #334155',borderRadius:6,fontSize:11}}>
+          <div style={{fontWeight:600,marginBottom:5}}>Fat Pads ({DEFAULT_FAT_PADS.length} depots / {FAT_PAD_LEGEND_ITEMS.length} types)</div>
+          {FAT_PAD_LEGEND_ITEMS.map(item=>(
+            <div key={item.baseId} style={{display:'flex',alignItems:'center',gap:6,margin:'2px 0'}}>
+              <span style={{display:'inline-block',width:10,height:10,borderRadius:2,background:item.colorHex,flexShrink:0}}/>
+              <span style={{flex:1,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{item.label}</span>
+              {item.bilateral && <span style={{color:'#94a3b8',fontSize:10}}>L/R</span>}
+            </div>
+          ))}
+          <div style={{display:'flex',alignItems:'center',gap:6,marginTop:5,paddingTop:4,borderTop:'1px solid #334155',color:'#cbd5e1'}}>
+            <span style={{display:'inline-block',width:12,height:2,background:'#22d3ee',flexShrink:0}}/>
+            <span>Adhesion creases ({DEFAULT_ADHESION_LINES.length})</span>
+          </div>
+        </div>
+      )}
       <h3>Camera</h3>
       {(['front','threeQuarter','right','top'] as CameraPreset[]).map(v=><button key={v} onClick={()=>viewport.current?.setCameraPreset(v)} style={{margin:3,padding:7}}>{v}</button>)}
       <button onClick={()=>viewport.current?.stepZoom(-1)}>Zoom +</button><button onClick={()=>viewport.current?.stepZoom(1)}>Zoom −</button>

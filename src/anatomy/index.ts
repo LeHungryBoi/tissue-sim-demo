@@ -58,6 +58,14 @@ export {
   type CompiledFatField,
   type FatPadDef,
 } from './fatDistribution';
+export {
+  buildFatPadDisplayData,
+  FAT_PAD_LEGEND_ITEMS,
+  getFatPadBaseId,
+  getFatPadDisplayColor,
+  type FatPadDisplayMeshData,
+  type FatPadLegendItem,
+} from './fatPadDisplay';
 export { buildUnifiedHumanSkinMesh, type UnifiedSkinBuildOptions } from './skinMesh';
 export type { MuscleMeshData } from './muscleGeometry';
 

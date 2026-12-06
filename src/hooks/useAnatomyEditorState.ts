@@ -101,6 +101,7 @@ export function useAnatomyEditorState() {
     fascia: true,
     skin: true,
     fat: true,
+    fatPads: false,
     showAllLattices: false,
   });
 

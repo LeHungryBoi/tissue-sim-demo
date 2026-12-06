@@ -25,7 +25,6 @@ import {
   buildEnvelopedSkinSurface,
   type EnvelopedSkinSurface,
 } from './skinEnvelope';
-import { getHipCreaseY } from './skinMeshVertexBindings';
 import type {
   BrushSettings,
   FatVoxel,
@@ -86,6 +85,24 @@ export function generateFatVoxels(
   const armRBones = new Set(['b_upperArmR', 'b_forearmR']);
   const legLBones = new Set(['b_thighL', 'b_shinL']);
   const legRBones = new Set(['b_thighR', 'b_shinR']);
+
+  const shLPos = jointMap.get('shoulderL')!.position;
+  const elLPos = jointMap.get('elbowL')!.position;
+  const shRPos = jointMap.get('shoulderR')!.position;
+  const elRPos = jointMap.get('elbowR')!.position;
+  const hipLPos = jointMap.get('hipL')!.position;
+  const knLPos = jointMap.get('kneeL')!.position;
+  const hipRPos = jointMap.get('hipR')!.position;
+  const knRPos = jointMap.get('kneeR')!.position;
+  const unitDir = (a: Vec3, b: Vec3): Vec3 => {
+    const dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2];
+    const len = Math.hypot(dx, dy, dz) || 1;
+    return [dx / len, dy / len, dz / len];
+  };
+  const armDirL = unitDir(shLPos, elLPos);
+  const armDirR = unitDir(shRPos, elRPos);
+  const thighDirL = unitDir(hipLPos, knLPos);
+  const thighDirR = unitDir(hipRPos, knRPos);
 
   const minX = meshSdf.min[0];
   const minY = meshSdf.min[1];
@@ -161,36 +178,40 @@ export function generateFatVoxels(
         let secondDistSq = Infinity;
         let bestSegPoint: Vec3 = [x, y, z];
 
+        const uArmL = (x - shLPos[0]) * armDirL[0] + (y - shLPos[1]) * armDirL[1] + (z - shLPos[2]) * armDirL[2];
+        const uArmR = (x - shRPos[0]) * armDirR[0] + (y - shRPos[1]) * armDirR[1] + (z - shRPos[2]) * armDirR[2];
+        const uLegL = (x - hipLPos[0]) * thighDirL[0] + (y - hipLPos[1]) * thighDirL[1] + (z - hipLPos[2]) * thighDirL[2];
+        const uLegR = (x - hipRPos[0]) * thighDirR[0] + (y - hipRPos[1]) * thighDirR[1] + (z - hipRPos[2]) * thighDirR[2];
+
         for (let bi = 0; bi < boneSegments.length; bi++) {
           const seg = boneSegments[bi];
           const bid = seg.id;
           if (bestBranchId === 'skin_arm_L') {
             if (
               !armLBones.has(bid) &&
-              !(y > 1.26 && (bid === 'b_clavL' || bid === 'b_scapL' || bid === 'b_thorax'))
+              !(uArmL < 0.085 && (bid === 'b_clavL' || bid === 'b_scapL' || bid === 'b_thorax'))
             ) {
               continue;
             }
           } else if (bestBranchId === 'skin_arm_R') {
             if (
               !armRBones.has(bid) &&
-              !(y > 1.26 && (bid === 'b_clavR' || bid === 'b_scapR' || bid === 'b_thorax'))
+              !(uArmR < 0.085 && (bid === 'b_clavR' || bid === 'b_scapR' || bid === 'b_thorax'))
             ) {
               continue;
             }
           } else if (bestBranchId === 'skin_leg_L') {
-            if (!legLBones.has(bid) && !(y > 0.74 && !armLBones.has(bid) && !armRBones.has(bid) && !legRBones.has(bid))) {
+            if (!legLBones.has(bid) && !(uLegL < 0.11 && !armLBones.has(bid) && !armRBones.has(bid) && !legRBones.has(bid))) {
               continue;
             }
           } else if (bestBranchId === 'skin_leg_R') {
-            if (!legRBones.has(bid) && !(y > 0.74 && !armLBones.has(bid) && !armRBones.has(bid) && !legLBones.has(bid))) {
+            if (!legRBones.has(bid) && !(uLegR < 0.11 && !armLBones.has(bid) && !armRBones.has(bid) && !legLBones.has(bid))) {
               continue;
             }
           } else {
-            const hipCreaseLimit = getHipCreaseY(p);
             if (armLBones.has(bid) || armRBones.has(bid)) continue;
-            if (legLBones.has(bid) && (x < -0.01 || y > hipCreaseLimit)) continue;
-            if (legRBones.has(bid) && (x > 0.01 || y > hipCreaseLimit)) continue;
+            if (legLBones.has(bid) && (x < 0.015 || uLegL < -0.02)) continue;
+            if (legRBones.has(bid) && (x > -0.015 || uLegR < -0.02)) continue;
           }
           allowedSet.add(bid);
           const { distSq, point } = closestPointOnSegment(p, seg.a, seg.b);

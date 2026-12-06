@@ -204,6 +204,7 @@ export interface LayerVisibility {
   fascia: boolean;
   skin: boolean;
   fat: boolean;
+  fatPads: boolean;
   showAllLattices: boolean;
 }
 

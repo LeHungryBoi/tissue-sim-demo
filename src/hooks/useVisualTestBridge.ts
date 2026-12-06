@@ -4,6 +4,7 @@ import type { Viewport3DHandle } from '../components/Viewport3D';
 
 export const VALID_VISUAL_VIEWS = new Set([
   'skin',
+  'fatPads',
   'cage',
   'muscles',
   'anatomy',

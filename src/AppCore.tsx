@@ -1,6 +1,7 @@
 import { useAnatomyEditorState } from './hooks/useAnatomyEditorState';
 import { useEditorTestBridge } from './hooks/useEditorTestBridge';
 import { useGlobalEditorHotkeys } from './hooks/useGlobalEditorHotkeys';
+import { DEFAULT_ADHESION_LINES, DEFAULT_FAT_PADS, FAT_PAD_LEGEND_ITEMS } from './anatomy';
 import { ControlDock } from './components/ControlDock';
 import { TopBar } from './components/TopBar';
 import type { ViewportComponent } from './components/viewportTypes';
@@ -116,6 +117,40 @@ export default function AppCore({ Viewport }: { Viewport: ViewportComponent }) {
         onBrushPainted={s.handleBrushPainted}
         onWheelAdjust={s.handleWheelAdjust}
       />
+
+      {s.layers.fatPads && (
+        <aside
+          aria-label="Anatomical fat pad legend"
+          className="pointer-events-auto absolute top-16 right-4 z-10 w-64 max-h-[calc(100vh-14rem)] overflow-y-auto rounded-lg bg-[#181c24]/90 border border-white/12 p-3 text-[11px] text-slate-200 backdrop-blur-sm"
+        >
+          <div className="flex items-center justify-between mb-2 pb-1.5 border-b border-white/10">
+            <span className="font-semibold text-xs text-slate-100">Subcutaneous Fat Pads</span>
+            <span className="font-mono-num text-[10px] text-slate-400">
+              {DEFAULT_FAT_PADS.length} pads ({FAT_PAD_LEGEND_ITEMS.length} types)
+            </span>
+          </div>
+          <ul className="space-y-1">
+            {FAT_PAD_LEGEND_ITEMS.map((item) => (
+              <li key={item.baseId} className="flex items-center gap-2 leading-tight">
+                <span
+                  className="inline-block w-2.5 h-2.5 rounded-sm shrink-0 border border-white/25"
+                  style={{ backgroundColor: item.colorHex }}
+                />
+                <span className="truncate flex-1" title={item.label}>
+                  {item.label}
+                </span>
+                {item.bilateral && (
+                  <span className="text-[9px] text-slate-400 font-mono-num shrink-0">L/R</span>
+                )}
+              </li>
+            ))}
+          </ul>
+          <div className="mt-2 pt-1.5 border-t border-white/10 flex items-center gap-2 text-slate-300">
+            <span className="inline-block w-3 h-0.5 bg-[#22d3ee] shrink-0" />
+            <span>Fascial Adhesion Creases ({DEFAULT_ADHESION_LINES.length})</span>
+          </div>
+        </aside>
+      )}
 
       <ControlDock
         collapsed={s.dockCollapsed}

@@ -110,7 +110,7 @@ export function useViewportSyncEffects(
     if (!sr) return;
     rebuildSkinCageLinesForRuntime(sr, props);
     sr.requestRender();
-  }, [props.skinBranches, props.bodyFat, props.muscleMass]);
+  }, [props.joints, props.skinBranches, props.bodyFat, props.muscleMass]);
 
   useEffect(() => {
     const sr = sceneRefs.current;

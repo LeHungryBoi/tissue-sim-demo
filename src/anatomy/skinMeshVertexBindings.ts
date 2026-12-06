@@ -339,16 +339,23 @@ export function bindSkinMeshVertices(
       zoneId === SKIN_ZONE_THIGH_R
     ) {
       const isL = zoneId === SKIN_ZONE_HIP_CREASE_L || zoneId === SKIN_ZONE_THIGH_L;
-      const hingeFrac = smoothstepZone(-0.025, 0.125, hipCreaseY - p[1]);
-      const legDom = smoothstepZone(-0.075, 0.085, legVsTorsoDiff);
-      const sideRootFade = smoothstepZone(0.004, 0.052, Math.abs(p[0]));
-      const lowerThighOverride = 1.0 - smoothstepZone(0.68, 0.77, p[1]);
-      const rootBlend = hingeFrac * (0.45 + 0.55 * legDom) * Math.max(sideRootFade, lowerThighOverride);
+      // Pose-independent axial projection along hip -> knee (works cleanly for 45° Star/T-pose)
+      const isPosterior = p[2] < hp[2] - 0.015;
+      const axialStart = isPosterior ? -0.025 : -0.035;
+      const axialEnd = isPosterior ? 0.135 : 0.110;
+      const hingeFrac = smoothstepZone(axialStart, axialEnd, dHip);
+      const legDom = smoothstepZone(-0.075, 0.080, legVsTorsoDiff);
+      const sideRootFade = smoothstepZone(0.010, 0.064, Math.abs(p[0]));
+      const distalThighOverride = smoothstepZone(0.115, 0.195, dHip);
+      const rootBlend =
+        hingeFrac *
+        (0.55 + 0.45 * legDom) *
+        Math.max(sideRootFade, distalThighOverride);
       const shinFrac =
         zoneId === SKIN_ZONE_THIGH_L || zoneId === SKIN_ZONE_THIGH_R
           ? smoothstepZone(-0.044, 0.044, dKnee)
           : 0;
-      const thighShare = rootBlend * (1.0 - shinFrac);
+      const thighShare = Math.min(1, Math.max(rootBlend, distalThighOverride)) * (1.0 - shinFrac);
       const torsoShare = Math.max(0, 1.0 - shinFrac - thighShare);
       rawBoneW[isL ? biThighL : biThighR] += thighShare;
       wTotal += thighShare;
