@@ -176,8 +176,8 @@ export function transformMuscleToStarBindPose(
       w = 1.0;
     } else if (isProximalShoulderBridge) {
       // Ribcage/scapula sheet muscles (lat, pec, rotator cuff, teres): keep belly hugged
-      // tightly to the ribcage/scapula and only gently pull the humeral tendon tip.
-      w = smoothstep(0.80, 1.0, tDistal) * 0.55;
+      // tightly to the ribcage/scapula and only lightly pull the humeral tendon tip inside the axilla.
+      w = smoothstep(0.80, 1.0, tDistal) * 0.20;
     } else if (isTorsoBridge) {
       // Mid-shaft bridging muscles (e.g., coracobrachialis, iliopsoas/adductors):
       // keep origin anchored on torso/pelvis; pull distal shaft insertion onto the limb.

@@ -155,8 +155,46 @@ export function deformMuscleMeshData(
   const dqSign = r0x * qrxD + r0y * qryD + r0z * qrzD + r0w * qrwD < 0 ? -1 : 1;
 
   const shaftHugging = crossJoint && isShaftHuggingLimbMuscle(muscle);
-  const blendStart = shaftHugging ? 0.72 : 0.20;
-  const blendSpan = shaftHugging ? 0.26 : 0.68;
+  const distalIsUpperArm =
+    muscle.distalBoneId === 'b_upperArmL' || muscle.distalBoneId === 'b_upperArmR';
+  const proximalIsUpperArm =
+    muscle.boneId === 'b_upperArmL' || muscle.boneId === 'b_upperArmR';
+  // Match applyStarBindPose's exact per-station arm rotation profiles so lowering arms from
+  // horizontal Star/T-pose into gait round-trips cleanly back to Z-Anatomy A-pose instead of
+  // pivoting medial chest/back bellies (pec, pecClav, lat, rotator cuff) upward through the clavicle.
+  const isProximalShoulderBridge =
+    crossJoint &&
+    distalIsUpperArm &&
+    !proximalIsUpperArm &&
+    muscle.region !== 'arm' &&
+    muscle.region !== 'forearm';
+  const isMidShaftShoulderBridge =
+    crossJoint && distalIsUpperArm && !proximalIsUpperArm && muscle.region === 'arm';
+  const isShoulderCap = crossJoint && proximalIsUpperArm && muscle.region === 'shoulder';
+
+  const blendStart = isProximalShoulderBridge
+    ? 0.80
+    : isMidShaftShoulderBridge
+      ? 0.35
+      : isShoulderCap
+        ? 0.22
+        : shaftHugging
+          ? 0.72
+          : 0.20;
+  const blendSpan = isProximalShoulderBridge
+    ? 0.20
+    : isMidShaftShoulderBridge
+      ? 0.65
+      : isShoulderCap
+        ? 0.60
+        : shaftHugging
+          ? 0.26
+          : 0.68;
+  const maxDistalWeight = isProximalShoulderBridge
+    ? 0.20
+    : isMidShaftShoulderBridge
+      ? 0.92
+      : 1.0;
 
   for (let v = 0; v < vCount; v++) {
     const v3 = v * 3;
@@ -173,7 +211,7 @@ export function deformMuscleMeshData(
 
     if (crossJoint) {
       const st = clamp((axialT - blendStart) / blendSpan, 0, 1);
-      const wD = st * st * (3 - 2 * st);
+      const wD = st * st * (3 - 2 * st) * maxDistalWeight;
       const wP = 1 - wD;
       const wDs = wD * dqSign;
       brx = r0x * wP + qrxD * wDs;

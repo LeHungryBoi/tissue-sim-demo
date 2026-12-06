@@ -143,8 +143,8 @@ export function createDefaultSkinBranches(
         radii: [
           0.072 + 0.036 * f + 0.018 * mBase + 0.046 * fatExtra + 0.014 * musShift,
           0.082 + 0.026 * f + 0.020 * mBase + 0.030 * fatExtra + 0.014 * musShift,
-          0.120 + 0.020 * f + 0.016 * mBase + 0.016 * fatExtra + 0.010 * musShift,
-          0.120 + 0.020 * f + 0.016 * mBase + 0.016 * fatExtra + 0.010 * musShift,
+          0.114 + 0.020 * f + 0.014 * mBase + 0.016 * fatExtra + 0.009 * musShift,
+          0.114 + 0.020 * f + 0.014 * mBase + 0.016 * fatExtra + 0.009 * musShift,
         ],
       }),
       withDiagRing({
@@ -156,8 +156,8 @@ export function createDefaultSkinBranches(
         radii: [
           0.084 + 0.032 * f + 0.024 * mBase + 0.044 * fatExtra + 0.014 * musShift,
           0.088 + 0.024 * f + 0.022 * mBase + 0.026 * fatExtra + 0.014 * musShift,
-          0.134 + 0.018 * f + 0.018 * mBase + 0.018 * fatExtra + 0.014 * musShift,
-          0.134 + 0.018 * f + 0.018 * mBase + 0.018 * fatExtra + 0.014 * musShift,
+          0.122 + 0.018 * f + 0.014 * mBase + 0.018 * fatExtra + 0.012 * musShift,
+          0.122 + 0.018 * f + 0.014 * mBase + 0.018 * fatExtra + 0.012 * musShift,
         ],
       }),
       withDiagRing({
@@ -169,8 +169,8 @@ export function createDefaultSkinBranches(
         radii: [
           0.082 + 0.024 * f + 0.022 * mBase + 0.034 * fatExtra + 0.012 * musShift,
           0.088 + 0.018 * f + 0.019 * mBase + 0.022 * fatExtra + 0.012 * musShift,
-          0.142 + 0.014 * f + 0.018 * mBase + 0.010 * fatExtra + 0.018 * musShift,
-          0.142 + 0.014 * f + 0.018 * mBase + 0.010 * fatExtra + 0.018 * musShift,
+          0.126 + 0.014 * f + 0.014 * mBase + 0.010 * fatExtra + 0.015 * musShift,
+          0.126 + 0.014 * f + 0.014 * mBase + 0.010 * fatExtra + 0.015 * musShift,
         ],
       }),
       {

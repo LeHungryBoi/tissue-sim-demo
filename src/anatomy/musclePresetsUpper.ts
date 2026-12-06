@@ -226,18 +226,18 @@ export function buildUpperBodyMuscleTemplates(): MuscleDef[] {
 
   // 28. Latissimus Dorsi - Main Sheet (thoracolumbar fascia -> humeral bicipital groove / posterior axilla)
   addPair('lat', 'Latissimus Dorsi', 'torso', 'back', 'b_thorax', 'b_thorax', [
-    { center: [0.044, 0.962, -0.074], frontRef: [0, 0, 1], radii: [0.012, 0.014, 0.044, 0.038] },
-    { center: [0.068, 1.094, -0.086], frontRef: [0, 0, 1], radii: [0.014, 0.016, 0.052, 0.046] },
-    { center: [0.104, 1.224, -0.094], frontRef: [0, 0, 1], radii: [0.015, 0.017, 0.050, 0.046] },
-    { center: [0.160, 1.320, -0.028], frontRef: [0, 0, 1], radii: [0.011, 0.012, 0.022, 0.020] },
+    { center: [0.042, 0.962, -0.072], frontRef: [0, 0, 1], radii: [0.009, 0.010, 0.036, 0.032] },
+    { center: [0.064, 1.094, -0.082], frontRef: [0, 0, 1], radii: [0.010, 0.011, 0.042, 0.036] },
+    { center: [0.094, 1.224, -0.088], frontRef: [0, 0, 1], radii: [0.011, 0.012, 0.038, 0.034] },
+    { center: [0.148, 1.324, -0.028], frontRef: [0, 0, 1], radii: [0.009, 0.010, 0.016, 0.015] },
   ], 'b_upperArmL', 'b_upperArmR');
 
   // 29. Latissimus Dorsi - Lateral Costal / Axillary Fold (lower ribs/iliac crest -> posterior axillary wall)
   addPair('latLat', 'Latissimus Dorsi (Lateral)', 'torso', 'back', 'b_thorax', 'b_thorax', [
-    { center: [0.094, 1.012, -0.052], frontRef: [0, 0, 1], radii: [0.015, 0.016, 0.026, 0.022] },
-    { center: [0.122, 1.148, -0.058], frontRef: [0, 0, 1], radii: [0.016, 0.017, 0.028, 0.024] },
-    { center: [0.138, 1.258, -0.060], frontRef: [0, 0, 1], radii: [0.015, 0.017, 0.026, 0.022] },
-    { center: [0.168, 1.324, -0.026], frontRef: [0, 0, 1], radii: [0.010, 0.011, 0.018, 0.016] },
+    { center: [0.084, 1.012, -0.052], frontRef: [0, 0, 1], radii: [0.010, 0.011, 0.020, 0.017] },
+    { center: [0.106, 1.148, -0.056], frontRef: [0, 0, 1], radii: [0.011, 0.012, 0.021, 0.018] },
+    { center: [0.120, 1.258, -0.058], frontRef: [0, 0, 1], radii: [0.010, 0.011, 0.019, 0.016] },
+    { center: [0.152, 1.326, -0.026], frontRef: [0, 0, 1], radii: [0.008, 0.009, 0.014, 0.013] },
   ], 'b_upperArmL', 'b_upperArmR');
 
   // 30. Longissimus Thoracis / Erector Spinae (existing ID `erector`: sacral/lumbar -> thoracic spine)

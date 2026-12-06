@@ -614,8 +614,11 @@ function evalBlendedMuscleGridFast(
   const list = cells[ix + (iy + iz * ny) * nx];
   if (!list) return Infinity;
 
-  let blended = Infinity;
-  let exact = Infinity;
+  // Track the two closest muscles instead of chaining smoothMin across all overlapping
+  // deep/superficial muscles in a cell (chained smoothMin accumulates 3-4 cm of phantom
+  // outward inflation at dense junctions like the axilla / lateral ribcage).
+  let d1 = Infinity;
+  let d2 = Infinity;
   for (let i = 0; i < list.length; i++) {
     const pr = proxies[list[i]];
     if (
@@ -626,11 +629,16 @@ function evalBlendedMuscleGridFast(
       continue;
     }
     const d = evalSingleMuscleProxy(p, pr);
-    if (d < exact) exact = d;
-    blended = blended === Infinity ? d : smoothMin(blended, d, blendK);
+    if (d < d1) {
+      d2 = d1;
+      d1 = d;
+    } else if (d < d2) {
+      d2 = d;
+    }
   }
-  _mExact = exact;
-  return blended;
+  _mExact = d1;
+  if (d1 === Infinity) return Infinity;
+  return d2 === Infinity ? d1 : smoothMin(d1, d2, blendK);
 }
 
 /**
@@ -960,7 +968,7 @@ export function buildEnvelopedSkinSurface(
   };
 
   const kLegMax = 0.036 + Math.min(fatExtra, 1.5) * 0.012;
-  const kArmMax = 0.038 + Math.min(fatExtra, 1.5) * 0.012;
+  const kArmMax = 0.026 + Math.min(fatExtra, 1.5) * 0.010;
 
   const evalFullSkinSDF = (p: Vec3): number => {
     const px = p[0], py = p[1], pz = p[2];
@@ -1011,8 +1019,8 @@ export function buildEnvelopedSkinSurface(
         const sh = armIsL ? shoulderL : shoulderR;
         const ud = armIsL ? upperDirL : upperDirR;
         const uArm = (px - sh[0]) * ud[0] + (py - sh[1]) * ud[1] + (pz - sh[2]) * ud[2];
-        const tArm = 1 - clamp((uArm - 0.012) / 0.105, 0, 1);
-        const yArmT = clamp((py - (sh[1] - 0.095)) / 0.075, 0, 1);
+        const tArm = 1 - clamp((uArm - 0.008) / 0.088, 0, 1);
+        const yArmT = clamp((py - (sh[1] - 0.068)) / 0.058, 0, 1);
         const kArm =
           kArmMax *
           (tArm * tArm * (3 - 2 * tArm)) *
