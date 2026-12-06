@@ -775,8 +775,8 @@ export function buildEnvelopedSkinSurface(
     Math.max(a[0], b[0], c[0]) + pad,
     Math.max(a[1], b[1], c[1]) + pad,
   ];
-  const armPad = 0.18 + fatExtra * 0.09;
-  const legPad = 0.22 + fatExtra * 0.11;
+  const armPad = 0.18 + fatExtra * 0.09 + musShift * 0.04;
+  const legPad = 0.22 + fatExtra * 0.11 + musShift * 0.04;
   const armLBox = makeLimbBoxXY(shoulderL, elbowL, wristL, armPad);
   const armRBox = makeLimbBoxXY(shoulderR, elbowR, wristR, armPad);
   const legLBox = makeLimbBoxXY(hipL, kneeL, ankleL, legPad);
