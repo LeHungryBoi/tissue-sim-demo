@@ -68,9 +68,9 @@ export default function VisualTestApp() {
         voxelPitch: 0.02,
         stiffnessMemory: stiffnessMemory.current,
         skinOptions: {
-          resolution: dense ? [136, 184, 84] : [104, 144, 66],
-          skinSamplesPerBranch: dense ? 80 : 64,
-          muscleSamplesPerBranch: dense ? 20 : 16,
+          resolution: dense ? [96, 138, 56] : [74, 108, 46],
+          skinSamplesPerBranch: dense ? 64 : 48,
+          muscleSamplesPerBranch: dense ? 14 : 10,
           smoothingIterations: nextSmoothing,
           includeMuscleRelief: nextRelief,
         },

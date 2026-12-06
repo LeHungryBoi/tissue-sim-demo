@@ -9,7 +9,7 @@ import { deformFasciaMesh } from '../anatomy/fascia';
 import { buildMuscleLatticeLines, buildMuscleMeshData } from '../anatomy/muscles';
 import { createMuscleSimBuffers, deformMuscleMeshData } from '../anatomy/musclePhysics';
 import { evaluateRunPose } from '../anatomy/runCycle';
-import { buildContinuousSkinCageLines } from '../anatomy/skinCage';
+import { buildFatPadPreviewLines } from '../anatomy/fatDistribution';
 import { createFatSimBuffers, deformSkinMesh } from '../anatomy/softBody';
 import { stiffnessToRgb } from '../anatomy/voxelizer';
 import {
@@ -372,7 +372,7 @@ export function rebuildFasciaMeshForRuntime(
 
 export function rebuildSkinCageLinesForRuntime(
   sr: AnatomyViewportSceneRuntime,
-  props: Pick<Viewport3DProps, 'skinBranches' | 'bodyFat' | 'muscleMass'>,
+  props: Pick<Viewport3DProps, 'joints' | 'bodyFat'>,
 ): void {
   while (sr.skinCageGroup.children.length > 0) {
     const ch = sr.skinCageGroup.children[0] as THREE.LineSegments;
@@ -380,11 +380,7 @@ export function rebuildSkinCageLinesForRuntime(
     (ch.material as THREE.Material).dispose();
     sr.skinCageGroup.remove(ch);
   }
-  const verts = buildContinuousSkinCageLines(
-    props.skinBranches,
-    props.bodyFat,
-    props.muscleMass ?? 0.10,
-  );
+  const verts = buildFatPadPreviewLines(props.joints, props.bodyFat);
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(verts, 3));
   sr.skinCageGroup.add(

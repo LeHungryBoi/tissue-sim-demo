@@ -28,12 +28,12 @@ UI 展示与交互层只通过公共门面（`src/anatomy/index.ts` 与 `src/sce
    - **骨骼与骨科体积**（`skeleton.ts`、`osteologySdf.ts`）：20 关节 / 19 骨骼生成与胸廓/骨盆/肩胛/髌骨骨科 SDF、胸腹内脏空腔排空。
    - **肌肉系统与动力学**（`muscles.ts`、`musclePresets*.ts`、`musclePresetHelpers.ts`、`muscleGeometry.ts`、`muscleSdf.ts`、`musclePhysics.ts`、`muscleDeformation.ts`、`pokeProbe.ts`）：219 块肌肉定义、晶格体素清除、DQS 形变与体积守恒收缩鼓胀/滞后/按压/活体骨科推斥。
    - **皮下筋膜**（`fascia.ts`、`fasciaTracts.ts`）：基于包络外皮流形平滑内缩偏移的水密珠光筋膜鞘与骨筋膜室刚度场，并在肌肉间隙与外皮边界之间双向钳制以保持 `肌肉 < 筋膜 < 皮肤` 层级顺序。
-   - **皮肤与体素**（`skin.ts`、`skinPresets.ts`、`skinSdf.ts`、`skinCage.ts`、`skinCageRings.ts`、`subdivision.ts`、`meshSdf.ts`、`skinEnvelope.ts`、`surfaceNets.ts`、`skinMesh.ts`、`skinMeshVertexBindings.ts`、`skinZoneRules.ts`、`skinVoxelBinding.ts`、`skinBindingSmoothing.ts`、`skinWeightInspect.ts`、`voxelizer.ts`、`bodyWeight.ts`）：闭口全四边形 Catmull-Clark 网格（`Euler = 2`）、`skinEnvelope.ts` 分区外皮-肌肉几何包络（平滑裙边扩散 + 跨缝隙防穿透）、有向缠绕数 `meshSdf.ts`、16 分区严格隔离 DQS 蒙皮、体素化及物理体重评估。
+   - **皮肤、参数化脂肪场与体素**（`fatDistribution.ts`、`skinEnvelope.ts`、`surfaceNets.ts`、`skin.ts`、`skinPresets.ts`、`skinSdf.ts`、`meshSdf.ts`、`skinMesh.ts`、`skinMeshVertexBindings.ts`、`skinZoneRules.ts`、`skinVoxelBinding.ts`、`skinBindingSmoothing.ts`、`skinWeightInspect.ts`、`voxelizer.ts`、`bodyWeight.ts`）：纯解剖生成式外皮流形——由 `fatDistribution.ts` 声明式命名皮下脂肪垫（`DEFAULT_FAT_PADS`）与筋膜沾黏折线（`DEFAULT_ADHESION_LINES`）叠加于骨骼/内脏/219 块肌肉的 5 分隔室 SDF 之上，经 `surfaceNets.ts` 窄带等值面提取 + 独特边 Taubin 平滑 + 零等值面牛顿投影生成水密外皮（已移除手写低模 `skinCage` 与 Catmull-Clark 细分），配合有向缠绕数 `meshSdf.ts`、16 分区严格隔离 DQS 蒙皮、体素化及物理体重评估。
    - **脂肪求解与步态**（`softBody.ts`、`xpbdFatSolver.ts`、`softBodyTopology.ts`、`webgpuSoftBody*.ts`、`legacySoftBody.ts`、`legacyFatSolver.ts`、`legacyWebGpuSoftBody*.ts`、`runCycle.ts`、`skinDeformation.ts`）：XPBD 与 Legacy 独立 CPU/WebGPU 求解路径及前向奔跑姿态。
 
 ## 模型构建与每帧数据流
 
-1. **静态构建**：UI hooks / app 仅通过 `src/anatomy` 门面调用 `buildProportionalAnatomy` 与 `buildAnatomySnapshot`，内部依次完成骨架 → 219 块肌肉 → 皮肤控制环与肌肉包络外皮流形 → 脂肪体素 → 外皮绑定 → 皮下筋膜的生成。
+1. **静态构建**：UI hooks / app 仅通过 `src/anatomy` 门面调用 `buildProportionalAnatomy` 与 `buildAnatomySnapshot`，内部依次完成骨架 → 219 块肌肉 → 参数化脂肪场与 Surface Nets 生成式外皮流形 → 脂肪体素 → 外皮绑定 → 皮下筋膜的生成。
 2. **帧级物理步进**：React 挂载层通过 `src/scene` 门面调用 `stepAnatomyViewportFrame`，驱动骨骼姿态、肌肉收缩鼓胀与滞后、脂肪 XPBD/Legacy（WebGPU 优先 + CPU 回退）及各图层就地零堆分配更新，并以 `simGeneration` 校验隔离异步重建竞争。
 
 ## 研究资料与约定

@@ -62,12 +62,14 @@ export function buildUnifiedHumanSkinMesh(
   const skinSurface =
     options.precomputedSkin ??
     buildEnvelopedSkinSurface(skinBranches, muscles, joints, {
-      subdivisionLevels: options.subdivisionLevels,
+      resolution: options.resolution,
+      smoothingIterations: options.smoothingIterations,
       bodyFat,
       muscleMass,
       muscleSamplesPerBranch: options.muscleSamplesPerBranch,
       includeMuscleRelief: options.includeMuscleRelief,
       minMuscleClearance: options.minMuscleClearance,
+      bones,
     });
 
   const positions = new Float32Array(skinSurface.positions);

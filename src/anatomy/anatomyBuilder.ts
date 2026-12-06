@@ -66,10 +66,12 @@ export function buildAnatomySnapshot(input: AnatomyBuildInput): AnatomySnapshot 
     {
       bodyFat: input.bodyFat,
       muscleMass: input.muscleMass,
-      subdivisionLevels: input.skinOptions?.subdivisionLevels,
+      resolution: input.skinOptions?.resolution,
+      smoothingIterations: input.skinOptions?.smoothingIterations,
       muscleSamplesPerBranch: input.skinOptions?.muscleSamplesPerBranch,
       includeMuscleRelief: input.skinOptions?.includeMuscleRelief,
       minMuscleClearance: input.skinOptions?.minMuscleClearance,
+      bones: input.bones,
     },
   );
   const voxelRes = generateFatVoxels(

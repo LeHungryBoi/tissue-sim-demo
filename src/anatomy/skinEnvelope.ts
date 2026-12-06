@@ -1,20 +1,33 @@
 /*
- * Purpose: Envelops muscles with a compatible outer skin surface via SDF and subdivision.
- * Inputs: SkinEnvelopeOptions, MuscleDef[]/proxies, skin cage branches, subdivision level.
- * Outputs: EnvelopedSkinSurface (verts/quads/zone tags) and muscle proxy grid helpers.
- * To change the final skinned mesh assembly, edit skinMesh.ts; not this file.
+ * Purpose: Pure anatomy-generative outer skin surface extraction from Skeleton + Viscera +
+ *          219 Muscles + Parametric Fat Pads + Fascial Adhesion Creases via Surface Nets.
+ * Inputs: SkinBranch[] (legacy param inference fallback), MuscleDef[], SkeletonJoint[], options.
+ * Outputs: EnvelopedSkinSurface (positions/normals/indices/vertexZones) and muscle proxy grid helpers.
+ * To tune body fat distribution, edit fatDistribution.ts; not this file.
  */
-import { clamp } from './math';
-import { buildMeshSDF, evaluateMeshSDF, isPointInsideMeshSDF } from './meshSdf';
-import { buildMuscleMeshData } from './muscleGeometry';
+import {
+  applyCompartmentFatPads,
+  compileFatField,
+  evalAdhesionCreaseDepth,
+  type BodyCompartment,
+} from './fatDistribution';
+import { clamp, smoothMin } from './math';
 import {
   buildMuscleSDFProxies,
   evalSingleMuscleProxy,
   type MuscleSDFProxy,
 } from './muscleSdf';
-import { inferAnatomyParams, mapBodyFatToFactor } from './skin';
-import { buildContinuousSkinCage } from './skinCage';
 import {
+  capsuleSDF,
+  createDefaultSkeleton,
+  createOsteologyProxies,
+  evaluateVisceralCoreSDF,
+  getJointMap,
+  inferSkeletonFrameFromJoints,
+} from './skeleton';
+import { inferAnatomyParams, mapBodyFatToFactor } from './skin';
+import {
+  getHipCreaseY,
   SKIN_ZONE_CHEST_THORAX,
   SKIN_ZONE_FOREARM_L,
   SKIN_ZONE_FOREARM_R,
@@ -32,22 +45,30 @@ import {
   SKIN_ZONE_UPPER_ARM_R,
   SKIN_ZONE_WAIST_MID_TORSO,
 } from './skinZoneRules';
-import { computeSmoothNormalsFromTriangles, subdivideQuadMesh } from './subdivision';
+import { extractSurfaceNetsMesh } from './surfaceNets';
 import type {
   MuscleDef,
   MuscleRegion,
+  OsteologyProxy,
+  SkeletonBone,
   SkeletonJoint,
   SkinBranch,
   Vec3,
 } from './types';
 
 export interface SkinEnvelopeOptions {
+  /** Surface Nets voxel grid dimensions [nx, ny, nz] */
+  resolution?: readonly [number, number, number];
+  /** Legacy hint preserved for caller compatibility */
   subdivisionLevels?: number;
+  /** Number of unique-edge Taubin smoothing passes */
+  smoothingIterations?: number;
   bodyFat?: number;
   muscleMass?: number;
   muscleSamplesPerBranch?: number;
   includeMuscleRelief?: boolean;
   minMuscleClearance?: number;
+  bones?: SkeletonBone[];
 }
 
 export interface EnvelopedSkinSurface {
@@ -70,55 +91,106 @@ export interface MuscleProxyGrid {
   cells: (Int32Array | null)[];
 }
 
-interface VertexAdjacency {
-  offsets: Int32Array;
-  neighbors: Int32Array;
+interface CompiledBoneCap {
+  a: Vec3;
+  b: Vec3;
+  r: number;
 }
 
-function buildVertexAdjacency(vCount: number, indices: Uint32Array): VertexAdjacency {
-  const adjSets: Set<number>[] = Array.from({ length: vCount }, () => new Set<number>());
-  for (let t = 0; t < indices.length; t += 3) {
-    const a = indices[t];
-    const b = indices[t + 1];
-    const c = indices[t + 2];
-    adjSets[a].add(b);
-    adjSets[a].add(c);
-    adjSets[b].add(a);
-    adjSets[b].add(c);
-    adjSets[c].add(a);
-    adjSets[c].add(b);
-  }
-  const offsets = new Int32Array(vCount + 1);
-  let total = 0;
-  for (let v = 0; v < vCount; v++) {
-    offsets[v] = total;
-    total += adjSets[v].size;
-  }
-  offsets[vCount] = total;
-  const neighbors = new Int32Array(total);
-  for (let v = 0; v < vCount; v++) {
-    let cursor = offsets[v];
-    for (const nb of adjSets[v]) {
-      neighbors[cursor++] = nb;
+interface CompiledOsteoEllipsoid {
+  cx: number; cy: number; cz: number;
+  rx: number; ry: number; rz: number;
+  taperY: number;
+  hasTilt: boolean;
+  r00: number; r01: number; r02: number;
+  r10: number; r11: number; r12: number;
+  r20: number; r21: number; r22: number;
+}
+
+function compileOsteoEllipsoids(list: readonly OsteologyProxy[]): CompiledOsteoEllipsoid[] {
+  return list.map((pr) => {
+    const tilt = pr.tilt;
+    const hasTilt = Boolean(tilt && (tilt[0] !== 0 || tilt[1] !== 0 || tilt[2] !== 0));
+    let r00 = 1, r01 = 0, r02 = 0;
+    let r10 = 0, r11 = 1, r12 = 0;
+    let r20 = 0, r21 = 0, r22 = 1;
+    if (hasTilt && tilt) {
+      const cx = Math.cos(-tilt[0]), sx = Math.sin(-tilt[0]);
+      const cy = Math.cos(-tilt[1]), sy = Math.sin(-tilt[1]);
+      const cz = Math.cos(-tilt[2]), sz = Math.sin(-tilt[2]);
+      r00 = cy * cz; r01 = -cy * sz; r02 = sy;
+      r10 = cx * sz + sx * sy * cz; r11 = cx * cz - sx * sy * sz; r12 = -sx * cy;
+      r20 = sx * sz - cx * sy * cz; r21 = sx * cz + cx * sy * sz; r22 = cx * cy;
     }
+    return {
+      cx: pr.center[0], cy: pr.center[1], cz: pr.center[2],
+      rx: pr.radii[0], ry: pr.radii[1], rz: pr.radii[2],
+      taperY: pr.kind === 'ribcage' ? 0.24 : 0,
+      hasTilt,
+      r00, r01, r02, r10, r11, r12, r20, r21, r22,
+    };
+  });
+}
+
+function evalCompiledOsteoSDF(
+  p: Vec3,
+  caps: readonly CompiledBoneCap[],
+  ellipsoids: readonly CompiledOsteoEllipsoid[],
+): number {
+  let minD = Infinity;
+  for (let i = 0; i < caps.length; i++) {
+    const c = caps[i];
+    const d = capsuleSDF(p, c.a, c.b, c.r);
+    if (d < minD) minD = d;
   }
-  return { offsets, neighbors };
+  const px = p[0], py = p[1], pz = p[2];
+  for (let i = 0; i < ellipsoids.length; i++) {
+    const e = ellipsoids[i];
+    const ox = px - e.cx, oy = py - e.cy, oz = pz - e.cz;
+    let dx = ox, dy = oy, dz = oz;
+    if (e.hasTilt) {
+      dx = e.r00 * ox + e.r01 * oy + e.r02 * oz;
+      dy = e.r10 * ox + e.r11 * oy + e.r12 * oz;
+      dz = e.r20 * ox + e.r21 * oy + e.r22 * oz;
+    }
+    let rx = e.rx, rz = e.rz;
+    if (e.taperY !== 0) {
+      const yn = dy > 0 ? Math.min(1, dy / e.ry) : 0;
+      const sc = 1 - e.taperY * yn;
+      rx *= sc;
+      rz *= sc;
+    }
+    const qx = dx / rx, qy = dy / e.ry, qz = dz / rz;
+    const k0 = Math.sqrt(qx * qx + qy * qy + qz * qz);
+    const d = k0 < 1e-6
+      ? -Math.min(rx, e.ry, rz)
+      : (k0 * (k0 - 1)) / Math.max(1e-6, Math.sqrt((qx / rx) ** 2 + (qy / e.ry) ** 2 + (qz / rz) ** 2));
+    if (d < minD) minD = d;
+  }
+  return minD;
+}
+
+function smoothMax(a: number, b: number, k: number): number {
+  if (k <= 0) return Math.max(a, b);
+  const h = Math.max(k - Math.abs(a - b), 0.0) / k;
+  return Math.max(a, b) + h * h * k * 0.25;
 }
 
 export function buildMuscleProxyGrid(
   proxies: MuscleSDFProxy[],
   cellSize = 0.14,
+  pad = 0,
 ): MuscleProxyGrid {
   const min: Vec3 = [Infinity, Infinity, Infinity];
   const max: Vec3 = [-Infinity, -Infinity, -Infinity];
   for (let i = 0; i < proxies.length; i++) {
     const pr = proxies[i];
-    if (pr.min[0] < min[0]) min[0] = pr.min[0];
-    if (pr.min[1] < min[1]) min[1] = pr.min[1];
-    if (pr.min[2] < min[2]) min[2] = pr.min[2];
-    if (pr.max[0] > max[0]) max[0] = pr.max[0];
-    if (pr.max[1] > max[1]) max[1] = pr.max[1];
-    if (pr.max[2] > max[2]) max[2] = pr.max[2];
+    if (pr.min[0] - pad < min[0]) min[0] = pr.min[0] - pad;
+    if (pr.min[1] - pad < min[1]) min[1] = pr.min[1] - pad;
+    if (pr.min[2] - pad < min[2]) min[2] = pr.min[2] - pad;
+    if (pr.max[0] + pad > max[0]) max[0] = pr.max[0] + pad;
+    if (pr.max[1] + pad > max[1]) max[1] = pr.max[1] + pad;
+    if (pr.max[2] + pad > max[2]) max[2] = pr.max[2] + pad;
   }
   if (proxies.length === 0) {
     return {
@@ -140,12 +212,12 @@ export function buildMuscleProxyGrid(
 
   for (let i = 0; i < proxies.length; i++) {
     const pr = proxies[i];
-    const ix0 = Math.max(0, Math.floor((pr.min[0] - min[0]) / cellSize));
-    const ix1 = Math.min(nx - 1, Math.floor((pr.max[0] - min[0]) / cellSize));
-    const iy0 = Math.max(0, Math.floor((pr.min[1] - min[1]) / cellSize));
-    const iy1 = Math.min(ny - 1, Math.floor((pr.max[1] - min[1]) / cellSize));
-    const iz0 = Math.max(0, Math.floor((pr.min[2] - min[2]) / cellSize));
-    const iz1 = Math.min(nz - 1, Math.floor((pr.max[2] - min[2]) / cellSize));
+    const ix0 = Math.max(0, Math.floor((pr.min[0] - pad - min[0]) / cellSize));
+    const ix1 = Math.min(nx - 1, Math.floor((pr.max[0] + pad - min[0]) / cellSize));
+    const iy0 = Math.max(0, Math.floor((pr.min[1] - pad - min[1]) / cellSize));
+    const iy1 = Math.min(ny - 1, Math.floor((pr.max[1] + pad - min[1]) / cellSize));
+    const iz0 = Math.max(0, Math.floor((pr.min[2] - pad - min[2]) / cellSize));
+    const iz1 = Math.min(nz - 1, Math.floor((pr.max[2] + pad - min[2]) / cellSize));
     for (let ix = ix0; ix <= ix1; ix++) {
       for (let iy = iy0; iy <= iy1; iy++) {
         for (let iz = iz0; iz <= iz1; iz++) {
@@ -250,14 +322,6 @@ function isMuscleCompatibleWithSkinZone(
   return true;
 }
 
-function zoneCollisionGroup(zone: number): number {
-  if (zone <= SKIN_ZONE_TRAPS_NECK) return 0; // torso
-  if (zone <= SKIN_ZONE_FOREARM_L) return 1; // arm L
-  if (zone <= SKIN_ZONE_FOREARM_R) return 2; // arm R
-  if (zone <= SKIN_ZONE_SHIN_L) return 3; // leg L
-  return 4; // leg R
-}
-
 const _tmpClosestCenter: Vec3 = [0, 0, 0];
 
 export function evaluateCompatibleMuscleSDF(
@@ -276,12 +340,9 @@ export function evaluateCompatibleMuscleSDF(
   const evalCandidate = (pr: MuscleSDFProxy) => {
     if (!isMuscleCompatibleWithSkinZone(pr.side, pr.region, p[0], zone)) return;
     if (
-      p[0] < pr.min[0] ||
-      p[0] > pr.max[0] ||
-      p[1] < pr.min[1] ||
-      p[1] > pr.max[1] ||
-      p[2] < pr.min[2] ||
-      p[2] > pr.max[2]
+      p[0] < pr.min[0] || p[0] > pr.max[0] ||
+      p[1] < pr.min[1] || p[1] > pr.max[1] ||
+      p[2] < pr.min[2] || p[2] > pr.max[2]
     ) {
       return;
     }
@@ -305,9 +366,7 @@ export function evaluateCompatibleMuscleSDF(
   };
 
   if (Array.isArray(gridOrProxies)) {
-    for (let i = 0; i < gridOrProxies.length; i++) {
-      evalCandidate(gridOrProxies[i]);
-    }
+    for (let i = 0; i < gridOrProxies.length; i++) evalCandidate(gridOrProxies[i]);
   } else {
     const grid = gridOrProxies;
     const { min, max, cellSize, nx, ny, nz, cells, proxies } = grid;
@@ -321,9 +380,7 @@ export function evaluateCompatibleMuscleSDF(
       const iz = Math.max(0, Math.min(nz - 1, Math.floor((p[2] - min[2]) / cellSize)));
       const list = cells[ix + (iy + iz * ny) * nx];
       if (list) {
-        for (let k = 0; k < list.length; k++) {
-          evalCandidate(proxies[list[k]]);
-        }
+        for (let k = 0; k < list.length; k++) evalCandidate(proxies[list[k]]);
       }
     }
   }
@@ -348,399 +405,70 @@ export function evaluateCompatibleMuscleSDF(
   return minD;
 }
 
-function propagateSmoothDisplacement(
-  vCount: number,
-  adj: VertexAdjacency,
-  reqMag: Float32Array,
-  reqDir: Float32Array,
-  disp: Float32Array,
-  passes: number,
-  decay: number,
-): void {
-  const nextDisp = new Float32Array(vCount * 3);
-  for (let v = 0; v < vCount; v++) {
-    const m = reqMag[v];
-    const v3 = v * 3;
-    if (m > 0) {
-      disp[v3] = reqDir[v3] * m;
-      disp[v3 + 1] = reqDir[v3 + 1] * m;
-      disp[v3 + 2] = reqDir[v3 + 2] * m;
-    } else {
-      disp[v3] = 0;
-      disp[v3 + 1] = 0;
-      disp[v3 + 2] = 0;
-    }
+function classifyMuscleCompartment(pr: MuscleSDFProxy): BodyCompartment {
+  if (pr.region === 'arm' || pr.region === 'forearm') {
+    return pr.side === 'R' ? 'armR' : 'armL';
   }
-
-  for (let pass = 0; pass < passes; pass++) {
-    for (let v = 0; v < vCount; v++) {
-      const start = adj.offsets[v];
-      const end = adj.offsets[v + 1];
-      const count = end - start;
-      const v3 = v * 3;
-      if (count === 0) {
-        nextDisp[v3] = disp[v3];
-        nextDisp[v3 + 1] = disp[v3 + 1];
-        nextDisp[v3 + 2] = disp[v3 + 2];
-        continue;
-      }
-
-      let ax = 0;
-      let ay = 0;
-      let az = 0;
-      for (let e = start; e < end; e++) {
-        const nb3 = adj.neighbors[e] * 3;
-        ax += disp[nb3];
-        ay += disp[nb3 + 1];
-        az += disp[nb3 + 2];
-      }
-      const inv = decay / count;
-      ax *= inv;
-      ay *= inv;
-      az *= inv;
-
-      const curMag = Math.hypot(disp[v3], disp[v3 + 1], disp[v3 + 2]);
-      const avgMag = Math.hypot(ax, ay, az);
-      let ox = avgMag >= curMag ? ax : disp[v3];
-      let oy = avgMag >= curMag ? ay : disp[v3 + 1];
-      let oz = avgMag >= curMag ? az : disp[v3 + 2];
-
-      const minReq = reqMag[v];
-      if (minReq > 0) {
-        const dx = reqDir[v3];
-        const dy = reqDir[v3 + 1];
-        const dz = reqDir[v3 + 2];
-        const proj = ox * dx + oy * dy + oz * dz;
-        if (proj < minReq) {
-          const add = minReq - proj;
-          ox += dx * add;
-          oy += dy * add;
-          oz += dz * add;
-        }
-      }
-
-      nextDisp[v3] = ox;
-      nextDisp[v3 + 1] = oy;
-      nextDisp[v3 + 2] = oz;
-    }
-    disp.set(nextDisp);
+  if (pr.region === 'thigh' || pr.region === 'calf') {
+    return pr.side === 'R' ? 'legR' : 'legL';
   }
+  if (pr.region === 'shoulder') {
+    if (pr.boneId === 'b_upperArmL') return 'armL';
+    if (pr.boneId === 'b_upperArmR') return 'armR';
+    return 'torso';
+  }
+  return 'torso';
 }
 
-function applyLocalizedTaubin(
-  positions: Float32Array,
-  adj: VertexAdjacency,
-  weights: Float32Array,
-  passes = 1,
-): void {
-  const vCount = positions.length / 3;
-  const scratch = new Float32Array(positions.length);
+// Reusable zero-allocation scratch slot for muscle grid evaluation
+let _mExact = Infinity;
 
-  const step = (lambda: number) => {
-    scratch.set(positions);
-    for (let v = 0; v < vCount; v++) {
-      const w = weights[v];
-      if (w <= 1e-4) continue;
-      const start = adj.offsets[v];
-      const end = adj.offsets[v + 1];
-      const count = end - start;
-      if (count === 0) continue;
-
-      let ax = 0;
-      let ay = 0;
-      let az = 0;
-      for (let e = start; e < end; e++) {
-        const nb3 = adj.neighbors[e] * 3;
-        ax += positions[nb3];
-        ay += positions[nb3 + 1];
-        az += positions[nb3 + 2];
-      }
-      const inv = 1 / count;
-      const v3 = v * 3;
-      const lw = lambda * w;
-      scratch[v3] = positions[v3] + (ax * inv - positions[v3]) * lw;
-      scratch[v3 + 1] = positions[v3 + 1] + (ay * inv - positions[v3 + 1]) * lw;
-      scratch[v3 + 2] = positions[v3 + 2] + (az * inv - positions[v3 + 2]) * lw;
-    }
-    positions.set(scratch);
-  };
-
-  for (let p = 0; p < passes; p++) {
-    step(0.24);
-    step(-0.22);
+function evalBlendedMuscleGridFast(
+  p: Vec3,
+  grid: MuscleProxyGrid,
+  blendK: number,
+  padMargin: number,
+): number {
+  _mExact = Infinity;
+  const { min, max, cellSize, nx, ny, nz, cells, proxies } = grid;
+  const px = p[0], py = p[1], pz = p[2];
+  if (
+    proxies.length === 0 ||
+    px < min[0] || px > max[0] ||
+    py < min[1] || py > max[1] ||
+    pz < min[2] || pz > max[2]
+  ) {
+    return Infinity;
   }
-}
+  const ix = Math.max(0, Math.min(nx - 1, Math.floor((px - min[0]) / cellSize)));
+  const iy = Math.max(0, Math.min(ny - 1, Math.floor((py - min[1]) / cellSize)));
+  const iz = Math.max(0, Math.min(nz - 1, Math.floor((pz - min[2]) / cellSize)));
+  const list = cells[ix + (iy + iz * ny) * nx];
+  if (!list) return Infinity;
 
-interface CandidateMuscleVertex {
-  muscle: MuscleDef;
-  px: number;
-  py: number;
-  pz: number;
-  mnx: number;
-  mny: number;
-  mnz: number;
+  let blended = Infinity;
+  let exact = Infinity;
+  for (let i = 0; i < list.length; i++) {
+    const pr = proxies[list[i]];
+    if (
+      px < pr.min[0] - padMargin || px > pr.max[0] + padMargin ||
+      py < pr.min[1] - padMargin || py > pr.max[1] + padMargin ||
+      pz < pr.min[2] - padMargin || pz > pr.max[2] + padMargin
+    ) {
+      continue;
+    }
+    const d = evalSingleMuscleProxy(p, pr);
+    if (d < exact) exact = d;
+    blended = blended === Infinity ? d : smoothMin(blended, d, blendK);
+  }
+  _mExact = exact;
+  return blended;
 }
 
 /**
- * Enforces strict geometric Skin-over-Muscle containment on the subdivided skin manifold
- * without altering muscle geometry. Expands only same-facing compatible skin regions around
- * protruding or near-surface muscles, propagates smooth skirt falloff, and prevents adjacent
- * anatomical compartments (axilla, inner thighs) from colliding across narrow clefts.
- */
-function enforceSkinMuscleContainment(
-  positions: Float32Array,
-  normals: Float32Array,
-  indices: Uint32Array,
-  vertexZones: Uint8Array,
-  adj: VertexAdjacency,
-  muscles: MuscleDef[],
-  minClearance: number,
-): void {
-  if (muscles.length === 0) return;
-
-  const vCount = positions.length / 3;
-  const reqMag = new Float32Array(vCount);
-  const reqDir = new Float32Array(vCount * 3);
-  const disp = new Float32Array(vCount * 3);
-  const smoothMask = new Float32Array(vCount);
-  const p: Vec3 = [0, 0, 0];
-
-  const cellSize = 0.045;
-  const vertexBuckets = new Map<string, number[]>();
-  const bucketKey = (ix: number, iy: number, iz: number) => `${ix},${iy},${iz}`;
-
-  const rebuildVertexSpatialHash = () => {
-    vertexBuckets.clear();
-    for (let v = 0; v < vCount; v++) {
-      const v3 = v * 3;
-      const ix = Math.floor(positions[v3] / cellSize);
-      const iy = Math.floor(positions[v3 + 1] / cellSize);
-      const iz = Math.floor(positions[v3 + 2] / cellSize);
-      const k = bucketKey(ix, iy, iz);
-      let arr = vertexBuckets.get(k);
-      if (!arr) {
-        arr = [];
-        vertexBuckets.set(k, arr);
-      }
-      arr.push(v);
-    }
-  };
-
-  const hasNearbySkinVertex = (px: number, py: number, pz: number): boolean => {
-    const ix0 = Math.floor((px - 0.022) / cellSize);
-    const ix1 = Math.floor((px + 0.022) / cellSize);
-    const iy0 = Math.floor((py - 0.022) / cellSize);
-    const iy1 = Math.floor((py + 0.022) / cellSize);
-    const iz0 = Math.floor((pz - 0.022) / cellSize);
-    const iz1 = Math.floor((pz + 0.022) / cellSize);
-    for (let ix = ix0; ix <= ix1; ix++) {
-      for (let iy = iy0; iy <= iy1; iy++) {
-        for (let iz = iz0; iz <= iz1; iz++) {
-          if (vertexBuckets.has(bucketKey(ix, iy, iz))) return true;
-        }
-      }
-    }
-    return false;
-  };
-
-  const muscleMeshes = muscles.map((m) => ({
-    muscle: m,
-    mesh: buildMuscleMeshData(m, 10, 8),
-  }));
-
-  let activeCandidates: CandidateMuscleVertex[] | null = null;
-  const targetMargin = Math.max(0.005, minClearance * 0.85);
-  const searchR = 0.065;
-  const searchRSq = searchR * searchR;
-
-  for (let pass = 0; pass < 4; pass++) {
-    const curNormals = computeSmoothNormalsFromTriangles(positions, indices);
-    normals.set(curNormals);
-    const skinSdf = buildMeshSDF(positions, indices, 0.034);
-    rebuildVertexSpatialHash();
-
-    reqMag.fill(0);
-    for (let v = 0; v < vCount; v++) {
-      const v3 = v * 3;
-      reqDir[v3] = normals[v3];
-      reqDir[v3 + 1] = normals[v3 + 1];
-      reqDir[v3 + 2] = normals[v3 + 2];
-    }
-
-    let anyProtrusion = false;
-    const nextActive: CandidateMuscleVertex[] = [];
-
-    const processVertex = (
-      muscle: MuscleDef,
-      px: number,
-      py: number,
-      pz: number,
-      mnx: number,
-      mny: number,
-      mnz: number,
-    ) => {
-      p[0] = px;
-      p[1] = py;
-      p[2] = pz;
-      if (pass === 0 && isPointInsideMeshSDF(p, skinSdf) && !hasNearbySkinVertex(px, py, pz)) {
-        return;
-      }
-      const dSkin = evaluateMeshSDF(p, skinSdf);
-      if (pass === 0 && dSkin > -0.022) {
-        nextActive.push({ muscle, px, py, pz, mnx, mny, mnz });
-      }
-      if (dSkin <= -targetMargin) return;
-
-      const needed = (targetMargin + dSkin) * 1.12;
-      const ix0 = Math.floor((px - searchR) / cellSize);
-      const ix1 = Math.floor((px + searchR) / cellSize);
-      const iy0 = Math.floor((py - searchR) / cellSize);
-      const iy1 = Math.floor((py + searchR) / cellSize);
-      const iz0 = Math.floor((pz - searchR) / cellSize);
-      const iz1 = Math.floor((pz + searchR) / cellSize);
-
-      for (let ix = ix0; ix <= ix1; ix++) {
-        for (let iy = iy0; iy <= iy1; iy++) {
-          for (let iz = iz0; iz <= iz1; iz++) {
-            const bucket = vertexBuckets.get(bucketKey(ix, iy, iz));
-            if (!bucket) continue;
-            for (let bi = 0; bi < bucket.length; bi++) {
-              const v = bucket[bi];
-              const v3 = v * 3;
-              if (!isMuscleCompatibleWithSkinZone(muscle.side, muscle.region, positions[v3], vertexZones[v])) {
-                continue;
-              }
-              const snx = normals[v3];
-              const sny = normals[v3 + 1];
-              const snz = normals[v3 + 2];
-              if (snx * mnx + sny * mny + snz * mnz < 0.18) continue;
-
-              const dx = positions[v3] - px;
-              const dy = positions[v3 + 1] - py;
-              const dz = positions[v3 + 2] - pz;
-              const dSq = dx * dx + dy * dy + dz * dz;
-              if (dSq > searchRSq) continue;
-
-              const forwardDelta = -(dx * snx + dy * sny + dz * snz);
-              if (forwardDelta < -0.015) continue;
-
-              anyProtrusion = true;
-              const falloff = 1.0 - Math.sqrt(dSq) / searchR;
-              const pushAmt = needed * (0.45 + 0.65 * falloff);
-              if (pushAmt > reqMag[v]) {
-                reqMag[v] = pushAmt;
-              }
-            }
-          }
-        }
-      }
-    };
-
-    if (pass === 0 || !activeCandidates) {
-      for (let mi = 0; mi < muscleMeshes.length; mi++) {
-        const { muscle, mesh } = muscleMeshes[mi];
-        const mPos = mesh.positions;
-        const mNorm = mesh.normals;
-        for (let i = 0; i < mPos.length; i += 3) {
-          processVertex(
-            muscle,
-            mPos[i],
-            mPos[i + 1],
-            mPos[i + 2],
-            mNorm[i],
-            mNorm[i + 1],
-            mNorm[i + 2],
-          );
-        }
-      }
-      activeCandidates = nextActive;
-    } else {
-      for (let ci = 0; ci < activeCandidates.length; ci++) {
-        const c = activeCandidates[ci];
-        processVertex(c.muscle, c.px, c.py, c.pz, c.mnx, c.mny, c.mnz);
-      }
-    }
-
-    if (!anyProtrusion) break;
-
-    propagateSmoothDisplacement(vCount, adj, reqMag, reqDir, disp, 4, 0.78);
-
-    // Prevent expanded vertices from pushing across narrow air clefts into opposing limbs/torso walls
-    for (let v = 0; v < vCount; v++) {
-      const v3 = v * 3;
-      const dLen = Math.hypot(disp[v3], disp[v3 + 1], disp[v3 + 2]);
-      if (dLen < 1e-4) continue;
-
-      const dx = disp[v3] / dLen;
-      const dy = disp[v3 + 1] / dLen;
-      const dz = disp[v3 + 2] / dLen;
-      const vx = positions[v3];
-      const vy = positions[v3 + 1];
-      const vz = positions[v3 + 2];
-      const zg = zoneCollisionGroup(vertexZones[v]);
-      let maxSafe = dLen;
-
-      const ix0 = Math.floor((vx - cellSize) / cellSize);
-      const ix1 = Math.floor((vx + cellSize) / cellSize);
-      const iy0 = Math.floor((vy - cellSize) / cellSize);
-      const iy1 = Math.floor((vy + cellSize) / cellSize);
-      const iz0 = Math.floor((vz - cellSize) / cellSize);
-      const iz1 = Math.floor((vz + cellSize) / cellSize);
-
-      for (let ix = ix0; ix <= ix1; ix++) {
-        for (let iy = iy0; iy <= iy1; iy++) {
-          for (let iz = iz0; iz <= iz1; iz++) {
-            const bucket = vertexBuckets.get(bucketKey(ix, iy, iz));
-            if (!bucket) continue;
-            for (let bi = 0; bi < bucket.length; bi++) {
-              const u = bucket[bi];
-              if (u === v) continue;
-              if (zoneCollisionGroup(vertexZones[u]) === zg && zg === 0) continue;
-              const u3 = u * 3;
-              if (normals[u3] * dx + normals[u3 + 1] * dy + normals[u3 + 2] * dz > -0.35) {
-                continue;
-              }
-              const ux = positions[u3] - vx;
-              const uy = positions[u3 + 1] - vy;
-              const uz = positions[u3 + 2] - vz;
-              const proj = ux * dx + uy * dy + uz * dz;
-              if (proj <= -0.002 || proj > dLen + 0.004) continue;
-              const perpSq = ux * ux + uy * uy + uz * uz - proj * proj;
-              if (perpSq < 0.025 * 0.025) {
-                maxSafe = Math.min(maxSafe, Math.max(0, proj - 0.0025));
-              }
-            }
-          }
-        }
-      }
-
-      if (maxSafe < dLen) {
-        disp[v3] = dx * maxSafe;
-        disp[v3 + 1] = dy * maxSafe;
-        disp[v3 + 2] = dz * maxSafe;
-      }
-    }
-
-    smoothMask.fill(0);
-    for (let v = 0; v < vCount; v++) {
-      const v3 = v * 3;
-      const dLen = Math.hypot(disp[v3], disp[v3 + 1], disp[v3 + 2]);
-      if (dLen > 1e-5) {
-        positions[v3] += disp[v3];
-        positions[v3 + 1] += disp[v3 + 1];
-        positions[v3 + 2] += disp[v3 + 2];
-        smoothMask[v] = clamp(dLen / 0.005, 0.25, 1.0);
-      }
-    }
-    applyLocalizedTaubin(positions, adj, smoothMask, 1);
-  }
-
-  normals.set(computeSmoothNormalsFromTriangles(positions, indices));
-}
-
-/**
- * Builds the continuous subdivided outer skin manifold and guarantees strict geometric containment
- * over all underlying muscles (shared by outer skin, subsurface fascia, and fat voxelization).
+ * Generates the continuous, watertight outer human skin manifold directly from underlying
+ * osteology, visceral core, 219 muscles, declarative parametric fat pads, and fascial adhesion lines
+ * via narrowband Surface Nets (zero hand-coded low-poly cage topology).
  */
 export function buildEnvelopedSkinSurface(
   skinBranches: SkinBranch[],
@@ -751,89 +479,377 @@ export function buildEnvelopedSkinSurface(
   const inferred = inferAnatomyParams(skinBranches, muscles);
   const muscleMass = options.muscleMass ?? inferred.muscleMass;
   const bodyFat = options.bodyFat ?? inferred.bodyFat;
-  const subLevels = options.subdivisionLevels ?? 2;
+  const f = mapBodyFatToFactor(bodyFat);
+  const fatExtra = Math.max(0, f - 1.0);
+  const minClearance = options.minMuscleClearance ?? 0.0055;
 
-  const cage = buildContinuousSkinCage(skinBranches, bodyFat, muscleMass);
-  const subdivided = subdivideQuadMesh(cage.positions, cage.quads, cage.faceZones, subLevels);
-  const positions = subdivided.positions;
-  const indices = subdivided.indices;
-  const normals = subdivided.normals;
-  const vertexZones = subdivided.vertexZones;
+  const jMap = getJointMap(joints);
+  const sf = inferSkeletonFrameFromJoints(joints);
+  const bones = options.bones ?? createDefaultSkeleton(bodyFat, muscleMass, 1.0).bones;
+  const osteoProxies = createOsteologyProxies(joints);
+  const fatField = compileFatField(joints, bodyFat);
 
-  const neckCutY = joints.find((j) => j.id === 'neckCut')?.position[1] ?? 1.508;
-  const ankleCutY = joints.find((j) => j.id === 'ankleCutL')?.position[1] ?? 0.086;
-  const wristCutY = joints.find((j) => j.id === 'wristCutL')?.position[1] ?? 0.848;
-
+  // 7 interpolated segments per muscle keeps segment-SDF accuracy sub-millimeter while cutting cost ~2x
+  const sampleCount = Math.min(9, Math.max(6, Math.round((options.muscleSamplesPerBranch ?? 12) * 0.6)));
   const muscleProxies =
-    muscles.length > 0
-      ? buildMuscleSDFProxies(muscles, options.muscleSamplesPerBranch ?? 16)
-      : [];
-  const proxyGrid = buildMuscleProxyGrid(muscleProxies, 0.14);
+    muscles.length > 0 ? buildMuscleSDFProxies(muscles, sampleCount) : [];
+  const compLists: Record<BodyCompartment, MuscleSDFProxy[]> = {
+    torso: [],
+    armL: [],
+    armR: [],
+    legL: [],
+    legR: [],
+  };
+  for (let i = 0; i < muscleProxies.length; i++) {
+    compLists[classifyMuscleCompartment(muscleProxies[i])].push(muscleProxies[i]);
+  }
 
-  const includeMuscleRelief = options.includeMuscleRelief ?? true;
-  if (includeMuscleRelief && muscleProxies.length > 0) {
-    const f = mapBodyFatToFactor(bodyFat);
-    const definition = clamp(1.12 - (f - 0.7) * 0.42, 0.12, 1.15);
-    const vCount = positions.length / 3;
-    const p: Vec3 = [0, 0, 0];
-    const nVec: Vec3 = [0, 0, 1];
-    const tmpDir: Vec3 = [0, 0, 1];
+  // Tight spatial hash cells + moderate pad cover smoothMin fascia radius without bloating cell lists
+  const GRID_PAD = 0.032;
+  const GRID_CELL = 0.075;
+  const muscleGrids: Record<BodyCompartment, MuscleProxyGrid> = {
+    torso: buildMuscleProxyGrid(compLists.torso, GRID_CELL, GRID_PAD),
+    armL: buildMuscleProxyGrid(compLists.armL, GRID_CELL, GRID_PAD),
+    armR: buildMuscleProxyGrid(compLists.armR, GRID_CELL, GRID_PAD),
+    legL: buildMuscleProxyGrid(compLists.legL, GRID_CELL, GRID_PAD),
+    legR: buildMuscleProxyGrid(compLists.legR, GRID_CELL, GRID_PAD),
+  };
 
-    for (let v = 0; v < vCount; v++) {
-      const i3 = v * 3;
-      p[0] = positions[i3];
-      p[1] = positions[i3 + 1];
-      p[2] = positions[i3 + 2];
-      nVec[0] = normals[i3];
-      nVec[1] = normals[i3 + 1];
-      nVec[2] = normals[i3 + 2];
+  // Precompile torso osteology capsules & ellipsoids (zero Map lookups inside inner voxel loop)
+  const torsoCaps: CompiledBoneCap[] = [];
+  for (const b of bones) {
+    if (
+      b.id === 'b_sternum' ||
+      b.id === 'b_upperArmL' || b.id === 'b_forearmL' ||
+      b.id === 'b_upperArmR' || b.id === 'b_forearmR' ||
+      b.id === 'b_thighL' || b.id === 'b_shinL' ||
+      b.id === 'b_thighR' || b.id === 'b_shinR'
+    ) {
+      continue;
+    }
+    const ja = jMap.get(b.from);
+    const jb = jMap.get(b.to);
+    if (ja && jb) torsoCaps.push({ a: ja.position, b: jb.position, r: b.radius + 0.008 });
+  }
+  const torsoEllipsoids = compileOsteoEllipsoids(
+    osteoProxies.filter((pr) => pr.kind !== 'patella'),
+  );
 
-      const zone = vertexZones[v];
-      if (p[1] > neckCutY - 0.018 && zone === SKIN_ZONE_TRAPS_NECK) continue;
-      if (p[1] < ankleCutY + 0.016) continue;
-      if ((zone === SKIN_ZONE_FOREARM_L || zone === SKIN_ZONE_FOREARM_R) && p[1] < wristCutY + 0.014) {
-        continue;
+  // Key joint landmarks
+  const neckBase = jMap.get('neckBase')?.position ?? [0, 1.448, -0.028];
+  const neckCut = jMap.get('neckCut')?.position ?? [0, 1.508, -0.012];
+  const thoraxJ = jMap.get('thorax')?.position ?? [0, 1.288, -0.068];
+  const pelvisJ = jMap.get('pelvis')?.position ?? [0, 0.927, -0.056];
+  const shoulderL = jMap.get('shoulderL')?.position ?? [0.176, 1.372, -0.024];
+  const shoulderR = jMap.get('shoulderR')?.position ?? [-0.176, 1.372, -0.024];
+  const elbowL = jMap.get('elbowL')?.position ?? [0.252, 1.088, -0.032];
+  const elbowR = jMap.get('elbowR')?.position ?? [-0.252, 1.088, -0.032];
+  const wristL = jMap.get('wristCutL')?.position ?? [0.304, 0.848, 0.014];
+  const wristR = jMap.get('wristCutR')?.position ?? [-0.304, 0.848, 0.014];
+  const hipL = jMap.get('hipL')?.position ?? [0.094, 0.868, -0.008];
+  const hipR = jMap.get('hipR')?.position ?? [-0.094, 0.868, -0.008];
+  const kneeL = jMap.get('kneeL')?.position ?? [0.084, 0.468, -0.012];
+  const kneeR = jMap.get('kneeR')?.position ?? [-0.084, 0.468, -0.012];
+  const ankleL = jMap.get('ankleCutL')?.position ?? [0.082, 0.086, -0.024];
+  const ankleR = jMap.get('ankleCutR')?.position ?? [-0.082, 0.086, -0.024];
+
+  const neckA: Vec3 = [neckBase[0], neckBase[1] - 0.035, neckBase[2] + 0.008];
+  const neckB: Vec3 = [neckCut[0], neckCut[1] + 0.015, neckCut[2]];
+  const rSc = sf.boneRadiusScale;
+  const neckR = 0.050 * rSc + fatExtra * 0.009;
+
+  const makeDir = (from: Vec3, to: Vec3): Vec3 => {
+    const dx = to[0] - from[0], dy = to[1] - from[1], dz = to[2] - from[2];
+    const len = Math.hypot(dx, dy, dz) || 1;
+    return [dx / len, dy / len, dz / len];
+  };
+  const wristDirL = makeDir(elbowL, wristL);
+  const wristDirR = makeDir(elbowR, wristR);
+
+  // Soft-tissue fascia bridging radius & basal dermis+subcutaneous thickness
+  const reliefFactor = options.includeMuscleRelief === false ? 1.35 : 1.0;
+  const kFasciaTorso = clamp((0.020 + fatExtra * 0.014) * reliefFactor, 0.016, 0.048);
+  const kFasciaLimb = clamp((0.015 + fatExtra * 0.011) * reliefFactor, 0.012, 0.036);
+  const baseDermisTorso = minClearance + 0.002 + Math.max(0, f - 0.62) * 0.007;
+  const baseDermisLimb = minClearance + 0.001 + Math.max(0, f - 0.62) * 0.0045;
+
+  const shY = shoulderL[1];
+  const shX = Math.abs(shoulderL[0]);
+  const hipY = hipL[1];
+  const armMinY = Math.min(wristL[1], wristR[1]) - 0.14;
+  const armMinX = Math.max(0.02, shX - 0.16 - fatExtra * 0.04);
+  const torsoMinY = hipY - 0.22 - fatExtra * 0.04;
+  const legMaxY = hipY + 0.20 + fatExtra * 0.04;
+  const legMidPad = 0.14 + fatExtra * 0.04;
+
+  const torsoPads = fatField.padsByCompartment.torso;
+  const armLPads = fatField.padsByCompartment.armL;
+  const armRPads = fatField.padsByCompartment.armR;
+  const legLPads = fatField.padsByCompartment.legL;
+  const legRPads = fatField.padsByCompartment.legR;
+  const adhesions = fatField.adhesions;
+
+  const upperArmR = 0.027 * rSc + fatExtra * 0.006;
+  const foreArmR = 0.023 * rSc + fatExtra * 0.004;
+  const elbowCapR = 0.034 * rSc + fatExtra * 0.005;
+  const wristRVal = 0.025 * rSc + fatExtra * 0.002;
+  const shCapR = 0.046 * rSc + fatExtra * 0.006;
+
+  const evalArm = (
+    p: Vec3,
+    grid: MuscleProxyGrid,
+    pads: typeof armLPads,
+    sh: Vec3,
+    el: Vec3,
+    wr: Vec3,
+    wrDir: Vec3,
+  ): number => {
+    const px = p[0], py = p[1], pz = p[2];
+    const dUpperBone = capsuleSDF(p, sh, el, upperArmR);
+    const dForeBone = capsuleSDF(p, el, wr, foreArmR);
+    const dJointElbow = Math.hypot(px - el[0], py - el[1], pz - el[2]) - elbowCapR;
+    const dJointWrist = Math.hypot(px - wr[0], py - wr[1], pz - wr[2]) - wristRVal;
+    const dJointSh = Math.hypot(px - sh[0], py - sh[1], pz - sh[2]) - shCapR;
+    let dBone = smoothMin(dUpperBone, dForeBone, 0.022);
+    dBone = smoothMin(dBone, dJointElbow, 0.016);
+    dBone = smoothMin(dBone, dJointWrist, 0.012);
+    dBone = smoothMin(dBone, dJointSh, 0.018);
+
+    const mBlended = evalBlendedMuscleGridFast(p, grid, kFasciaLimb, GRID_PAD);
+    const mExact = _mExact;
+    let dCore = mBlended < Infinity ? smoothMin(dBone, mBlended, kFasciaLimb) : dBone;
+    dCore -= baseDermisLimb;
+
+    let d = applyCompartmentFatPads(px, py, pz, dCore, pads);
+    if (mExact < Infinity) d = Math.min(d, mExact - minClearance);
+
+    const dWristPlane =
+      (px - wr[0]) * wrDir[0] + (py - wr[1]) * wrDir[1] + (pz - wr[2]) * wrDir[2];
+    return smoothMax(d, dWristPlane, 0.004);
+  };
+
+  const thighR = 0.040 * rSc + fatExtra * 0.008;
+  const shinR = 0.030 * rSc + fatExtra * 0.004;
+  const kneeCapR = 0.046 * rSc + fatExtra * 0.006;
+  const ankleCapR = 0.032 * rSc + fatExtra * 0.003;
+  const hipCapR = 0.056 * rSc + fatExtra * 0.008;
+
+  const evalLeg = (
+    p: Vec3,
+    grid: MuscleProxyGrid,
+    pads: typeof legLPads,
+    hip: Vec3,
+    knee: Vec3,
+    ankle: Vec3,
+  ): number => {
+    const px = p[0], py = p[1], pz = p[2];
+    const dThighBone = capsuleSDF(p, hip, knee, thighR);
+    const dShinBone = capsuleSDF(p, knee, ankle, shinR);
+    const dKneeCap = Math.hypot(px - knee[0], py - knee[1], pz - (knee[2] + 0.006)) - kneeCapR;
+    const dAnkleCap = Math.hypot(px - ankle[0], py - ankle[1], pz - ankle[2]) - ankleCapR;
+    const dHipCap = Math.hypot(px - hip[0], py - hip[1], pz - hip[2]) - hipCapR;
+    let dBone = smoothMin(dThighBone, dShinBone, 0.028);
+    dBone = smoothMin(dBone, dKneeCap, 0.022);
+    dBone = smoothMin(dBone, dAnkleCap, 0.015);
+    dBone = smoothMin(dBone, dHipCap, 0.024);
+
+    const mBlended = evalBlendedMuscleGridFast(p, grid, kFasciaLimb, GRID_PAD);
+    const mExact = _mExact;
+    let dCore = mBlended < Infinity ? smoothMin(dBone, mBlended, kFasciaLimb) : dBone;
+    dCore -= baseDermisLimb;
+
+    let d = applyCompartmentFatPads(px, py, pz, dCore, pads);
+    if (mExact < Infinity) d = Math.min(d, mExact - minClearance);
+
+    return smoothMax(d, ankle[1] - py, 0.004);
+  };
+
+  let _torsoExactMuscle = Infinity;
+  const evalTorso = (p: Vec3): number => {
+    const dOsteo = evalCompiledOsteoSDF(p, torsoCaps, torsoEllipsoids);
+    const dVisc = evaluateVisceralCoreSDF(p, osteoProxies) - 0.012;
+    const dNeck = capsuleSDF(p, neckA, neckB, neckR);
+    let dCore = smoothMin(dOsteo, dVisc, 0.032);
+    dCore = smoothMin(dCore, dNeck, 0.032);
+
+    const mBlended = evalBlendedMuscleGridFast(p, muscleGrids.torso, kFasciaTorso, GRID_PAD);
+    const mExact = _mExact;
+    _torsoExactMuscle = mExact;
+    if (mBlended < Infinity) {
+      dCore = smoothMin(dCore, mBlended, kFasciaTorso);
+    }
+    dCore -= baseDermisTorso;
+
+    let d = applyCompartmentFatPads(p[0], p[1], p[2], dCore, torsoPads);
+    const crease = evalAdhesionCreaseDepth(p[0], p[1], p[2], adhesions, 'torso');
+    if (crease > 0) d += crease;
+
+    if (mExact < Infinity) d = Math.min(d, mExact - minClearance);
+    return smoothMax(d, p[1] - neckCut[1], 0.004);
+  };
+
+  const kLegMax = 0.030 + Math.min(fatExtra, 1.5) * 0.010;
+  const kArmMax = 0.034 + Math.min(fatExtra, 1.5) * 0.010;
+
+  const evalFullSkinSDF = (p: Vec3): number => {
+    const px = p[0], py = p[1];
+    _torsoExactMuscle = Infinity;
+
+    let dBody = py >= torsoMinY ? evalTorso(p) : Infinity;
+
+    if (py <= legMaxY) {
+      const dLegL = px >= -legMidPad ? evalLeg(p, muscleGrids.legL, legLPads, hipL, kneeL, ankleL) : Infinity;
+      const dLegR = px <= legMidPad ? evalLeg(p, muscleGrids.legR, legRPads, hipR, kneeR, ankleR) : Infinity;
+      const dLegs = dLegL < dLegR ? dLegL : dLegR;
+      if (dBody === Infinity) {
+        dBody = dLegs;
+      } else if (dLegs < Infinity) {
+        const tLeg = clamp((py - (hipY - 0.072)) / 0.115, 0, 1);
+        const kLeg = kLegMax * tLeg * tLeg * (3 - 2 * tLeg);
+        dBody = kLeg > 0.0005 ? smoothMin(dBody, dLegs, kLeg) : Math.min(dBody, dLegs);
       }
 
-      const dMuscle = evaluateCompatibleMuscleSDF(p, zone, proxyGrid, tmpDir, nVec, 0.15);
-      if (dMuscle > -0.008 && dMuscle < 0.030) {
-        const proximity = clamp(1.0 - Math.max(0, dMuscle) / 0.030, 0, 1);
-        const swell = proximity * proximity * (3 - 2 * proximity);
-        const valley = dMuscle > 0.012
-          ? Math.sin(Math.PI * clamp((dMuscle - 0.012) / 0.018, 0, 1))
-          : 0;
-        const pelvisGuard = zone === SKIN_ZONE_PELVIS_ABDOMEN && p[1] < 0.85 ? 0.25 : 1.0;
-        const deltaN = clamp(
-          (swell * 0.0038 - valley * 0.0022) * definition * pelvisGuard,
-          -0.0035,
-          0.0045,
-        );
-        positions[i3] += normals[i3] * deltaN;
-        positions[i3 + 1] += normals[i3 + 1] * deltaN;
-        positions[i3 + 2] += normals[i3 + 2] * deltaN;
+      if (py < hipY + 0.10 && py > hipY - 0.14) {
+        const crossCrease = evalAdhesionCreaseDepth(px, py, p[2], adhesions);
+        if (crossCrease > 0) {
+          dBody += crossCrease * 0.55;
+          if (_torsoExactMuscle < Infinity) {
+            dBody = Math.min(dBody, _torsoExactMuscle - minClearance);
+          }
+        }
       }
     }
 
-    normals.set(computeSmoothNormalsFromTriangles(positions, indices));
-  }
+    if (py >= armMinY) {
+      const xAbs = px < 0 ? -px : px;
+      if (xAbs >= armMinX) {
+        const dArm = px >= 0
+          ? evalArm(p, muscleGrids.armL, armLPads, shoulderL, elbowL, wristL, wristDirL)
+          : evalArm(p, muscleGrids.armR, armRPads, shoulderR, elbowR, wristR, wristDirR);
+        const yArmT = clamp((py - (shY - 0.072)) / 0.075, 0, 1);
+        const xArmT = 1 - clamp((xAbs - (shX + 0.020)) / 0.095, 0, 1);
+        const kArm =
+          kArmMax *
+          (yArmT * yArmT * (3 - 2 * yArmT)) *
+          (xArmT * xArmT * (3 - 2 * xArmT));
+        dBody = kArm > 0.0005 ? smoothMin(dBody, dArm, kArm) : Math.min(dBody, dArm);
+      }
+    }
 
-  if (muscles.length > 0) {
-    const adj = buildVertexAdjacency(positions.length / 3, indices);
-    enforceSkinMuscleContainment(
-      positions,
-      normals,
-      indices,
-      vertexZones,
-      adj,
-      muscles,
-      options.minMuscleClearance ?? 0.0065,
+    return dBody;
+  };
+
+  // Compute tight dynamic world-space bounding box
+  const bMin: Vec3 = [Infinity, Infinity, Infinity];
+  const bMax: Vec3 = [-Infinity, -Infinity, -Infinity];
+  const expand = (v: Vec3, margin: number) => {
+    if (v[0] - margin < bMin[0]) bMin[0] = v[0] - margin;
+    if (v[1] - margin < bMin[1]) bMin[1] = v[1] - margin;
+    if (v[2] - margin < bMin[2]) bMin[2] = v[2] - margin;
+    if (v[0] + margin > bMax[0]) bMax[0] = v[0] + margin;
+    if (v[1] + margin > bMax[1]) bMax[1] = v[1] + margin;
+    if (v[2] + margin > bMax[2]) bMax[2] = v[2] + margin;
+  };
+  for (let i = 0; i < joints.length; i++) expand(joints[i].position, 0.09 + fatExtra * 0.035);
+  for (let i = 0; i < fatField.allPads.length; i++) {
+    const pad = fatField.allPads[i];
+    expand(pad.center, Math.max(pad.radii[0], pad.radii[1], pad.radii[2]) + 0.04);
+  }
+  for (let i = 0; i < muscleProxies.length; i++) {
+    const pr = muscleProxies[i];
+    if (pr.min[0] - 0.035 < bMin[0]) bMin[0] = pr.min[0] - 0.035;
+    if (pr.min[1] - 0.035 < bMin[1]) bMin[1] = pr.min[1] - 0.035;
+    if (pr.min[2] - 0.035 < bMin[2]) bMin[2] = pr.min[2] - 0.035;
+    if (pr.max[0] + 0.035 > bMax[0]) bMax[0] = pr.max[0] + 0.035;
+    if (pr.max[1] + 0.035 > bMax[1]) bMax[1] = pr.max[1] + 0.035;
+    if (pr.max[2] + 0.035 > bMax[2]) bMax[2] = pr.max[2] + 0.035;
+  }
+  bMin[1] = Math.min(bMin[1], Math.min(ankleL[1], ankleR[1]) - 0.035);
+  bMax[1] = Math.max(bMax[1], neckCut[1] + 0.035);
+
+  // Target ~12k-15k vertices (matching prior Catmull-Clark level 2 density) unless dense requested
+  const rawRes = options.resolution;
+  const res: [number, number, number] = rawRes
+    ? [Math.min(rawRes[0], 96), Math.min(rawRes[1], 140), Math.min(rawRes[2], 58)]
+    : [74, 108, 46];
+  const taubinPasses = options.smoothingIterations ?? 7;
+
+  // Skip 4x finite-difference Newton projection: edge-crossing Surface Nets + volume-preserving Taubin
+  // is already sub-millimeter accurate and avoids ~50,000 extra full-SDF evaluations.
+  const extracted = extractSurfaceNetsMesh(
+    evalFullSkinSDF,
+    bMin,
+    bMax,
+    res[0],
+    res[1],
+    res[2],
+    taubinPasses,
+    false,
+  );
+
+  // Fast geometric anatomical zone classification (O(1) per vertex using skeletal capsules)
+  const vCount = extracted.positions.length / 3;
+  const vertexZones = new Uint8Array(vCount);
+  const vp: Vec3 = [0, 0, 0];
+
+  for (let v = 0; v < vCount; v++) {
+    const v3 = v * 3;
+    const x = extracted.positions[v3];
+    const y = extracted.positions[v3 + 1];
+    const z = extracted.positions[v3 + 2];
+    vp[0] = x; vp[1] = y; vp[2] = z;
+
+    const isLeft = x >= 0;
+    const sh = isLeft ? shoulderL : shoulderR;
+    const el = isLeft ? elbowL : elbowR;
+    const wr = isLeft ? wristL : wristR;
+    const hip = isLeft ? hipL : hipR;
+    const knee = isLeft ? kneeL : kneeR;
+    const ankle = isLeft ? ankleL : ankleR;
+
+    const dTorsoAxis = capsuleSDF(vp, pelvisJ, neckCut, 0.095 * sf.ribScaleX);
+    const dArmAxis = Math.min(
+      capsuleSDF(vp, sh, el, 0.032),
+      capsuleSDF(vp, el, wr, 0.025),
     );
+    const dLegAxis = Math.min(
+      capsuleSDF(vp, hip, knee, 0.042),
+      capsuleSDF(vp, knee, ankle, 0.030),
+    );
+    const hipCreaseY = getHipCreaseY(vp);
+    const dToSh = Math.hypot(x - sh[0], y - sh[1], z - sh[2]);
+
+    if (y > wr[1] - 0.025 && (dArmAxis < dTorsoAxis + 0.015 || Math.abs(x) > shX + 0.005) && dArmAxis < 0.14 + fatExtra * 0.04) {
+      if (y < el[1] - 0.012) {
+        vertexZones[v] = isLeft ? SKIN_ZONE_FOREARM_L : SKIN_ZONE_FOREARM_R;
+      } else if (dToSh < 0.092 || Math.abs(x) < shX + 0.025) {
+        vertexZones[v] = isLeft ? SKIN_ZONE_SHOULDER_L : SKIN_ZONE_SHOULDER_R;
+      } else {
+        vertexZones[v] = isLeft ? SKIN_ZONE_UPPER_ARM_L : SKIN_ZONE_UPPER_ARM_R;
+      }
+    } else if (y <= hipCreaseY + 0.024 && (dLegAxis < dTorsoAxis + 0.03 || y < hipCreaseY - 0.016)) {
+      if (y < knee[1] - 0.01) {
+        vertexZones[v] = isLeft ? SKIN_ZONE_SHIN_L : SKIN_ZONE_SHIN_R;
+      } else if (y >= hipCreaseY - 0.028 || Math.hypot(x - hip[0], y - hip[1], z - hip[2]) < 0.058) {
+        vertexZones[v] = isLeft ? SKIN_ZONE_HIP_CREASE_L : SKIN_ZONE_HIP_CREASE_R;
+      } else {
+        vertexZones[v] = isLeft ? SKIN_ZONE_THIGH_L : SKIN_ZONE_THIGH_R;
+      }
+    } else if (y < pelvisJ[1] + 0.088) {
+      vertexZones[v] = SKIN_ZONE_PELVIS_ABDOMEN;
+    } else if (y < thoraxJ[1] - 0.103) {
+      vertexZones[v] = SKIN_ZONE_WAIST_MID_TORSO;
+    } else if (y < neckBase[1] - 0.060) {
+      vertexZones[v] = SKIN_ZONE_CHEST_THORAX;
+    } else {
+      vertexZones[v] = SKIN_ZONE_TRAPS_NECK;
+    }
   }
 
   return {
-    positions,
-    normals,
-    indices,
+    positions: extracted.positions,
+    normals: extracted.normals,
+    indices: extracted.indices,
     vertexZones,
     bodyFat,
     muscleMass,

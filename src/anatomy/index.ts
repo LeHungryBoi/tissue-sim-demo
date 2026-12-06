@@ -48,6 +48,16 @@ export {
 export { clamp } from './math';
 export { applyMuscleNodeEdit } from './muscles';
 export { applySkinNodeEdit, createDefaultSkinBranches } from './skin';
+export {
+  buildFatPadPreviewLines,
+  compileFatField,
+  DEFAULT_ADHESION_LINES,
+  DEFAULT_FAT_PADS,
+  type AdhesionLineDef,
+  type BodyCompartment,
+  type CompiledFatField,
+  type FatPadDef,
+} from './fatDistribution';
 export { buildUnifiedHumanSkinMesh, type UnifiedSkinBuildOptions } from './skinMesh';
 export type { MuscleMeshData } from './muscleGeometry';
 
