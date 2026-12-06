@@ -31,6 +31,7 @@ export interface AnatomyBuildInput {
   bones: SkeletonBone[];
   bodyFat: number;
   muscleMass: number;
+  fatRounding?: number;
   voxelPitch?: number;
   stiffnessMemory?: Map<string, number>;
   skinOptions?: UnifiedSkinBuildOptions;
@@ -60,12 +61,14 @@ export function computeEffectiveVoxelPitch(
 export function buildAnatomySnapshot(input: AnatomyBuildInput): AnatomySnapshot {
   const basePitch = input.voxelPitch ?? 0.02;
   const effectivePitch = computeEffectiveVoxelPitch(basePitch, input.bodyFat, input.muscleMass);
+  const fatRounding = input.skinOptions?.fatRounding ?? input.fatRounding ?? 0.85;
   const envelopedSkin = buildEnvelopedSkinSurface(
     input.skinBranches,
     input.muscles,
     input.joints,
     {
       bodyFat: input.bodyFat,
+      fatRounding,
       muscleMass: input.muscleMass,
       resolution: input.skinOptions?.resolution,
       smoothingIterations: input.skinOptions?.smoothingIterations,
@@ -92,6 +95,7 @@ export function buildAnatomySnapshot(input: AnatomyBuildInput): AnatomySnapshot 
     voxelRes.voxels,
     {
       bodyFat: input.bodyFat,
+      fatRounding,
       muscleMass: input.muscleMass,
       ...input.skinOptions,
       precomputedSkin: envelopedSkin,
@@ -122,6 +126,7 @@ export function buildProportionalAnatomy(
   bodyFat: number,
   muscleMass: number,
   skeletonScale: number,
+  fatRounding = 0.85,
 ): {
   joints: SkeletonJoint[];
   bones: SkeletonBone[];
@@ -130,7 +135,7 @@ export function buildProportionalAnatomy(
 } {
   const { joints: aJoints, bones } = createDefaultSkeleton(bodyFat, muscleMass, skeletonScale);
   const aMuscles = createDefaultMuscles(muscleMass, bodyFat, skeletonScale);
-  const aSkinBranches = createDefaultSkinBranches(bodyFat, muscleMass, skeletonScale);
+  const aSkinBranches = createDefaultSkinBranches(bodyFat, muscleMass, skeletonScale, fatRounding);
   const posed = applyStarBindPose(aJoints, aMuscles, aSkinBranches);
   return {
     joints: posed.joints,

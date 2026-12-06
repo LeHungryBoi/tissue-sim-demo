@@ -59,6 +59,7 @@ export function useAnatomyEditorState() {
         urlDefaults.bodyFat,
         urlDefaults.muscleMass,
         urlDefaults.skeletonScale,
+        urlDefaults.fatRounding,
       ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
@@ -66,6 +67,7 @@ export function useAnatomyEditorState() {
 
   const [muscleMass, setMuscleMass] = useState(urlDefaults.muscleMass);
   const [bodyFat, setBodyFat] = useState(urlDefaults.bodyFat);
+  const [fatRounding, setFatRounding] = useState(urlDefaults.fatRounding);
   const [skeletonScale, setSkeletonScale] = useState(urlDefaults.skeletonScale);
   const [skeleton, setSkeleton] = useState({
     joints: initialProp.joints,
@@ -101,7 +103,6 @@ export function useAnatomyEditorState() {
     fascia: true,
     skin: true,
     fat: true,
-    fatPads: false,
     showAllLattices: false,
   });
 
@@ -145,6 +146,7 @@ export function useAnatomyEditorState() {
         bones: initialProp.bones,
         bodyFat: urlDefaults.bodyFat,
         muscleMass: urlDefaults.muscleMass,
+        fatRounding: urlDefaults.fatRounding,
         voxelPitch: 0.02,
         stiffnessMemory: stiffnessMemoryRef.current,
       }),
@@ -167,6 +169,7 @@ export function useAnatomyEditorState() {
     bones: skeleton.bones,
     voxelPitch,
     bodyFat,
+    fatRounding,
     muscleMass,
     skeletonScale,
   });
@@ -177,6 +180,7 @@ export function useAnatomyEditorState() {
     bones: skeleton.bones,
     voxelPitch,
     bodyFat,
+    fatRounding,
     muscleMass,
     skeletonScale,
   };
@@ -197,6 +201,7 @@ export function useAnatomyEditorState() {
       nextJoints = latestParamsRef.current.joints,
       nextBones = latestParamsRef.current.bones,
       nextSkeletonScale = latestParamsRef.current.skeletonScale,
+      nextFatRounding = latestParamsRef.current.fatRounding,
     ) => {
       latestParamsRef.current = {
         skinBranches: nextSkin,
@@ -205,6 +210,7 @@ export function useAnatomyEditorState() {
         bones: nextBones,
         voxelPitch: nextPitch,
         bodyFat: nextFat,
+        fatRounding: nextFatRounding,
         muscleMass: nextMuscleMass,
         skeletonScale: nextSkeletonScale,
       };
@@ -215,6 +221,7 @@ export function useAnatomyEditorState() {
         bones: nextBones,
         bodyFat: nextFat,
         muscleMass: nextMuscleMass,
+        fatRounding: nextFatRounding,
         voxelPitch: nextPitch,
         stiffnessMemory: stiffnessMemoryRef.current,
       });
@@ -245,6 +252,7 @@ export function useAnatomyEditorState() {
         l.joints,
         l.bones,
         l.skeletonScale,
+        l.fatRounding,
       );
     }, 50);
   }, [rebuildVoxels]);
@@ -256,14 +264,21 @@ export function useAnatomyEditorState() {
   }, [inspectedVertexIdx, unifiedSkin, skeleton.bones, inspectBoneId]);
 
   const applyBodyProportions = useCallback(
-    (nextFat: number, nextMass: number, nextSkel: number) => {
+    (
+      nextFat: number,
+      nextMass: number,
+      nextSkel: number,
+      nextRounding = latestParamsRef.current.fatRounding,
+    ) => {
       const bf = clamp(nextFat, 0, 2);
       const mm = clamp(nextMass, 0, 2);
       const sk = clamp(nextSkel, 0.80, 1.35);
-      const prop = buildProportionalAnatomy(bf, mm, sk);
+      const fr = clamp(nextRounding, 0, 1);
+      const prop = buildProportionalAnatomy(bf, mm, sk, fr);
       latestParamsRef.current = {
         ...latestParamsRef.current,
         bodyFat: bf,
+        fatRounding: fr,
         muscleMass: mm,
         skeletonScale: sk,
         joints: prop.joints,
@@ -272,6 +287,7 @@ export function useAnatomyEditorState() {
         skinBranches: prop.skinBranches,
       };
       setBodyFat(bf);
+      setFatRounding(fr);
       setMuscleMass(mm);
       setSkeletonScale(sk);
       setSkeleton({ joints: prop.joints, bones: prop.bones });
@@ -284,6 +300,16 @@ export function useAnatomyEditorState() {
 
   const handleChangeBodyFat = useCallback(
     (nextFat: number) => applyBodyProportions(nextFat, latestParamsRef.current.muscleMass, latestParamsRef.current.skeletonScale),
+    [applyBodyProportions],
+  );
+  const handleChangeFatRounding = useCallback(
+    (nextRounding: number) =>
+      applyBodyProportions(
+        latestParamsRef.current.bodyFat,
+        latestParamsRef.current.muscleMass,
+        latestParamsRef.current.skeletonScale,
+        nextRounding,
+      ),
     [applyBodyProportions],
   );
   const handleChangeMuscleMass = useCallback(
@@ -357,11 +383,12 @@ export function useAnatomyEditorState() {
   );
 
   const handleResetAll = useCallback(() => {
-    const def = buildProportionalAnatomy(0.10, 0.10, 1.0);
+    const def = buildProportionalAnatomy(0.10, 0.10, 1.0, 0.85);
     stiffnessMemoryRef.current.clear();
     fatOpacityCustomRef.current = false;
     setMuscleMass(0.10);
     setBodyFat(0.10);
+    setFatRounding(0.85);
     setSkeletonScale(1.0);
     setFatOpacity(defaultFatOpacityForMode(mode));
     setFatPhysics({ ...DEFAULT_FAT_PHYSICS });
@@ -370,7 +397,7 @@ export function useAnatomyEditorState() {
     setMuscles(def.muscles);
     setSkinBranches(def.skinBranches);
     setSelection(null);
-    rebuildVoxels(def.skinBranches, def.muscles, voxelPitch, 0.10, 0.10, def.joints, def.bones, 1.0);
+    rebuildVoxels(def.skinBranches, def.muscles, voxelPitch, 0.10, 0.10, def.joints, def.bones, 1.0, 0.85);
   }, [mode, rebuildVoxels, voxelPitch]);
 
   const handleWheelAdjust = useCallback((target: WheelTarget, deltaSign: number) => {
@@ -408,6 +435,7 @@ export function useAnatomyEditorState() {
     stiffnessMemoryRef,
     muscleMass,
     bodyFat,
+    fatRounding,
     skeletonScale,
     joints: skeleton.joints,
     bones: skeleton.bones,
@@ -463,6 +491,7 @@ export function useAnatomyEditorState() {
     inspectedVertexInfo,
     rebuildVoxels,
     handleChangeBodyFat,
+    handleChangeFatRounding,
     handleChangeMuscleMass,
     handleChangeSkeletonScale,
     handleChangeFatOpacity,

@@ -9,7 +9,7 @@ import { deformFasciaMesh } from '../anatomy/fascia';
 import { buildMuscleLatticeLines, buildMuscleMeshData } from '../anatomy/muscles';
 import { createMuscleSimBuffers, deformMuscleMeshData } from '../anatomy/musclePhysics';
 import { evaluateRunPose } from '../anatomy/runCycle';
-import { buildFatPadDisplayData } from '../anatomy/fatPadDisplay';
+import { buildAdhesionPreviewLines } from '../anatomy/fatDistribution';
 import { createFatSimBuffers, deformSkinMesh } from '../anatomy/softBody';
 import { stiffnessToRgb } from '../anatomy/voxelizer';
 import {
@@ -41,20 +41,17 @@ export function syncVisibilityAndInspectForRuntime(
   sr: AnatomyViewportSceneRuntime,
   props: Viewport3DProps,
 ): void {
-  const showFatPads = Boolean(props.layers.fatPads);
-  const effectiveSkinOpacity = showFatPads
-    ? Math.min(props.skinOpacity, 0.22)
-    : props.skinOpacity;
+  const effectiveSkinOpacity = props.skinOpacity;
   const opaqueSkin = props.layers.skin && effectiveSkinOpacity >= 0.98;
   const isInspect = props.mode === 'inspect';
   const hideInteriorUnderOpaqueSkin = opaqueSkin && (props.mode === 'preview' || isInspect);
   sr.armatureGroup.visible = props.layers.skeleton && !hideInteriorUnderOpaqueSkin;
   sr.muscleGroup.visible = props.layers.muscles && !hideInteriorUnderOpaqueSkin;
-  sr.fasciaGroup.visible = props.layers.fascia && !hideInteriorUnderOpaqueSkin && !showFatPads;
+  sr.fasciaGroup.visible = props.layers.fascia && !hideInteriorUnderOpaqueSkin;
 
   const fatOpacity = props.fatOpacity ?? getModeDefaultFatOpacity(props.mode);
   sr.voxelGroup.visible =
-    props.layers.fat && !showFatPads && !opaqueSkin && !isInspect && fatOpacity > 0.01;
+    props.layers.fat && !opaqueSkin && !isInspect && fatOpacity > 0.01;
   sr.skinGroup.visible = props.layers.skin;
 
   const showWireframe = Boolean(props.skinWireframe || (isInspect && props.inspectWireframe));
@@ -75,7 +72,7 @@ export function syncVisibilityAndInspectForRuntime(
 
   sr.muscleLatticeGroup.visible =
     props.mode === 'muscle' || props.layers.showAllLattices;
-  sr.skinCageGroup.visible = showFatPads || props.mode === 'skin';
+  sr.skinCageGroup.visible = props.mode === 'skin';
   sr.handleGroup.visible = props.mode === 'muscle' || props.mode === 'skin';
 
   for (const bm of sr.boneMeshes) {
@@ -375,7 +372,7 @@ export function rebuildFasciaMeshForRuntime(
   sr.fasciaNormBuffer = normBuf;
 }
 
-export function syncFatPadTransforms(
+export function syncSkinCageTransforms(
   group: THREE.Group,
   boneSkinMatrices: Float32Array | null,
 ): void {
@@ -406,47 +403,7 @@ export function rebuildSkinCageLinesForRuntime(
     sr.skinCageGroup.remove(ch);
   }
 
-  const { pads, adhesionLines } = buildFatPadDisplayData(props.joints, props.bodyFat);
-  for (const pad of pads) {
-    const boneIndex = sr.boneIndexById.get(pad.boneId) ?? 0;
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(pad.positions, 3));
-    geo.setIndex(new THREE.BufferAttribute(pad.indices, 1));
-    geo.computeVertexNormals();
-
-    const mat = new THREE.MeshStandardMaterial({
-      color: pad.color,
-      roughness: 0.42,
-      metalness: 0.04,
-      transparent: true,
-      opacity: 0.66,
-      depthWrite: false,
-      polygonOffset: true,
-      polygonOffsetFactor: -1,
-      polygonOffsetUnits: -1,
-    });
-    const mesh = new THREE.Mesh(geo, mat);
-    mesh.name = pad.id;
-    mesh.renderOrder = 2;
-    mesh.matrixAutoUpdate = false;
-    mesh.userData.boneIndex = boneIndex;
-    mesh.userData.padLabel = pad.label;
-    sr.skinCageGroup.add(mesh);
-
-    const wireGeo = new THREE.WireframeGeometry(geo);
-    const wireMat = new THREE.LineBasicMaterial({
-      color: pad.color,
-      transparent: true,
-      opacity: 0.48,
-      depthWrite: false,
-    });
-    const wire = new THREE.LineSegments(wireGeo, wireMat);
-    wire.renderOrder = 3;
-    wire.matrixAutoUpdate = false;
-    wire.userData.boneIndex = boneIndex;
-    sr.skinCageGroup.add(wire);
-  }
-
+  const adhesionLines = buildAdhesionPreviewLines(props.joints, props.bodyFat);
   if (adhesionLines.length > 0) {
     const lineGeo = new THREE.BufferGeometry();
     lineGeo.setAttribute('position', new THREE.BufferAttribute(adhesionLines, 3));
@@ -466,9 +423,9 @@ export function rebuildSkinCageLinesForRuntime(
   const poseActive = isRunPoseActive(props);
   if (poseActive) {
     const pose = evaluateRunPose(sr.rigCache, sr.runPhase, true);
-    syncFatPadTransforms(sr.skinCageGroup, pose.boneSkinMatrices);
+    syncSkinCageTransforms(sr.skinCageGroup, pose.boneSkinMatrices);
   } else {
-    syncFatPadTransforms(sr.skinCageGroup, null);
+    syncSkinCageTransforms(sr.skinCageGroup, null);
   }
 }
 

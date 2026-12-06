@@ -8,6 +8,7 @@ import type { ViewportHandle } from '../components/viewportTypes';
 
 export interface EditorUrlDefaults {
   bodyFat: number;
+  fatRounding: number;
   muscleMass: number;
   skeletonScale: number;
   fatOpacity: number | null;
@@ -26,6 +27,7 @@ export function parseEditorUrlDefaults(): EditorUrlDefaults {
   if (typeof window === 'undefined') {
     return {
       bodyFat: 0.10,
+      fatRounding: 0.85,
       muscleMass: 0.10,
       skeletonScale: 1.0,
       fatOpacity: null,
@@ -59,6 +61,7 @@ export function parseEditorUrlDefaults(): EditorUrlDefaults {
       : num('skelScale', 1.0, 0.80, 1.35);
   return {
     bodyFat: num('fat', 0.10, 0, 2),
+    fatRounding: num('fatRounding', 0.85, 0, 1),
     muscleMass: num('muscle', 0.10, 0, 2),
     skeletonScale: skelScale,
     fatOpacity: optNum('fatOpacity', 0, 1),
@@ -74,6 +77,7 @@ export function parseEditorUrlDefaults(): EditorUrlDefaults {
 export interface EditorBridgeApi {
   setParams: (opts: {
     bodyFat?: number;
+    fatRounding?: number;
     muscleMass?: number;
     skeletonScale?: number;
     fatOpacity?: number;
@@ -92,6 +96,7 @@ export interface EditorBridgeApi {
   getState: () => {
     mode: EditMode;
     bodyFat: number;
+    fatRounding: number;
     muscleMass: number;
     skeletonScale: number;
     fatOpacity: number;
@@ -108,6 +113,7 @@ export function useEditorTestBridge(params: {
   state: {
     mode: EditMode;
     bodyFat: number;
+    fatRounding: number;
     muscleMass: number;
     skeletonScale: number;
     fatOpacity: number;
@@ -118,6 +124,7 @@ export function useEditorTestBridge(params: {
   };
   handlers: {
     onChangeBodyFat: (v: number) => void;
+    onChangeFatRounding: (v: number) => void;
     onChangeMuscleMass: (v: number) => void;
     onChangeSkeletonScale: (v: number) => void;
     onChangeFatOpacity: (v: number) => void;
@@ -150,6 +157,7 @@ export function useEditorTestBridge(params: {
         const cur = latestRef.current;
         if (opts.mode !== undefined) cur.handlers.onChangeMode(opts.mode);
         if (opts.bodyFat !== undefined) cur.handlers.onChangeBodyFat(opts.bodyFat);
+        if (opts.fatRounding !== undefined) cur.handlers.onChangeFatRounding(opts.fatRounding);
         if (opts.muscleMass !== undefined) cur.handlers.onChangeMuscleMass(opts.muscleMass);
         if (opts.skeletonScale !== undefined) cur.handlers.onChangeSkeletonScale(opts.skeletonScale);
         if (opts.fatOpacity !== undefined) cur.handlers.onChangeFatOpacity(opts.fatOpacity);
@@ -175,6 +183,7 @@ export function useEditorTestBridge(params: {
         return {
           mode: s.mode,
           bodyFat: s.bodyFat,
+          fatRounding: s.fatRounding,
           muscleMass: s.muscleMass,
           skeletonScale: s.skeletonScale,
           fatOpacity: s.fatOpacity,

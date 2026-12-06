@@ -147,9 +147,6 @@ const GAP_SENSITIVE_IDS = new Set([
   'adductorBrev',
   'gracilis',
   'pectineus',
-  'vastusMed',
-  'oblique',
-  'obliqueInt',
   'transversusAbd',
   'sartorius',
   'coracobrachialis',
@@ -161,7 +158,16 @@ const GAP_SENSITIVE_IDS = new Set([
   'intercostalPost',
   'achilles',
   'plantaris',
+]);
+
+const LAT_RESTRAINED_IDS = new Set(['lat', 'latLat']);
+const CORE_WAIST_IDS = new Set([
+  'abs',
   'pyramidalis',
+  'oblique',
+  'obliqueInt',
+  'erector',
+  'iliocostalis',
 ]);
 
 const DELTOID_IDS = new Set(['deltoid', 'deltoidAnt', 'deltoidPost']);
@@ -199,19 +205,40 @@ export function createDefaultMuscles(
   }
 
   const majorScale =
-    deltaShift <= 0 ? clamp(1.0 + deltaShift * 0.46, 0.60, 1.0) : clamp(1.0 + deltaShift * 0.62, 1.0, 2.36);
+    deltaShift <= 0 ? clamp(1.0 + deltaShift * 0.46, 0.60, 1.0) : clamp(1.0 + deltaShift * 0.88, 1.0, 2.92);
+  const limbScale =
+    deltaShift <= 0 ? clamp(1.0 + deltaShift * 0.44, 0.62, 1.0) : clamp(1.0 + deltaShift * 0.86, 1.0, 2.88);
+  const coreScale =
+    deltaShift <= 0 ? clamp(1.0 + deltaShift * 0.36, 0.64, 1.0) : clamp(1.0 + deltaShift * 0.72, 1.0, 2.58);
+  const absScale =
+    deltaShift <= 0 ? clamp(1.0 + deltaShift * 0.36, 0.64, 1.0) : clamp(1.0 + deltaShift * 0.54, 1.0, 2.18);
   const mediumScale =
-    deltaShift <= 0 ? clamp(1.0 + deltaShift * 0.36, 0.64, 1.0) : clamp(1.0 + deltaShift * 0.50, 1.0, 2.10);
+    deltaShift <= 0 ? clamp(1.0 + deltaShift * 0.36, 0.64, 1.0) : clamp(1.0 + deltaShift * 0.62, 1.0, 2.36);
   const safeGapScale =
-    deltaShift <= 0 ? clamp(1.0 + deltaShift * 0.18, 0.75, 1.0) : clamp(1.0 + deltaShift * 0.26, 1.0, 1.58);
+    deltaShift <= 0 ? clamp(1.0 + deltaShift * 0.18, 0.75, 1.0) : clamp(1.0 + deltaShift * 0.34, 1.0, 1.74);
+  const latScale =
+    deltaShift <= 0 ? clamp(1.0 + deltaShift * 0.25, 0.68, 1.0) : clamp(1.0 + deltaShift * 0.14, 1.0, 1.32);
 
   const scaled = rawMuscles.map((mus) => {
     const baseKey = getBaseMuscleKey(mus.id);
-    const s = MAJOR_IDS.has(baseKey)
-      ? majorScale
-      : GAP_SENSITIVE_IDS.has(baseKey)
-        ? safeGapScale
-        : mediumScale;
+    const isLimbBellies =
+      mus.region === 'arm' ||
+      mus.region === 'forearm' ||
+      mus.region === 'thigh' ||
+      mus.region === 'calf';
+    const s = LAT_RESTRAINED_IDS.has(baseKey)
+      ? latScale
+      : MAJOR_IDS.has(baseKey)
+        ? majorScale
+        : GAP_SENSITIVE_IDS.has(baseKey)
+          ? safeGapScale
+          : isLimbBellies
+            ? limbScale
+            : baseKey === 'abs' || baseKey === 'pyramidalis'
+              ? absScale
+              : CORE_WAIST_IDS.has(baseKey) || mus.region === 'abdomen'
+                ? coreScale
+                : mediumScale;
     const xSign = mus.side === 'L' ? 1 : mus.side === 'R' ? -1 : 0;
     const frames = getMuscleStationFrames(mus);
     const isDeltoid = DELTOID_IDS.has(baseKey);
@@ -312,14 +339,22 @@ export function createDefaultMuscles(
           if (baseKey === 'pec' || baseKey === 'pecClav' || baseKey === 'pecAbd') {
             cz += frame.musShift * (baseKey === 'pec' ? 0.015 : 0.010);
           } else if (baseKey === 'abs' || baseKey === 'pyramidalis') {
-            cz += frame.musShift * 0.012;
+            cz += frame.musShift * 0.010;
+          } else if (baseKey === 'oblique' || baseKey === 'obliqueInt') {
+            cx += xSign * frame.musShift * 0.015;
+            cz += frame.musShift * 0.008;
+          } else if (baseKey === 'erector' || baseKey === 'iliocostalis') {
+            cz -= frame.musShift * 0.012;
           } else if (baseKey === 'glute') {
-            cz -= frame.musShift * 0.016;
+            cz -= frame.musShift * 0.018;
           } else if (baseKey === 'trap' || baseKey === 'trapMid') {
-            cy += frame.musShift * 0.005;
-          } else if ((baseKey === 'lat' || baseKey === 'latLat') && stIdx === mus.stations.length - 1) {
-            // Humeral insertion follows shifted shoulder/upper-arm axis
-            cx = xSign * (absX + frame.shoulderShiftX * 0.92);
+            cy += frame.musShift * 0.002;
+          } else if (LAT_RESTRAINED_IDS.has(baseKey)) {
+            if (stIdx === mus.stations.length - 1) {
+              cx = xSign * (absX + frame.shoulderShiftX * 0.85);
+            } else if (stIdx === 2) {
+              cx -= xSign * frame.musShift * 0.004;
+            }
           }
         }
 
@@ -327,13 +362,13 @@ export function createDefaultMuscles(
           GAP_SENSITIVE_IDS.has(baseKey)
             ? safeGapScale
             : mus.group === 'arm'
-              ? clamp(1.0 + deltaShift * 0.34, 0.72, 1.72)
+              ? clamp(1.0 + deltaShift * 0.64, 0.72, 2.40)
               : s;
         const deltoidTopCap =
           isDeltoid && stIdx === 2
-            ? clamp(1.0 + deltaShift * 0.36, 0.65, 1.78)
+            ? clamp(1.0 + deltaShift * 0.44, 0.65, 1.96)
             : isDeltoid && stIdx === 1
-              ? clamp(1.0 + deltaShift * 0.48, 0.65, 2.02)
+              ? clamp(1.0 + deltaShift * 0.64, 0.65, 2.40)
               : s;
 
         const sideVec = frames[stIdx]?.side ?? [1, 0, 0];

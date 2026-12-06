@@ -2,10 +2,7 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import {
   buildAnatomySnapshot,
   buildProportionalAnatomy,
-  DEFAULT_ADHESION_LINES,
-  DEFAULT_FAT_PADS,
   DEFAULT_FAT_PHYSICS,
-  FAT_PAD_LEGEND_ITEMS,
   type BrushSettings,
   type CameraPreset,
   type EditMode,
@@ -33,6 +30,7 @@ export default function VisualTestApp() {
   const viewport = useRef<Viewport3DHandle | null>(null);
   const stiffnessMemory = useRef<Map<string, number>>(new Map());
   const [bodyFat, setBodyFat] = useState(initial.fat);
+  const [fatRounding, setFatRounding] = useState(initial.fatRounding);
   const [muscleMass, setMuscleMass] = useState(initial.muscle);
   const [skeletonScale, setSkeletonScale] = useState(initial.skeletonScale);
   const [quality, setQuality] = useState(initial.quality);
@@ -58,8 +56,9 @@ export default function VisualTestApp() {
       nextQuality: string,
       nextSmoothing: number,
       nextRelief: boolean,
+      nextRounding = initial.fatRounding,
     ) => {
-      const prop = buildProportionalAnatomy(nextFat, nextMuscle, nextSkeletonScale);
+      const prop = buildProportionalAnatomy(nextFat, nextMuscle, nextSkeletonScale, nextRounding);
       const dense = nextQuality === 'dense';
       const snap = buildAnatomySnapshot({
         skinBranches: prop.skinBranches,
@@ -68,6 +67,7 @@ export default function VisualTestApp() {
         bones: prop.bones,
         bodyFat: nextFat,
         muscleMass: nextMuscle,
+        fatRounding: nextRounding,
         voxelPitch: 0.02,
         stiffnessMemory: stiffnessMemory.current,
         skinOptions: {
@@ -76,6 +76,7 @@ export default function VisualTestApp() {
           muscleSamplesPerBranch: dense ? 14 : 10,
           smoothingIterations: nextSmoothing,
           includeMuscleRelief: nextRelief,
+          fatRounding: nextRounding,
         },
       });
       return {
@@ -88,7 +89,7 @@ export default function VisualTestApp() {
         fascia: snap.unifiedFascia,
       };
     },
-    [],
+    [initial.fatRounding],
   );
 
   const initialBuilt = useMemo(
@@ -100,6 +101,7 @@ export default function VisualTestApp() {
         initial.quality,
         initial.smoothing,
         initial.relief,
+        initial.fatRounding,
       ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
@@ -115,28 +117,37 @@ export default function VisualTestApp() {
   });
 
   const rebuildWith = useCallback(
-    (fat: number, mus: number, skel: number, qual: string, smooth: number, rel: boolean) => {
-      const built = buildSceneData(fat, mus, skel, qual, smooth, rel);
+    (
+      fat: number,
+      mus: number,
+      skel: number,
+      qual: string,
+      smooth: number,
+      rel: boolean,
+      rounding = fatRounding,
+    ) => {
+      const built = buildSceneData(fat, mus, skel, qual, smooth, rel, rounding);
       setSkeleton(built.nextSkeleton);
       setMuscles(built.nextMuscles);
       setSkin(built.nextSkin);
       setData({ voxels: built.voxels, stats: built.stats, mesh: built.mesh, fascia: built.fascia });
       setStatus('Rebuilt');
     },
-    [buildSceneData],
+    [buildSceneData, fatRounding],
   );
 
   const rebuild = useCallback(() => {
     setStatus('Building…');
-    rebuildWith(bodyFat, muscleMass, skeletonScale, quality, smoothing, muscleRelief);
+    rebuildWith(bodyFat, muscleMass, skeletonScale, quality, smoothing, muscleRelief, fatRounding);
     setPose(false);
-  }, [bodyFat, muscleMass, skeletonScale, quality, smoothing, muscleRelief, rebuildWith]);
+  }, [bodyFat, muscleMass, skeletonScale, quality, smoothing, muscleRelief, fatRounding, rebuildWith]);
 
   useVisualTestBridge({
     initial,
     viewport,
     state: {
       bodyFat,
+      fatRounding,
       muscleMass,
       skeletonScale,
       fatOpacity,
@@ -156,6 +167,7 @@ export default function VisualTestApp() {
     actions: {
       onRebuildWith: rebuildWith,
       setBodyFat,
+      setFatRounding,
       setMuscleMass,
       setSkeletonScale,
       setQuality,
@@ -174,24 +186,23 @@ export default function VisualTestApp() {
     },
   });
 
-  const isFatPadView = view === 'fatPads' || view === 'cage';
+  const isCageView = view === 'cage';
   const effectiveOpacity =
     opacityOverride !== null
       ? opacityOverride
-      : view === 'fatPads'
-        ? 0.22
+      : isCageView
+        ? 0.42
         : view === 'combined'
           ? 0.5
           : 1;
   const layers = useMemo<LayerVisibility>(() => ({
-    skin: (view === 'skin' || isFatPadView || view === 'combined') && effectiveOpacity > 0.01,
-    muscles: view === 'muscles' || view === 'anatomy' || view === 'fascia' || view === 'combined' || isFatPadView || effectiveOpacity < 0.99,
+    skin: (view === 'skin' || isCageView || view === 'combined') && effectiveOpacity > 0.01,
+    muscles: view === 'muscles' || view === 'anatomy' || view === 'fascia' || view === 'combined' || isCageView || effectiveOpacity < 0.99,
     fascia: view === 'fascia' || view === 'combined',
-    skeleton: view === 'skeleton' || view === 'anatomy' || view === 'combined' || isFatPadView || effectiveOpacity < 0.99,
+    skeleton: view === 'skeleton' || view === 'anatomy' || view === 'combined' || isCageView || effectiveOpacity < 0.99,
     fat: showFatVoxels,
-    fatPads: isFatPadView,
     showAllLattices: false,
-  }), [view, isFatPadView, effectiveOpacity, showFatVoxels]);
+  }), [view, isCageView, effectiveOpacity, showFatVoxels]);
   const runSettings = useMemo<RunSettings>(() => ({ playing: pose, speed: 0, jiggleScale: 1.05 }), [pose]);
   const poke = useMemo<PokeSettings>(() => ({ preset: 'none', force: 0.058 }), []);
   const brush = useMemo<BrushSettings>(() => ({
@@ -206,12 +217,13 @@ export default function VisualTestApp() {
     a.href = image; a.download = 'tissue-visual-' + view + '-' + quality + '-' + Date.now() + '.png';
     a.click(); setStatus('Screenshot saved');
   };
-  const mode: EditMode = view === 'cage' ? 'skin' : 'preview';
+  const mode: EditMode = isCageView ? 'skin' : 'preview';
 
   return <div
     data-testid="visual-test-root"
     data-view={view}
     data-body-fat={bodyFat.toFixed(2)}
+    data-fat-rounding={fatRounding.toFixed(2)}
     data-muscle-mass={muscleMass.toFixed(2)}
     data-skeleton-scale={skeletonScale.toFixed(2)}
     data-fat-opacity={fatOpacity.toFixed(2)}
@@ -234,23 +246,7 @@ export default function VisualTestApp() {
       <h2 style={{fontSize:18,margin:'0 0 5px'}}>Tissue Visual Test</h2>
       <p style={{color:'#9aa9bd',fontSize:11,marginTop:0}}>Repeatable static mesh and material inspection ({muscles.length} muscles)</p>
       <h3>View</h3>
-      {(['skin','fatPads','muscles','anatomy','fascia','skeleton','combined'] as const).map(v=><button key={v} onClick={()=>setView(v)} style={{margin:3,padding:7,background:view===v?'#315a8a':'#273244',color:'white',border:'1px solid #53657e',borderRadius:6}}>{v}</button>)}
-      {isFatPadView && (
-        <div style={{marginTop:10,padding:8,background:'#182130',border:'1px solid #334155',borderRadius:6,fontSize:11}}>
-          <div style={{fontWeight:600,marginBottom:5}}>Fat Pads ({DEFAULT_FAT_PADS.length} depots / {FAT_PAD_LEGEND_ITEMS.length} types)</div>
-          {FAT_PAD_LEGEND_ITEMS.map(item=>(
-            <div key={item.baseId} style={{display:'flex',alignItems:'center',gap:6,margin:'2px 0'}}>
-              <span style={{display:'inline-block',width:10,height:10,borderRadius:2,background:item.colorHex,flexShrink:0}}/>
-              <span style={{flex:1,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{item.label}</span>
-              {item.bilateral && <span style={{color:'#94a3b8',fontSize:10}}>L/R</span>}
-            </div>
-          ))}
-          <div style={{display:'flex',alignItems:'center',gap:6,marginTop:5,paddingTop:4,borderTop:'1px solid #334155',color:'#cbd5e1'}}>
-            <span style={{display:'inline-block',width:12,height:2,background:'#22d3ee',flexShrink:0}}/>
-            <span>Adhesion creases ({DEFAULT_ADHESION_LINES.length})</span>
-          </div>
-        </div>
-      )}
+      {(['skin','cage','muscles','anatomy','fascia','skeleton','combined'] as const).map(v=><button key={v} onClick={()=>setView(v)} style={{margin:3,padding:7,background:view===v?'#315a8a':'#273244',color:'white',border:'1px solid #53657e',borderRadius:6}}>{v}</button>)}
       <h3>Camera</h3>
       {(['front','threeQuarter','right','top'] as CameraPreset[]).map(v=><button key={v} onClick={()=>viewport.current?.setCameraPreset(v)} style={{margin:3,padding:7}}>{v}</button>)}
       <button onClick={()=>viewport.current?.stepZoom(-1)}>Zoom +</button><button onClick={()=>viewport.current?.stepZoom(1)}>Zoom −</button>
@@ -270,6 +266,7 @@ export default function VisualTestApp() {
       <select value={quality} onChange={e=>setQuality(e.target.value)}><option value="standard">Standard 104×144×66</option><option value="dense">Dense 136×184×84</option></select>
       <label style={{display:'block'}}>Smoothing passes: {smoothing}<input type="range" min="0" max="16" value={smoothing} onChange={e=>setSmoothing(Number(e.target.value))}/></label>
       <label style={{display:'block'}}>Body fat: {Math.round(bodyFat*100)}%<input type="range" min="0" max="2" step="0.02" value={bodyFat} onChange={e=>setBodyFat(Number(e.target.value))}/></label>
+      <label style={{display:'block'}}>Fat rounding: {Math.round(fatRounding*100)}%<input type="range" min="0" max="1" step="0.05" value={fatRounding} onChange={e=>setFatRounding(Number(e.target.value))}/></label>
       <label style={{display:'block'}}>Muscle mass: {Math.round(muscleMass*100)}%<input type="range" min="0" max="2" step="0.02" value={muscleMass} onChange={e=>setMuscleMass(Number(e.target.value))}/></label>
       <label style={{display:'block'}}>Skeleton scale: {Math.round(skeletonScale*100)}%<input type="range" min="0.75" max="1.35" step="0.02" value={skeletonScale} onChange={e=>setSkeletonScale(Number(e.target.value))}/></label>
       <button onClick={rebuild}>Rebuild anatomy</button>

@@ -6,7 +6,6 @@
  * To tune body fat distribution, edit fatDistribution.ts; not this file.
  */
 import {
-  applyCompartmentFatPads,
   compileFatField,
   evalAdhesionCreaseDepth,
   type BodyCompartment,
@@ -77,6 +76,7 @@ export interface SkinEnvelopeOptions {
   smoothingIterations?: number;
   bodyFat?: number;
   muscleMass?: number;
+  fatRounding?: number;
   muscleSamplesPerBranch?: number;
   includeMuscleRelief?: boolean;
   minMuscleClearance?: number;
@@ -655,6 +655,9 @@ export function buildEnvelopedSkinSurface(
   const inferred = inferAnatomyParams(skinBranches, muscles);
   const muscleMass = options.muscleMass ?? inferred.muscleMass;
   const bodyFat = options.bodyFat ?? inferred.bodyFat;
+  const fatRounding = clamp(options.fatRounding ?? 0.85, 0, 1);
+  const fatCover = clamp((bodyFat - 0.10) / 0.55, 0, 1);
+  const roundWeight = fatCover * fatRounding;
   const f = mapBodyFatToFactor(bodyFat);
   const fatExtra = Math.max(0, f - 1.0);
   const mDelta = mapMuscleMassToDelta(muscleMass);
@@ -760,17 +763,16 @@ export function buildEnvelopedSkinSurface(
   const shinDirL = makeDir(kneeL, ankleL);
   const shinDirR = makeDir(kneeR, ankleR);
 
-  // Muscle relief fades smoothly as subcutaneous body fat rises for uniform coverage
+  // Muscle relief fades smoothly as subcutaneous body fat rises and fatRounding increases
+  const baseReliefFade = clamp(1.0 - Math.max(0, bodyFat - 0.15) * 0.28, 0.45, 1.0);
   const reliefStrength =
     options.includeMuscleRelief === false
       ? 0
-      : clamp(1.0 - Math.max(0, bodyFat - 0.08) * 1.15, 0.10, 1.0);
-  const kFasciaTorso = clamp(0.024 + fatExtra * 0.014, 0.020, 0.048);
-  const kFasciaLimb = clamp(0.018 + fatExtra * 0.011, 0.015, 0.036);
+      : clamp(baseReliefFade * (1.0 - roundWeight * 1.15), 0, 1.0);
+  const kFasciaTorso = clamp(0.024 + fatExtra * 0.014 + roundWeight * 0.014, 0.020, 0.060);
+  const kFasciaLimb = clamp(0.018 + fatExtra * 0.011 + roundWeight * 0.010, 0.015, 0.046);
   const baseDermisTorso = minClearance + 0.002 + Math.max(0, f - 0.62) * 0.005;
   const baseDermisLimb = minClearance + 0.0015 + Math.max(0, f - 0.62) * 0.0035;
-  // Fade regional ellipsoid pad influence down at very high fat so slice envelope stays seamless
-  const padInfluence = 0.22 / (1.0 + fatExtra * 0.72);
 
   const shX = Math.abs(shoulderL[0]);
   const hipY = hipL[1];
@@ -791,11 +793,6 @@ export function buildEnvelopedSkinSurface(
   const legRBox = makeLimbBoxXY(hipR, kneeR, ankleR, legPad);
   const legMaxY = Math.max(legLBox[3], legRBox[3]);
 
-  const torsoPads = fatField.padsByCompartment.torso;
-  const armLPads = fatField.padsByCompartment.armL;
-  const armRPads = fatField.padsByCompartment.armR;
-  const legLPads = fatField.padsByCompartment.legL;
-  const legRPads = fatField.padsByCompartment.legR;
   const adhesions = fatField.adhesions;
 
   const upperArmR = 0.027 * rSc + fatExtra * 0.006;
@@ -805,7 +802,6 @@ export function buildEnvelopedSkinSurface(
     p: Vec3,
     proxy: SkinBranchSDFProxy | undefined,
     grid: MuscleProxyGrid,
-    pads: typeof armLPads,
     sh: Vec3,
     el: Vec3,
     wr: Vec3,
@@ -822,8 +818,6 @@ export function buildEnvelopedSkinSurface(
     if (reliefStrength > 0.01 && mBlended < Infinity) {
       d = smoothMin(dEnv + 0.0065 * reliefStrength, mBlended - baseDermisLimb, kFasciaLimb);
     }
-    const dPad = applyCompartmentFatPads(px, py, pz, d, pads);
-    if (dPad < d) d = d * (1 - padInfluence) + dPad * padInfluence;
     if (mExact < Infinity) d = Math.min(d, mExact - minClearance);
 
     const dWristPlane =
@@ -838,7 +832,6 @@ export function buildEnvelopedSkinSurface(
     p: Vec3,
     proxy: SkinBranchSDFProxy | undefined,
     grid: MuscleProxyGrid,
-    pads: typeof legLPads,
     hip: Vec3,
     knee: Vec3,
     ankle: Vec3,
@@ -855,8 +848,6 @@ export function buildEnvelopedSkinSurface(
     if (reliefStrength > 0.01 && mBlended < Infinity) {
       d = smoothMin(dEnv + 0.007 * reliefStrength, mBlended - baseDermisLimb, kFasciaLimb);
     }
-    const dPad = applyCompartmentFatPads(px, py, pz, d, pads);
-    if (dPad < d) d = d * (1 - padInfluence) + dPad * padInfluence;
     if (mExact < Infinity) d = Math.min(d, mExact - minClearance);
 
     const dAnklePlane =
@@ -869,17 +860,17 @@ export function buildEnvelopedSkinSurface(
   const perineumMid: Vec3 = [0, hipY - 0.052, -0.002 + fatExtra * 0.004];
   const perineumR = 0.034 * sf.pelvisScaleX + Math.min(fatExtra, 2.4) * 0.007;
 
-  // Distinct bilateral anatomical gluteal cheek lobes (0% -> 200% fat)
-  const gluteX = 0.064 * sf.pelvisScaleX + fatExtra * 0.019;
+  // Distinct bilateral anatomical gluteal cheek lobes, tightly apposed along midline cleft
+  const gluteX = 0.054 * sf.pelvisScaleX + fatExtra * 0.017;
   const gluteY = hipY + 0.016 - Math.min(fatExtra, 2.4) * 0.005;
-  const gluteRx = 0.064 * sf.pelvisScaleX + 0.012 * f + fatExtra * 0.020 + musShift * 0.008;
-  const gluteRy = 0.082 + 0.011 * f + fatExtra * 0.014 + musShift * 0.010;
-  const gluteRz = 0.056 + 0.020 * f + fatExtra * 0.026 + musShift * 0.016;
+  const gluteRx = 0.068 * sf.pelvisScaleX + 0.012 * f + fatExtra * 0.020 + musShift * 0.010;
+  const gluteRy = 0.082 + 0.011 * f + fatExtra * 0.014 + musShift * 0.012;
+  const gluteRz = 0.058 + 0.020 * f + fatExtra * 0.026 + musShift * 0.018;
   const gluteCenterZ = (torsoSlices ? evalTorsoSliceCenterZ(gluteY, torsoSlices) : -0.012)
     - (0.048 + 0.015 * f + fatExtra * 0.017 + musShift * 0.010);
   const kGluteTorso = 0.032 + Math.min(fatExtra, 2.2) * 0.020;
-  const cleftHalfW = 0.028 + Math.min(fatExtra, 2.2) * 0.008;
-  const cleftDepth = 0.020 + 0.006 * Math.max(0, f - 0.62) + Math.min(fatExtra, 2.2) * 0.010;
+  const cleftHalfW = 0.010 + Math.min(fatExtra, 2.2) * 0.004;
+  const cleftDepth = 0.018 + 0.005 * Math.max(0, f - 0.62) + Math.min(fatExtra, 2.2) * 0.008;
   const spineHalfW = 0.032 + Math.min(fatExtra, 2.2) * 0.008;
   const spineDepth = 0.0065 + Math.min(fatExtra, 2.2) * 0.0035;
   const infraGluteY = gluteY - gluteRy * 0.80;
@@ -919,11 +910,6 @@ export function buildEnvelopedSkinSurface(
       d = smoothMin(dEnv + 0.0085 * reliefStrength, mBlended - baseDermisTorso, kFasciaTorso);
     }
 
-    if (padInfluence > 0.02) {
-      const dPad = applyCompartmentFatPads(px, py, pz, d, torsoPads);
-      if (dPad < d) d = d * (1 - padInfluence) + dPad * padInfluence;
-    }
-
     // Surface-tracking posterior midline furrow (intergluteal cleft + lumbar/spinal groove)
     // Applies directly on posterior skin at ALL bodyFat levels (never buried inside at 142%–200%).
     const postWeight = smoothstep01(sliceCz - 0.01, sliceCz - 0.065, pz);
@@ -935,7 +921,7 @@ export function buildEnvelopedSkinSurface(
         (1.0 - smoothstep01(hipY + 0.048, hipY + 0.112, py));
       if (cleftEnvY > 0.001 && ax < cleftHalfW * 2.6) {
         const u = ax / cleftHalfW;
-        d += cleftDepth * Math.exp(-u * u * 1.45) * cleftEnvY * postWeight;
+        d += cleftDepth * Math.exp(-u * u * 2.55) * cleftEnvY * postWeight;
       }
       // Subtle spinal / lumbar midline furrow above the sacrum
       const spineEnvY =
@@ -960,15 +946,15 @@ export function buildEnvelopedSkinSurface(
 
     const crease = evalAdhesionCreaseDepth(px, py, pz, adhesions, 'torso');
     if (crease > 0 && pz >= sliceCz) {
-      d += crease * 0.55;
+      d += crease * 0.55 * (1.0 - roundWeight * 0.65);
     }
 
     if (mExact < Infinity) d = Math.min(d, mExact - minClearance);
     return smoothMax(d, py - neckCut[1], 0.004);
   };
 
-  const kLegMax = 0.036 + Math.min(fatExtra, 1.5) * 0.012;
-  const kArmMax = 0.026 + Math.min(fatExtra, 1.5) * 0.010;
+  const kLegMax = 0.042 + Math.min(fatExtra, 1.8) * 0.016;
+  const kArmMax = 0.042 + Math.min(fatExtra, 1.8) * 0.022;
 
   const evalFullSkinSDF = (p: Vec3): number => {
     const px = p[0], py = p[1], pz = p[2];
@@ -980,8 +966,8 @@ export function buildEnvelopedSkinSurface(
     if (py <= legMaxY) {
       const inLegL = px >= legLBox[0] && px <= legLBox[2] && py >= legLBox[1] && py <= legLBox[3];
       const inLegR = px >= legRBox[0] && px <= legRBox[2] && py >= legRBox[1] && py <= legRBox[3];
-      const dLegL = inLegL ? evalLeg(p, proxyLegL, muscleGrids.legL, legLPads, hipL, kneeL, ankleL, shinDirL) : Infinity;
-      const dLegR = inLegR ? evalLeg(p, proxyLegR, muscleGrids.legR, legRPads, hipR, kneeR, ankleR, shinDirR) : Infinity;
+      const dLegL = inLegL ? evalLeg(p, proxyLegL, muscleGrids.legL, hipL, kneeL, ankleL, shinDirL) : Infinity;
+      const dLegR = inLegR ? evalLeg(p, proxyLegR, muscleGrids.legR, hipR, kneeR, ankleR, shinDirR) : Infinity;
       const legIsL = dLegL <= dLegR;
       const dLegs = legIsL ? dLegL : dLegR;
       if (dBody === Infinity) {
@@ -998,7 +984,7 @@ export function buildEnvelopedSkinSurface(
       if (py < hipY + 0.10 && py > hipY - 0.14 && xAbs <= torsoMaxX) {
         const crossCrease = evalAdhesionCreaseDepth(px, py, pz, adhesions);
         if (crossCrease > 0) {
-          dBody += crossCrease * 0.42;
+          dBody += crossCrease * 0.42 * (1.0 - roundWeight * 0.55);
           if (_torsoExactMuscle < Infinity) {
             dBody = Math.min(dBody, _torsoExactMuscle - minClearance);
           }
@@ -1009,8 +995,8 @@ export function buildEnvelopedSkinSurface(
     const inArmL = px >= armLBox[0] && px <= armLBox[2] && py >= armLBox[1] && py <= armLBox[3];
     const inArmR = px >= armRBox[0] && px <= armRBox[2] && py >= armRBox[1] && py <= armRBox[3];
     if (inArmL || inArmR) {
-      const dArmL = inArmL ? evalArm(p, proxyArmL, muscleGrids.armL, armLPads, shoulderL, elbowL, wristL, wristDirL) : Infinity;
-      const dArmR = inArmR ? evalArm(p, proxyArmR, muscleGrids.armR, armRPads, shoulderR, elbowR, wristR, wristDirR) : Infinity;
+      const dArmL = inArmL ? evalArm(p, proxyArmL, muscleGrids.armL, shoulderL, elbowL, wristL, wristDirL) : Infinity;
+      const dArmR = inArmR ? evalArm(p, proxyArmR, muscleGrids.armR, shoulderR, elbowR, wristR, wristDirR) : Infinity;
       const armIsL = dArmL <= dArmR;
       const dArm = armIsL ? dArmL : dArmR;
       if (dBody === Infinity) {
@@ -1019,8 +1005,8 @@ export function buildEnvelopedSkinSurface(
         const sh = armIsL ? shoulderL : shoulderR;
         const ud = armIsL ? upperDirL : upperDirR;
         const uArm = (px - sh[0]) * ud[0] + (py - sh[1]) * ud[1] + (pz - sh[2]) * ud[2];
-        const tArm = 1 - clamp((uArm - 0.008) / 0.088, 0, 1);
-        const yArmT = clamp((py - (sh[1] - 0.088 - Math.min(fatExtra, 1.5) * 0.010)) / 0.068, 0, 1);
+        const tArm = 1 - clamp((uArm - 0.008) / 0.125, 0, 1);
+        const yArmT = clamp((py - (sh[1] - 0.125 - Math.min(fatExtra, 1.8) * 0.018)) / 0.110, 0, 1);
         const kArm =
           kArmMax *
           (tArm * tArm * (3 - 2 * tArm)) *
@@ -1044,10 +1030,6 @@ export function buildEnvelopedSkinSurface(
     if (v[2] + margin > bMax[2]) bMax[2] = v[2] + margin;
   };
   for (let i = 0; i < joints.length; i++) expand(joints[i].position, 0.09 + fatExtra * 0.035);
-  for (let i = 0; i < fatField.allPads.length; i++) {
-    const pad = fatField.allPads[i];
-    expand(pad.center, Math.max(pad.radii[0], pad.radii[1], pad.radii[2]) + 0.04);
-  }
   for (let i = 0; i < muscleProxies.length; i++) {
     const pr = muscleProxies[i];
     if (pr.min[0] - 0.035 < bMin[0]) bMin[0] = pr.min[0] - 0.035;
@@ -1087,7 +1069,7 @@ export function buildEnvelopedSkinSurface(
         Math.round(clamp(spanY / targetPitch, 86, 108)),
         Math.round(clamp(spanZ / targetPitch, 36, 62)),
       ];
-  const taubinPasses = options.smoothingIterations ?? 7;
+  const taubinPasses = Math.min(20, Math.round((options.smoothingIterations ?? 7) + roundWeight * 7));
 
   // Skip 4x finite-difference Newton projection: edge-crossing Surface Nets + volume-preserving Taubin
   // is already sub-millimeter accurate and avoids ~50,000 extra full-SDF evaluations.
@@ -1141,6 +1123,7 @@ export function buildEnvelopedSkinSurface(
     const uShin = (x - knee[0]) * sDir[0] + (y - knee[1]) * sDir[1] + (z - knee[2]) * sDir[2];
     const hipCreaseY = getHipCreaseY(vp);
 
+    const isMedialGluteBack = z < hip[2] - 0.015 && Math.abs(x) < 0.046 && y > hip[1] - 0.095;
     if (
       dArmAxis < dTorsoAxis &&
       dArmAxis < dLegAxis &&
@@ -1155,6 +1138,7 @@ export function buildEnvelopedSkinSurface(
         vertexZones[v] = isLeft ? SKIN_ZONE_UPPER_ARM_L : SKIN_ZONE_UPPER_ARM_R;
       }
     } else if (
+      !isMedialGluteBack &&
       dLegAxis < dTorsoAxis &&
       dLegAxis < dArmAxis &&
       (uLeg > -0.045 || y < hipCreaseY - 0.016)

@@ -44,8 +44,8 @@ export function inferAnatomyParams(
   const bicep = muscles.find((m) => m.id === 'bicep_L') ?? muscles[0];
   if (bicep && bicep.stations && bicep.stations.length >= 2) {
     const r0 = bicep.stations[1].radii[0];
-    const scale = clamp(r0 / 0.021, 0.60, 2.36);
-    const delta = scale <= 1.0 ? 1.0 + (scale - 1.0) / 0.46 : 1.0 + (scale - 1.0) / 0.62;
+    const scale = clamp(r0 / 0.021, 0.60, 2.92);
+    const delta = scale <= 1.0 ? 1.0 + (scale - 1.0) / 0.46 : 1.0 + (scale - 1.0) / 0.88;
     muscleMass =
       delta <= 1.0
         ? clamp(((delta - 0.18) / 0.82) * 0.10, 0, 0.10)
@@ -57,12 +57,13 @@ export function inferAnatomyParams(
   const waist = torso?.rings.find((r) => r.id === 'waist');
   if (waist) {
     const mDelta = mapMuscleMassToDelta(muscleMass);
+    const mBase = Math.min(1.0, mDelta);
     const musShift = Math.max(0, mDelta - 1.0);
-    const rem = waist.radii[0] - 0.058 - 0.011 * mDelta - 0.017 * musShift;
+    const rem = waist.radii[0] - 0.058 - 0.011 * mBase - 0.024 * musShift;
     const f =
-      rem <= 0.048
-        ? clamp(rem / 0.048, 0.62, 1.0)
-        : clamp(1.0 + (rem - 0.048) / (0.048 + 0.078), 1.0, 3.3);
+      rem <= 0.044
+        ? clamp(rem / 0.044, 0.62, 1.0)
+        : clamp(1.0 + (rem - 0.044) / (0.044 + 0.062), 1.0, 3.3);
     bodyFat =
       f <= 1.0
         ? clamp(((f - 0.62) / 0.38) * 0.10, 0, 0.10)

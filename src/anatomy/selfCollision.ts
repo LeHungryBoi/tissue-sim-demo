@@ -438,6 +438,7 @@ export function applySurfaceCreaseAndSelfCollision(
   positions: Float32Array,
   indices: Uint32Array,
   isFascia = false,
+  restPositions?: Float32Array,
 ): void {
   const vCount = skinZones.length;
   if (vCount === 0 || positions.length < vCount * 3) return;
@@ -584,5 +585,68 @@ export function applySurfaceCreaseAndSelfCollision(
     positions[v3] = px;
     positions[v3 + 1] = py;
     positions[v3 + 2] = pz;
+  }
+
+  // 3. Posed pelvic-frame gluteal cleft clamp: prevents opposite thigh swing from prying cheeks apart
+  if (!isFascia && restPositions && restPositions.length >= vCount * 3) {
+    let rX = ctx.hipL[0] - ctx.hipR[0];
+    let rY = ctx.hipL[1] - ctx.hipR[1];
+    let rZ = ctx.hipL[2] - ctx.hipR[2];
+    const rLen = Math.hypot(rX, rY, rZ) || 1;
+    rX /= rLen; rY /= rLen; rZ /= rLen;
+
+    let uX = ctx.thorax[0] - ctx.pelvis[0];
+    let uY = ctx.thorax[1] - ctx.pelvis[1];
+    let uZ = ctx.thorax[2] - ctx.pelvis[2];
+    const ur = uX * rX + uY * rY + uZ * rZ;
+    uX -= ur * rX; uY -= ur * rY; uZ -= ur * rZ;
+    const uLen = Math.hypot(uX, uY, uZ) || 1;
+    uX /= uLen; uY /= uLen; uZ /= uLen;
+
+    const fX = rY * uZ - rZ * uY;
+    const fY = rZ * uX - rX * uZ;
+    const fZ = rX * uY - rY * uX;
+
+    const midHipX = (ctx.hipL[0] + ctx.hipR[0]) * 0.5;
+    const midHipY = (ctx.hipL[1] + ctx.hipR[1]) * 0.5;
+    const midHipZ = (ctx.hipL[2] + ctx.hipR[2]) * 0.5;
+    const pelX = ctx.pelvis[0];
+    const pelY = ctx.pelvis[1];
+    const pelZ = ctx.pelvis[2];
+
+    for (let v = 0; v < vCount; v++) {
+      const v3 = v * 3;
+      const restX = restPositions[v3];
+      const absRestX = restX < 0 ? -restX : restX;
+      if (absRestX >= 0.068 || restPositions[v3 + 2] >= -0.020) continue;
+
+      const px = positions[v3];
+      const py = positions[v3 + 1];
+      const pz = positions[v3 + 2];
+
+      const dxH = px - midHipX;
+      const dyH = py - midHipY;
+      const dzH = pz - midHipZ;
+      const posedZ = dxH * fX + dyH * fY + dzH * fZ;
+      if (posedZ >= -0.010) continue;
+
+      const posedY = (px - pelX) * uX + (py - pelY) * uY + (pz - pelZ) * uZ;
+      if (posedY <= -0.15 || posedY >= 0.045) continue;
+
+      const posedX = dxH * rX + dyH * rY + dzH * rZ;
+      const restSign = restX >= 0 ? 1 : -1;
+      const signedX = posedX * restSign;
+      const maxX = Math.max(0.002, absRestX + 0.0006);
+      const targetSignedX = clamp(signedX, 0.001, maxX);
+      const deltaSigned = targetSignedX - signedX;
+      if (Math.abs(deltaSigned) <= 1e-6) continue;
+
+      const latFade = clamp(1.0 - (absRestX - 0.032) / 0.036, 0, 1);
+      const yFade = clamp((posedY + 0.15) / 0.035, 0, 1) * clamp((0.045 - posedY) / 0.030, 0, 1);
+      const corr = deltaSigned * restSign * latFade * yFade;
+      positions[v3] = px + rX * corr;
+      positions[v3 + 1] = py + rY * corr;
+      positions[v3 + 2] = pz + rZ * corr;
+    }
   }
 }

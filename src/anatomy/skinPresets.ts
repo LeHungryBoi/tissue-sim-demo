@@ -60,6 +60,7 @@ export function createDefaultSkinBranches(
   bodyFat = 0.10,
   muscleMass = 0.10,
   skeletonScale = 1.0,
+  fatRounding = 0.85,
 ): SkinBranch[] {
   const f = mapBodyFatToFactor(bodyFat);
   const mDelta = mapMuscleMassToDelta(muscleMass);
@@ -67,6 +68,10 @@ export function createDefaultSkinBranches(
 
   const fatExtra = frame.fatExtra;
   const musShift = frame.musShift;
+  const fatCover = Math.min(1, Math.max(0, (bodyFat - 0.10) / 0.55));
+  const roundWeight = fatCover * Math.min(1, Math.max(0, fatRounding));
+  // As adipose tissue increases, fat rounds over sharp muscular shelves without losing baseline girth
+  const mRelief = 1.0 - roundWeight * 0.72;
   // Use mBase (<= 1.0) for 0%->10% slimming only; above 10% use tight musShift so skinEnvelope wraps
   // the real 219 scaled muscles 1:1 instead of double-counting into an empty outer air balloon.
   const mBase = Math.min(1.0, mDelta);
@@ -89,10 +94,10 @@ export function createDefaultSkinBranches(
         axis: [0, 1, 0],
         frontRef: [0, 0, 1],
         radii: [
-          0.066 + 0.022 * f + 0.006 * mBase + 0.022 * fatExtra + 0.004 * musShift,
-          0.072 + 0.020 * f + 0.009 * mBase + 0.026 * fatExtra + 0.006 * musShift,
-          0.102 + 0.018 * f + 0.009 * mBase + 0.024 * fatExtra + 0.006 * musShift,
-          0.102 + 0.018 * f + 0.009 * mBase + 0.024 * fatExtra + 0.006 * musShift,
+          0.066 + 0.022 * f + 0.006 * mBase + 0.022 * fatExtra + 0.007 * musShift,
+          0.072 + 0.020 * f + 0.009 * mBase + 0.026 * fatExtra + 0.009 * musShift,
+          0.102 + 0.018 * f + 0.009 * mBase + 0.024 * fatExtra + 0.010 * musShift,
+          0.102 + 0.018 * f + 0.009 * mBase + 0.024 * fatExtra + 0.010 * musShift,
         ],
       },
       withDiagRing({
@@ -102,10 +107,10 @@ export function createDefaultSkinBranches(
         axis: [0, 1, 0],
         frontRef: [0, 0, 1],
         radii: [
-          0.066 + 0.028 * f + 0.009 * mBase + 0.050 * fatExtra + 0.006 * musShift,
-          0.078 + 0.026 * f + 0.013 * mBase + 0.042 * fatExtra + 0.010 * musShift,
-          0.124 + 0.026 * f + 0.013 * mBase + 0.036 * fatExtra + 0.008 * musShift,
-          0.124 + 0.026 * f + 0.013 * mBase + 0.036 * fatExtra + 0.008 * musShift,
+          0.066 + 0.028 * f + 0.009 * mBase + 0.050 * fatExtra + 0.018 * musShift,
+          0.078 + 0.026 * f + 0.013 * mBase + 0.042 * fatExtra + 0.015 * musShift,
+          0.124 + 0.026 * f + 0.013 * mBase + 0.036 * fatExtra + 0.014 * musShift,
+          0.124 + 0.026 * f + 0.013 * mBase + 0.036 * fatExtra + 0.014 * musShift,
         ],
       }),
       withDiagRing({
@@ -115,10 +120,10 @@ export function createDefaultSkinBranches(
         axis: [0, 1, 0],
         frontRef: [0, 0, 1],
         radii: [
-          0.064 + 0.040 * f + 0.010 * mBase + 0.064 * fatExtra + 0.009 * musShift,
-          0.078 + 0.026 * f + 0.014 * mBase + 0.034 * fatExtra + 0.009 * musShift,
-          0.116 + 0.025 * f + 0.012 * mBase + 0.034 * fatExtra + 0.006 * musShift,
-          0.116 + 0.025 * f + 0.012 * mBase + 0.034 * fatExtra + 0.006 * musShift,
+          0.064 + 0.040 * f + 0.010 * mBase + 0.064 * fatExtra + (0.010 + 0.012 * mRelief) * musShift,
+          0.078 + 0.026 * f + 0.014 * mBase + 0.034 * fatExtra + 0.016 * musShift,
+          0.116 + 0.025 * f + 0.012 * mBase + 0.034 * fatExtra + 0.018 * musShift,
+          0.116 + 0.025 * f + 0.012 * mBase + 0.034 * fatExtra + 0.018 * musShift,
         ],
       }),
       withDiagRing({
@@ -128,10 +133,10 @@ export function createDefaultSkinBranches(
         axis: [0, 1, 0],
         frontRef: [0, 0, 1],
         radii: [
-          0.058 + 0.044 * f + 0.011 * mBase + 0.062 * fatExtra + 0.010 * musShift,
-          0.076 + 0.026 * f + 0.015 * mBase + 0.034 * fatExtra + 0.010 * musShift,
-          0.110 + 0.023 * f + 0.012 * mBase + 0.024 * fatExtra + 0.008 * musShift,
-          0.110 + 0.023 * f + 0.012 * mBase + 0.024 * fatExtra + 0.008 * musShift,
+          0.058 + 0.044 * f + 0.011 * mBase + 0.062 * fatExtra + 0.024 * musShift,
+          0.076 + 0.026 * f + 0.015 * mBase + 0.034 * fatExtra + 0.020 * musShift,
+          0.110 + 0.023 * f + 0.012 * mBase + 0.024 * fatExtra + 0.022 * musShift,
+          0.110 + 0.023 * f + 0.012 * mBase + 0.024 * fatExtra + 0.022 * musShift,
         ],
       }),
       withDiagRing({
@@ -141,36 +146,36 @@ export function createDefaultSkinBranches(
         axis: [0, 1, 0],
         frontRef: [0, 0, 1],
         radii: [
-          0.072 + 0.036 * f + 0.018 * mBase + 0.046 * fatExtra + 0.014 * musShift,
-          0.082 + 0.026 * f + 0.020 * mBase + 0.030 * fatExtra + 0.014 * musShift,
-          0.114 + 0.020 * f + 0.014 * mBase + 0.016 * fatExtra + 0.009 * musShift,
-          0.114 + 0.020 * f + 0.014 * mBase + 0.016 * fatExtra + 0.009 * musShift,
+          0.072 + 0.036 * f + 0.018 * mBase + 0.046 * fatExtra + (0.007 + 0.011 * mRelief) * musShift,
+          0.082 + 0.026 * f + 0.020 * mBase + 0.030 * fatExtra + 0.016 * musShift,
+          0.114 + 0.020 * f + 0.014 * mBase + 0.018 * fatExtra + 0.015 * musShift,
+          0.114 + 0.020 * f + 0.014 * mBase + 0.018 * fatExtra + 0.015 * musShift,
         ],
       }),
       withDiagRing({
         id: 'chest',
         label: 'Chest & Pectorals Ring',
-        center: [0, 1.245, -0.004 + fatExtra * 0.004 + musShift * 0.004],
+        center: [0, 1.245, -0.004 + fatExtra * 0.004 + musShift * 0.004 * mRelief],
         axis: [0, 1, 0],
         frontRef: [0, 0, 1],
         radii: [
-          0.084 + 0.032 * f + 0.024 * mBase + 0.044 * fatExtra + 0.014 * musShift,
-          0.088 + 0.024 * f + 0.022 * mBase + 0.026 * fatExtra + 0.014 * musShift,
-          0.122 + 0.018 * f + 0.014 * mBase + 0.018 * fatExtra + 0.012 * musShift,
-          0.122 + 0.018 * f + 0.014 * mBase + 0.018 * fatExtra + 0.012 * musShift,
+          0.084 + 0.032 * f + 0.024 * mBase + 0.044 * fatExtra + (0.005 + 0.013 * mRelief) * musShift,
+          0.088 + 0.024 * f + 0.022 * mBase + 0.026 * fatExtra + (0.006 + 0.009 * mRelief) * musShift,
+          0.122 + 0.018 * f + 0.014 * mBase + 0.020 * fatExtra + 0.012 * musShift,
+          0.122 + 0.018 * f + 0.014 * mBase + 0.020 * fatExtra + 0.012 * musShift,
         ],
       }),
       withDiagRing({
         id: 'upperChest',
         label: 'Upper Chest & Axilla Ring',
-        center: [0, 1.320, -0.008 + musShift * 0.003],
+        center: [0, 1.320, -0.008 + musShift * 0.003 * mRelief],
         axis: [0, 1, 0],
         frontRef: [0, 0, 1],
         radii: [
-          0.082 + 0.024 * f + 0.022 * mBase + 0.034 * fatExtra + 0.012 * musShift,
-          0.088 + 0.018 * f + 0.019 * mBase + 0.022 * fatExtra + 0.012 * musShift,
-          0.126 + 0.014 * f + 0.014 * mBase + 0.010 * fatExtra + 0.015 * musShift,
-          0.126 + 0.014 * f + 0.014 * mBase + 0.010 * fatExtra + 0.015 * musShift,
+          0.082 + 0.024 * f + 0.022 * mBase + 0.036 * fatExtra + (0.004 + 0.010 * mRelief) * musShift,
+          0.088 + 0.018 * f + 0.019 * mBase + 0.024 * fatExtra + (0.005 + 0.008 * mRelief) * musShift,
+          0.126 + 0.014 * f + 0.014 * mBase + 0.016 * fatExtra + 0.012 * musShift,
+          0.126 + 0.014 * f + 0.014 * mBase + 0.016 * fatExtra + 0.012 * musShift,
         ],
       }),
       {
@@ -180,23 +185,23 @@ export function createDefaultSkinBranches(
         axis: [0, 1, 0],
         frontRef: [0, 0, 1],
         radii: [
-          0.064 + 0.015 * f + 0.014 * mBase + 0.024 * fatExtra + 0.009 * musShift,
-          0.082 + 0.015 * f + 0.016 * mBase + 0.022 * fatExtra + 0.010 * musShift,
-          0.144 + 0.014 * f + 0.018 * mBase + 0.024 * fatExtra + 0.022 * musShift,
-          0.144 + 0.014 * f + 0.018 * mBase + 0.024 * fatExtra + 0.022 * musShift,
+          0.064 + 0.015 * f + 0.014 * mBase + 0.030 * fatExtra + (0.003 + 0.007 * mRelief) * musShift,
+          0.082 + 0.015 * f + 0.016 * mBase + 0.028 * fatExtra + (0.004 + 0.007 * mRelief) * musShift,
+          0.144 + 0.014 * f + 0.018 * mBase + 0.032 * fatExtra + 0.020 * musShift,
+          0.144 + 0.014 * f + 0.018 * mBase + 0.032 * fatExtra + 0.020 * musShift,
         ],
       },
       {
         id: 'trapsSlope',
         label: 'Upper Trapezius Slope',
-        center: [0, 1.428 + musShift * 0.004, -0.022],
+        center: [0, 1.428 + musShift * 0.004 * (0.4 + 0.6 * mRelief), -0.022],
         axis: [0, 1, 0],
         frontRef: [0, 0, 1],
         radii: [
-          0.048 + 0.012 * f + 0.011 * mBase + 0.014 * fatExtra + 0.007 * musShift,
-          0.072 + 0.014 * f + 0.014 * mBase + 0.016 * fatExtra + 0.009 * musShift,
-          0.108 + 0.014 * f + 0.017 * mBase + 0.024 * fatExtra + 0.018 * musShift,
-          0.108 + 0.014 * f + 0.017 * mBase + 0.024 * fatExtra + 0.018 * musShift,
+          0.048 + 0.012 * f + 0.011 * mBase + 0.016 * fatExtra + (0.003 + 0.005 * mRelief) * musShift,
+          0.072 + 0.014 * f + 0.014 * mBase + 0.018 * fatExtra + (0.004 + 0.006 * mRelief) * musShift,
+          0.108 + 0.014 * f + 0.017 * mBase + 0.024 * fatExtra + (0.006 + 0.012 * mRelief) * musShift,
+          0.108 + 0.014 * f + 0.017 * mBase + 0.024 * fatExtra + (0.006 + 0.012 * mRelief) * musShift,
         ],
       },
       {
@@ -234,17 +239,17 @@ export function createDefaultSkinBranches(
       id: 'armSocket_L',
       label: 'Left Shoulder Cap',
       center: [
-        0.172 + getArmAxisOffsetX(1.356, frame) * 0.90 + fatExtra * 0.002,
-        1.356 - musShift * 0.002 - fatExtra * 0.002,
+        0.172 + getArmAxisOffsetX(1.364, frame) * 0.90 + fatExtra * 0.004,
+        1.364 - musShift * 0.002 - fatExtra * 0.001,
         -0.022,
       ],
       axis: [0.258, -0.966, 0],
       frontRef: [0, 0, 1],
       radii: [
-        (0.044 + 0.010 * f + 0.011 * mBase + 0.014 * fatExtra + 0.005 * musShift) * skLimbR,
-        (0.048 + 0.011 * f + 0.011 * mBase + 0.014 * fatExtra + 0.005 * musShift) * skLimbR,
-        (0.038 + 0.006 * f + 0.007 * mBase + 0.006 * fatExtra + 0.003 * musShift) * skLimbR,
-        (0.038 + 0.007 * f + 0.008 * mBase + 0.010 * fatExtra + 0.005 * musShift) * skLimbR,
+        (0.044 + 0.010 * f + 0.011 * mBase + 0.025 * fatExtra + (0.006 + 0.005 * mRelief) * musShift) * skLimbR,
+        (0.048 + 0.011 * f + 0.011 * mBase + 0.025 * fatExtra + (0.006 + 0.005 * mRelief) * musShift) * skLimbR,
+        (0.038 + 0.006 * f + 0.007 * mBase + 0.024 * fatExtra + 0.007 * musShift) * skLimbR,
+        (0.038 + 0.007 * f + 0.008 * mBase + 0.024 * fatExtra + 0.011 * musShift) * skLimbR,
       ],
     },
     {
@@ -254,10 +259,10 @@ export function createDefaultSkinBranches(
       axis: [0.258, -0.966, 0],
       frontRef: [0, 0, 1],
       radii: [
-        (0.046 + 0.011 * f + 0.013 * mBase + 0.016 * fatExtra + 0.007 * musShift) * skLimbR,
-        (0.050 + 0.012 * f + 0.013 * mBase + 0.016 * fatExtra + 0.007 * musShift) * skLimbR,
-        (0.035 + 0.005 * f + 0.007 * mBase + 0.006 * fatExtra + 0.003 * musShift) * skLimbR,
-        (0.042 + 0.009 * f + 0.011 * mBase + 0.012 * fatExtra + 0.007 * musShift) * skLimbR,
+        (0.046 + 0.011 * f + 0.013 * mBase + 0.022 * fatExtra + (0.008 + 0.007 * mRelief) * musShift) * skLimbR,
+        (0.050 + 0.012 * f + 0.013 * mBase + 0.022 * fatExtra + (0.008 + 0.007 * mRelief) * musShift) * skLimbR,
+        (0.035 + 0.005 * f + 0.007 * mBase + 0.024 * fatExtra + 0.008 * musShift) * skLimbR,
+        (0.042 + 0.009 * f + 0.011 * mBase + 0.022 * fatExtra + 0.014 * musShift) * skLimbR,
       ],
     },
     {
@@ -267,10 +272,10 @@ export function createDefaultSkinBranches(
       axis: [0.258, -0.966, 0],
       frontRef: [0, 0, 1],
       radii: [
-        (0.050 + 0.012 * f + 0.016 * mBase + 0.020 * fatExtra + 0.008 * musShift) * skLimbR,
-        (0.054 + 0.013 * f + 0.016 * mBase + 0.022 * fatExtra + 0.008 * musShift) * skLimbR,
-        (0.033 + 0.005 * f + 0.006 * mBase + 0.004 * fatExtra + 0.003 * musShift) * skLimbR,
-        (0.042 + 0.010 * f + 0.012 * mBase + 0.020 * fatExtra + 0.007 * musShift) * skLimbR,
+        (0.050 + 0.012 * f + 0.016 * mBase + 0.017 * fatExtra + (0.010 + 0.012 * mRelief) * musShift) * skLimbR,
+        (0.054 + 0.013 * f + 0.016 * mBase + 0.018 * fatExtra + (0.010 + 0.012 * mRelief) * musShift) * skLimbR,
+        (0.033 + 0.005 * f + 0.006 * mBase + 0.020 * fatExtra + 0.010 * musShift) * skLimbR,
+        (0.042 + 0.010 * f + 0.012 * mBase + 0.020 * fatExtra + 0.018 * musShift) * skLimbR,
       ],
     },
     {
@@ -280,10 +285,10 @@ export function createDefaultSkinBranches(
       axis: [0.23, -0.96, 0.14],
       frontRef: [0, 0, 1],
       radii: [
-        (0.040 + 0.010 * f + 0.010 * mBase + 0.020 * fatExtra + 0.003 * musShift) * skLimbR,
-        (0.041 + 0.010 * f + 0.010 * mBase + 0.020 * fatExtra + 0.003 * musShift) * skLimbR,
-        (0.036 + 0.008 * f + 0.008 * mBase + 0.013 * fatExtra + 0.003 * musShift) * skLimbR,
-        (0.038 + 0.009 * f + 0.009 * mBase + 0.020 * fatExtra + 0.003 * musShift) * skLimbR,
+        (0.040 + 0.010 * f + 0.010 * mBase + 0.022 * fatExtra + 0.010 * musShift) * skLimbR,
+        (0.041 + 0.010 * f + 0.010 * mBase + 0.022 * fatExtra + 0.010 * musShift) * skLimbR,
+        (0.036 + 0.008 * f + 0.008 * mBase + 0.021 * fatExtra + 0.008 * musShift) * skLimbR,
+        (0.038 + 0.009 * f + 0.009 * mBase + 0.022 * fatExtra + 0.010 * musShift) * skLimbR,
       ],
     },
     {
@@ -293,10 +298,10 @@ export function createDefaultSkinBranches(
       axis: [0.22, -0.96, 0.16],
       frontRef: [0, 0, 1],
       radii: [
-        (0.038 + 0.009 * f + 0.012 * mBase + 0.014 * fatExtra + 0.005 * musShift) * skLimbR,
-        (0.040 + 0.009 * f + 0.012 * mBase + 0.014 * fatExtra + 0.005 * musShift) * skLimbR,
-        (0.036 + 0.008 * f + 0.010 * mBase + 0.010 * fatExtra + 0.004 * musShift) * skLimbR,
-        (0.040 + 0.009 * f + 0.012 * mBase + 0.016 * fatExtra + 0.005 * musShift) * skLimbR,
+        (0.038 + 0.009 * f + 0.012 * mBase + 0.016 * fatExtra + (0.008 + 0.008 * mRelief) * musShift) * skLimbR,
+        (0.040 + 0.009 * f + 0.012 * mBase + 0.016 * fatExtra + (0.008 + 0.008 * mRelief) * musShift) * skLimbR,
+        (0.036 + 0.008 * f + 0.010 * mBase + 0.015 * fatExtra + 0.013 * musShift) * skLimbR,
+        (0.040 + 0.009 * f + 0.012 * mBase + 0.017 * fatExtra + 0.015 * musShift) * skLimbR,
       ],
     },
     {
@@ -306,10 +311,10 @@ export function createDefaultSkinBranches(
       axis: [0.22, -0.96, 0.16],
       frontRef: [0, 0, 1],
       radii: [
-        (0.028 + 0.006 * f + 0.008 * mBase + 0.008 * fatExtra + 0.002 * musShift) * skLimbR,
-        (0.029 + 0.006 * f + 0.008 * mBase + 0.008 * fatExtra + 0.002 * musShift) * skLimbR,
-        (0.030 + 0.006 * f + 0.007 * mBase + 0.006 * fatExtra + 0.002 * musShift) * skLimbR,
-        (0.032 + 0.006 * f + 0.007 * mBase + 0.008 * fatExtra + 0.002 * musShift) * skLimbR,
+        (0.028 + 0.006 * f + 0.008 * mBase + 0.010 * fatExtra + 0.007 * musShift) * skLimbR,
+        (0.029 + 0.006 * f + 0.008 * mBase + 0.010 * fatExtra + 0.007 * musShift) * skLimbR,
+        (0.030 + 0.006 * f + 0.007 * mBase + 0.008 * fatExtra + 0.007 * musShift) * skLimbR,
+        (0.032 + 0.006 * f + 0.007 * mBase + 0.010 * fatExtra + 0.007 * musShift) * skLimbR,
       ],
     },
     {
@@ -319,10 +324,10 @@ export function createDefaultSkinBranches(
       axis: [0.22, -0.96, 0.16],
       frontRef: [0, 0, 1],
       radii: [
-        (0.023 + 0.004 * f + 0.004 * mBase + 0.004 * fatExtra + 0.001 * musShift) * skLimbR,
-        (0.023 + 0.004 * f + 0.004 * mBase + 0.004 * fatExtra + 0.001 * musShift) * skLimbR,
-        (0.027 + 0.004 * f + 0.004 * mBase + 0.004 * fatExtra + 0.001 * musShift) * skLimbR,
-        (0.027 + 0.004 * f + 0.004 * mBase + 0.004 * fatExtra + 0.001 * musShift) * skLimbR,
+        (0.023 + 0.004 * f + 0.004 * mBase + 0.005 * fatExtra + 0.003 * musShift) * skLimbR,
+        (0.023 + 0.004 * f + 0.004 * mBase + 0.005 * fatExtra + 0.003 * musShift) * skLimbR,
+        (0.027 + 0.004 * f + 0.004 * mBase + 0.005 * fatExtra + 0.003 * musShift) * skLimbR,
+        (0.027 + 0.004 * f + 0.004 * mBase + 0.005 * fatExtra + 0.003 * musShift) * skLimbR,
       ],
       isCutoff: true,
     },
@@ -337,10 +342,10 @@ export function createDefaultSkinBranches(
       axis: [-0.025, -1, 0],
       frontRef: [0, 0, 1],
       radii: [
-        (0.064 + 0.025 * f + 0.011 * mBase + 0.042 * fatExtra + 0.006 * musShift) * skLimbR,
-        (0.082 + 0.026 * f + 0.014 * mBase + 0.046 * fatExtra + 0.008 * musShift) * skLimbR,
-        (0.056 + 0.010 * f + 0.006 * mBase + 0.016 * fatExtra + 0.004 * musShift) * skLimbR,
-        (0.060 + 0.012 * f + 0.010 * mBase + 0.030 * fatExtra + 0.006 * musShift) * skLimbR,
+        (0.064 + 0.025 * f + 0.011 * mBase + 0.042 * fatExtra + 0.014 * musShift) * skLimbR,
+        (0.082 + 0.026 * f + 0.014 * mBase + 0.046 * fatExtra + 0.016 * musShift) * skLimbR,
+        (0.056 + 0.010 * f + 0.006 * mBase + 0.016 * fatExtra + 0.008 * musShift) * skLimbR,
+        (0.060 + 0.012 * f + 0.010 * mBase + 0.030 * fatExtra + 0.014 * musShift) * skLimbR,
       ],
     },
     {
@@ -350,10 +355,10 @@ export function createDefaultSkinBranches(
       axis: [-0.025, -1, 0],
       frontRef: [0, 0, 1],
       radii: [
-        (0.064 + 0.022 * f + 0.016 * mBase + 0.036 * fatExtra + 0.009 * musShift) * skLimbR,
-        (0.074 + 0.024 * f + 0.018 * mBase + 0.040 * fatExtra + 0.009 * musShift) * skLimbR,
-        (0.062 + 0.013 * f + 0.009 * mBase + 0.022 * fatExtra + 0.006 * musShift) * skLimbR,
-        (0.052 + 0.013 * f + 0.012 * mBase + 0.034 * fatExtra + 0.009 * musShift) * skLimbR,
+        (0.064 + 0.022 * f + 0.016 * mBase + 0.036 * fatExtra + (0.010 + 0.010 * mRelief) * musShift) * skLimbR,
+        (0.074 + 0.024 * f + 0.018 * mBase + 0.040 * fatExtra + (0.010 + 0.010 * mRelief) * musShift) * skLimbR,
+        (0.062 + 0.013 * f + 0.009 * mBase + 0.022 * fatExtra + 0.012 * musShift) * skLimbR,
+        (0.052 + 0.013 * f + 0.012 * mBase + 0.034 * fatExtra + 0.020 * musShift) * skLimbR,
       ],
     },
     {
@@ -363,10 +368,10 @@ export function createDefaultSkinBranches(
       axis: [-0.025, -1, 0],
       frontRef: [0, 0, 1],
       radii: [
-        (0.060 + 0.020 * f + 0.018 * mBase + 0.038 * fatExtra + 0.010 * musShift) * skLimbR,
-        (0.062 + 0.022 * f + 0.019 * mBase + 0.041 * fatExtra + 0.010 * musShift) * skLimbR,
-        (0.053 + 0.011 * f + 0.009 * mBase + 0.019 * fatExtra + 0.006 * musShift) * skLimbR,
-        (0.046 + 0.014 * f + 0.015 * mBase + 0.035 * fatExtra + 0.010 * musShift) * skLimbR,
+        (0.060 + 0.020 * f + 0.018 * mBase + 0.034 * fatExtra + (0.012 + 0.012 * mRelief) * musShift) * skLimbR,
+        (0.062 + 0.022 * f + 0.019 * mBase + 0.036 * fatExtra + (0.012 + 0.012 * mRelief) * musShift) * skLimbR,
+        (0.053 + 0.011 * f + 0.009 * mBase + 0.019 * fatExtra + 0.014 * musShift) * skLimbR,
+        (0.046 + 0.014 * f + 0.015 * mBase + 0.033 * fatExtra + 0.024 * musShift) * skLimbR,
       ],
     },
     {
@@ -376,10 +381,10 @@ export function createDefaultSkinBranches(
       axis: [-0.025, -1, 0],
       frontRef: [0, 0, 1],
       radii: [
-        (0.054 + 0.016 * f + 0.015 * mBase + 0.026 * fatExtra + 0.008 * musShift) * skLimbR,
-        (0.049 + 0.016 * f + 0.015 * mBase + 0.026 * fatExtra + 0.007 * musShift) * skLimbR,
-        (0.045 + 0.009 * f + 0.008 * mBase + 0.014 * fatExtra + 0.006 * musShift) * skLimbR,
-        (0.050 + 0.014 * f + 0.014 * mBase + 0.026 * fatExtra + 0.008 * musShift) * skLimbR,
+        (0.054 + 0.016 * f + 0.015 * mBase + 0.026 * fatExtra + (0.009 + 0.009 * mRelief) * musShift) * skLimbR,
+        (0.049 + 0.016 * f + 0.015 * mBase + 0.026 * fatExtra + 0.016 * musShift) * skLimbR,
+        (0.045 + 0.009 * f + 0.008 * mBase + 0.017 * fatExtra + 0.013 * musShift) * skLimbR,
+        (0.050 + 0.014 * f + 0.014 * mBase + 0.026 * fatExtra + 0.018 * musShift) * skLimbR,
       ],
     },
     {
@@ -389,10 +394,10 @@ export function createDefaultSkinBranches(
       axis: [-0.01, -1, 0],
       frontRef: [0, 0, 1],
       radii: [
-        (0.046 + 0.012 * f + 0.009 * mBase + 0.018 * fatExtra + 0.003 * musShift) * skLimbR,
-        (0.039 + 0.012 * f + 0.009 * mBase + 0.018 * fatExtra + 0.003 * musShift) * skLimbR,
-        (0.036 + 0.006 * f + 0.005 * mBase + 0.010 * fatExtra + 0.002 * musShift) * skLimbR,
-        (0.043 + 0.010 * f + 0.008 * mBase + 0.018 * fatExtra + 0.003 * musShift) * skLimbR,
+        (0.046 + 0.012 * f + 0.009 * mBase + 0.024 * fatExtra + 0.009 * musShift) * skLimbR,
+        (0.039 + 0.012 * f + 0.009 * mBase + 0.024 * fatExtra + 0.009 * musShift) * skLimbR,
+        (0.036 + 0.006 * f + 0.005 * mBase + 0.016 * fatExtra + 0.007 * musShift) * skLimbR,
+        (0.043 + 0.010 * f + 0.008 * mBase + 0.024 * fatExtra + 0.009 * musShift) * skLimbR,
       ],
     },
     {
@@ -402,10 +407,10 @@ export function createDefaultSkinBranches(
       axis: [-0.01, -1, 0],
       frontRef: [0, 0, 1],
       radii: [
-        (0.036 + 0.010 * f + 0.009 * mBase + 0.014 * fatExtra + 0.004 * musShift) * skLimbR,
-        (0.058 + 0.014 * f + 0.019 * mBase + 0.024 * fatExtra + 0.009 * musShift) * skLimbR,
-        (0.052 + 0.010 * f + 0.011 * mBase + 0.014 * fatExtra + 0.007 * musShift) * skLimbR,
-        (0.046 + 0.011 * f + 0.013 * mBase + 0.018 * fatExtra + 0.006 * musShift) * skLimbR,
+        (0.036 + 0.010 * f + 0.009 * mBase + 0.014 * fatExtra + 0.010 * musShift) * skLimbR,
+        (0.058 + 0.014 * f + 0.019 * mBase + 0.024 * fatExtra + (0.009 + 0.009 * mRelief) * musShift) * skLimbR,
+        (0.052 + 0.010 * f + 0.011 * mBase + 0.014 * fatExtra + 0.016 * musShift) * skLimbR,
+        (0.046 + 0.011 * f + 0.013 * mBase + 0.018 * fatExtra + 0.015 * musShift) * skLimbR,
       ],
     },
     {
@@ -415,10 +420,10 @@ export function createDefaultSkinBranches(
       axis: [-0.01, -1, 0],
       frontRef: [0, 0, 1],
       radii: [
-        (0.028 + 0.006 * f + 0.005 * mBase + 0.008 * fatExtra + 0.002 * musShift) * skLimbR,
-        (0.041 + 0.008 * f + 0.007 * mBase + 0.012 * fatExtra + 0.003 * musShift) * skLimbR,
-        (0.030 + 0.005 * f + 0.005 * mBase + 0.008 * fatExtra + 0.002 * musShift) * skLimbR,
-        (0.034 + 0.006 * f + 0.006 * mBase + 0.008 * fatExtra + 0.002 * musShift) * skLimbR,
+        (0.028 + 0.006 * f + 0.005 * mBase + 0.008 * fatExtra + 0.006 * musShift) * skLimbR,
+        (0.041 + 0.008 * f + 0.007 * mBase + 0.012 * fatExtra + 0.008 * musShift) * skLimbR,
+        (0.030 + 0.005 * f + 0.005 * mBase + 0.008 * fatExtra + 0.006 * musShift) * skLimbR,
+        (0.034 + 0.006 * f + 0.006 * mBase + 0.008 * fatExtra + 0.006 * musShift) * skLimbR,
       ],
     },
     {
@@ -428,10 +433,10 @@ export function createDefaultSkinBranches(
       axis: [-0.01, -1, 0],
       frontRef: [0, 0, 1],
       radii: [
-        (0.023 + 0.005 * f + 0.004 * mBase + 0.005 * fatExtra + 0.001 * musShift) * skLimbR,
-        (0.033 + 0.005 * f + 0.004 * mBase + 0.006 * fatExtra + 0.001 * musShift) * skLimbR,
-        (0.025 + 0.004 * f + 0.004 * mBase + 0.005 * fatExtra + 0.001 * musShift) * skLimbR,
-        (0.027 + 0.005 * f + 0.004 * mBase + 0.005 * fatExtra + 0.001 * musShift) * skLimbR,
+        (0.023 + 0.005 * f + 0.004 * mBase + 0.005 * fatExtra + 0.003 * musShift) * skLimbR,
+        (0.033 + 0.005 * f + 0.004 * mBase + 0.006 * fatExtra + 0.003 * musShift) * skLimbR,
+        (0.025 + 0.004 * f + 0.004 * mBase + 0.005 * fatExtra + 0.003 * musShift) * skLimbR,
+        (0.027 + 0.005 * f + 0.004 * mBase + 0.005 * fatExtra + 0.003 * musShift) * skLimbR,
       ],
       isCutoff: true,
     },

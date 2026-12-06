@@ -142,7 +142,6 @@ function ComparisonSide({
     fascia: settings.view === 'combined',
     skeleton: settings.view === 'skeleton' || settings.view === 'combined',
     fat: false,
-    fatPads: settings.view === 'cage',
     showAllLattices: false,
   }), [settings.view]);
 

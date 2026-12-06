@@ -2,12 +2,14 @@ import { Pause, Play, RotateCcw } from 'lucide-react';
 import type { PokePreset } from '../anatomy';
 import type { ControlDockProps } from './ControlDock';
 
-export function ControlDockPreview({ ...props }: Pick<ControlDockProps, 'runSettings' | 'onUpdateRunSettings' | 'bodyFat' | 'onChangeBodyFat' | 'muscleMass' | 'onChangeMuscleMass' | 'skeletonScale' | 'onChangeSkeletonScale' | 'poke' | 'onUpdatePoke' | 'onResetAll' | 'fatPhysics' | 'onUpdateFatPhysics' | 'fatSolver' | 'onChangeFatSolver' | 'legacyBulge' | 'onChangeLegacyBulge'>) {
+export function ControlDockPreview({ ...props }: Pick<ControlDockProps, 'runSettings' | 'onUpdateRunSettings' | 'bodyFat' | 'onChangeBodyFat' | 'fatRounding' | 'onChangeFatRounding' | 'muscleMass' | 'onChangeMuscleMass' | 'skeletonScale' | 'onChangeSkeletonScale' | 'poke' | 'onUpdatePoke' | 'onResetAll' | 'fatPhysics' | 'onUpdateFatPhysics' | 'fatSolver' | 'onChangeFatSolver' | 'legacyBulge' | 'onChangeLegacyBulge'>) {
   const {
     runSettings,
     onUpdateRunSettings,
     bodyFat,
     onChangeBodyFat,
+    fatRounding,
+    onChangeFatRounding,
     muscleMass,
     onChangeMuscleMass,
     skeletonScale,
@@ -251,6 +253,23 @@ export function ControlDockPreview({ ...props }: Pick<ControlDockProps, 'runSett
                     </span>
                   </label>
                 )}
+
+                <label className="flex items-center gap-2 text-slate-200 whitespace-nowrap">
+                  <span>Fat Rounding</span>
+                  <input
+                    type="range"
+                    aria-label="Fat Rounding"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={fatRounding}
+                    onChange={(e) => onChangeFatRounding(parseFloat(e.target.value))}
+                    className="studio-slider w-14"
+                  />
+                  <span className="font-mono-num text-slate-400 w-9 text-right">
+                    {Math.round(fatRounding * 100)}%
+                  </span>
+                </label>
 
               </div>
 

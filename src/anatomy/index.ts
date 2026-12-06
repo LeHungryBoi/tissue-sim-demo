@@ -49,23 +49,13 @@ export { clamp } from './math';
 export { applyMuscleNodeEdit } from './muscles';
 export { applySkinNodeEdit, createDefaultSkinBranches } from './skin';
 export {
-  buildFatPadPreviewLines,
+  buildAdhesionPreviewLines,
   compileFatField,
   DEFAULT_ADHESION_LINES,
-  DEFAULT_FAT_PADS,
   type AdhesionLineDef,
   type BodyCompartment,
   type CompiledFatField,
-  type FatPadDef,
 } from './fatDistribution';
-export {
-  buildFatPadDisplayData,
-  FAT_PAD_LEGEND_ITEMS,
-  getFatPadBaseId,
-  getFatPadDisplayColor,
-  type FatPadDisplayMeshData,
-  type FatPadLegendItem,
-} from './fatPadDisplay';
 export { buildUnifiedHumanSkinMesh, type UnifiedSkinBuildOptions } from './skinMesh';
 export type { MuscleMeshData } from './muscleGeometry';
 

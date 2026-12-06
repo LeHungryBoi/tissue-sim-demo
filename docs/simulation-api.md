@@ -10,11 +10,11 @@
 ## 一、解剖与物理引擎接口（`import { ... } from '../anatomy'`）
 
 ### 1. 解剖模型生成与快照装配
-- `buildProportionalAnatomy(bodyFat: number, muscleMass: number, skeletonScale: number)`
-  返回对齐比例的 `{ joints, bones, muscles, skinBranches }`。`0.10, 0.10, 1.0` 为基准成年体态；`bodyFat`/`muscleMass` 范围 `0..2`，`skeletonScale` 范围 `0.75..1.35`。
+- `buildProportionalAnatomy(bodyFat: number, muscleMass: number, skeletonScale: number, fatRounding = 0.85)`
+  返回对齐比例的 `{ joints, bones, muscles, skinBranches }`。`0.10, 0.10, 1.0` 为基准成年体态；`bodyFat`/`muscleMass` 范围 `0..2`，`skeletonScale` 范围 `0.75..1.35`，`fatRounding` 范围 `0..1`（控制皮下脂肪对肌肉棱线的圆润覆盖程度）。
 - `buildAnatomySnapshot(input: AnatomyBuildInput): AnatomySnapshot`
   一次生成体素、外皮与筋膜鞘：
-  - `input`: `{ skinBranches, muscles, joints, bones, bodyFat, muscleMass, voxelPitch?, stiffnessMemory?, skinOptions? }`
+  - `input`: `{ skinBranches, muscles, joints, bones, bodyFat, muscleMass, fatRounding?, voxelPitch?, stiffnessMemory?, skinOptions? }`
   - `output`: `{ voxels, voxelStats, effectivePitch, unifiedSkin, unifiedFascia }`
 - `buildUnifiedHumanSkinMesh(skinBranches, muscles, joints, bones, voxels, options?: UnifiedSkinBuildOptions)`
   当只需要重建特定分辨率/平滑度的外皮（如对照页）时单独调用。
@@ -67,8 +67,8 @@
 ## 三、页面 URL 与全局测试桥接口
 
 - **视觉诊断页（`visual.html` / `useVisualTestBridge.ts`）**：
-  - URL 参数：`fat`、`muscle`、`skeletonScale`/`skelScale`、`view`（`skin`/`cage`/`muscles`/`anatomy`/`fascia`/`skeleton`/`combined`）、`camera`、`region`、`target`、`radius`、`polar`、`azimuth`、`pose`、`phase`、`frame`、`opacity`、`fatOpacity`、`fatVoxels`、`grey`、`wireframe`、`quality`、`relief`、`smoothing`、`bump`。
+  - URL 参数：`fat`、`muscle`、`fatRounding`、`skeletonScale`/`skelScale`、`view`（`skin`/`cage`/`muscles`/`anatomy`/`fascia`/`skeleton`/`combined`）、`camera`、`region`、`target`、`radius`、`polar`、`azimuth`、`pose`、`phase`、`frame`、`opacity`、`fatOpacity`、`fatVoxels`、`grey`、`wireframe`、`quality`、`relief`、`smoothing`、`bump`。
   - 全局 API：`window.__somaVisual = { setParams, setCamera, setCameraView, setRegionView, setFrame, listMuscles, getStats }`。
 - **主编辑器（`index.html` / `useEditorTestBridge.ts`）**：
-  - URL 参数：`fat`、`muscle`、`skeletonScale`/`skelScale`、`fatOpacity`、`skinOpacity`、`mode`、`camera`、`running`、`grey`、`wireframe`。
+  - URL 参数：`fat`、`muscle`、`fatRounding`、`skeletonScale`/`skelScale`、`fatOpacity`、`skinOpacity`、`mode`、`camera`、`running`、`grey`、`wireframe`。
   - 全局 API：`window.__somaEditor = { setParams, selectSkinRing, updateSkinRadius, rebuild, getState }`。

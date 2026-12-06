@@ -1,0 +1,388 @@
+/*
+ * Purpose: Bidirectional skin-membrane <-> subcutaneous-fat stretch coupling.
+ * Inputs: UnifiedSkinMeshData, posed bone matrices, FatSimBuffers, and live deformed skin positions.
+ * Outputs: Skin-to-fat strain forces in sim.skinPullForce and tangential membrane strain relaxation.
+ * To change DQS base skinning or voxel weights, edit skinDeformation.ts; not this module.
+ */
+import { clamp } from './math';
+import type { FatSimBuffers } from './softBody';
+import type { UnifiedSkinMeshData } from './types';
+
+interface SkinEdgeCache {
+  vertexCount: number;
+  edgeCount: number;
+  edgeA: Uint32Array;
+  edgeB: Uint32Array;
+  restLen: Float32Array;
+  posedPos: Float32Array;
+  accum: Float32Array;
+  weightSum: Float32Array;
+}
+
+const _skinEdgeCache = new WeakMap<UnifiedSkinMeshData, SkinEdgeCache>();
+const _dqBones = new Float32Array(32 * 8);
+let _voxelWeightAccum = new Float32Array(0);
+
+function getSkinEdgeCache(skinData: UnifiedSkinMeshData): SkinEdgeCache {
+  const existing = _skinEdgeCache.get(skinData);
+  const vCount = skinData.restPositions.length / 3;
+  if (existing && existing.vertexCount === vCount) return existing;
+
+  const { restPositions, indices } = skinData;
+  const seen = new Map<number, number>();
+  const edgesA: number[] = [];
+  const edgesB: number[] = [];
+  const restLens: number[] = [];
+
+  const addEdge = (u: number, v: number) => {
+    const lo = u < v ? u : v;
+    const hi = u < v ? v : u;
+    const key = lo * 1048576 + hi;
+    if (seen.has(key)) return;
+    seen.set(key, edgesA.length);
+    const l3 = lo * 3;
+    const h3 = hi * 3;
+    const len = Math.hypot(
+      restPositions[h3] - restPositions[l3],
+      restPositions[h3 + 1] - restPositions[l3 + 1],
+      restPositions[h3 + 2] - restPositions[l3 + 2],
+    );
+    edgesA.push(lo);
+    edgesB.push(hi);
+    restLens.push(Math.max(1e-4, len));
+  };
+
+  for (let t = 0; t < indices.length; t += 3) {
+    const a = indices[t];
+    const b = indices[t + 1];
+    const c = indices[t + 2];
+    addEdge(a, b);
+    addEdge(b, c);
+    addEdge(c, a);
+  }
+
+  const cache: SkinEdgeCache = {
+    vertexCount: vCount,
+    edgeCount: edgesA.length,
+    edgeA: new Uint32Array(edgesA),
+    edgeB: new Uint32Array(edgesB),
+    restLen: new Float32Array(restLens),
+    posedPos: new Float32Array(vCount * 3),
+    accum: new Float32Array(vCount * 3),
+    weightSum: new Float32Array(vCount),
+  };
+  _skinEdgeCache.set(skinData, cache);
+  return cache;
+}
+
+function evalDqsPositionsInto(
+  skinData: UnifiedSkinMeshData,
+  boneSkinMatrices: Float32Array,
+  outPos: Float32Array,
+): void {
+  const boneCount = Math.min(32, (boneSkinMatrices.length / 16) | 0);
+  for (let b = 0; b < boneCount; b++) {
+    const mOff = b * 16;
+    const dOff = b * 8;
+    const m0 = boneSkinMatrices[mOff + 0],
+      m1 = boneSkinMatrices[mOff + 1],
+      m2 = boneSkinMatrices[mOff + 2];
+    const m4 = boneSkinMatrices[mOff + 4],
+      m5 = boneSkinMatrices[mOff + 5],
+      m6 = boneSkinMatrices[mOff + 6];
+    const m8 = boneSkinMatrices[mOff + 8],
+      m9 = boneSkinMatrices[mOff + 9],
+      m10 = boneSkinMatrices[mOff + 10];
+    const tx = boneSkinMatrices[mOff + 12],
+      ty = boneSkinMatrices[mOff + 13],
+      tz = boneSkinMatrices[mOff + 14];
+
+    const trace = m0 + m5 + m10;
+    let qx = 0,
+      qy = 0,
+      qz = 0,
+      qw = 1;
+    if (trace > 0) {
+      const s = 0.5 / Math.sqrt(trace + 1.0);
+      qw = 0.25 / s;
+      qx = (m6 - m9) * s;
+      qy = (m8 - m2) * s;
+      qz = (m1 - m4) * s;
+    } else if (m0 > m5 && m0 > m10) {
+      const s = 2.0 * Math.sqrt(Math.max(1e-8, 1.0 + m0 - m5 - m10));
+      qw = (m6 - m9) / s;
+      qx = 0.25 * s;
+      qy = (m4 + m1) / s;
+      qz = (m8 + m2) / s;
+    } else if (m5 > m10) {
+      const s = 2.0 * Math.sqrt(Math.max(1e-8, 1.0 + m5 - m0 - m10));
+      qw = (m8 - m2) / s;
+      qx = (m4 + m1) / s;
+      qy = 0.25 * s;
+      qz = (m9 + m6) / s;
+    } else {
+      const s = 2.0 * Math.sqrt(Math.max(1e-8, 1.0 + m10 - m0 - m5));
+      qw = (m1 - m4) / s;
+      qx = (m8 + m2) / s;
+      qy = (m9 + m6) / s;
+      qz = 0.25 * s;
+    }
+
+    const qInvLen = 1.0 / (Math.hypot(qx, qy, qz, qw) || 1);
+    qx *= qInvLen;
+    qy *= qInvLen;
+    qz *= qInvLen;
+    qw *= qInvLen;
+
+    _dqBones[dOff + 0] = qx;
+    _dqBones[dOff + 1] = qy;
+    _dqBones[dOff + 2] = qz;
+    _dqBones[dOff + 3] = qw;
+    _dqBones[dOff + 4] = 0.5 * (tx * qw + ty * qz - tz * qy);
+    _dqBones[dOff + 5] = 0.5 * (-tx * qz + ty * qw + tz * qx);
+    _dqBones[dOff + 6] = 0.5 * (tx * qy - ty * qx + tz * qw);
+    _dqBones[dOff + 7] = -0.5 * (tx * qx + ty * qy + tz * qz);
+  }
+
+  const { restPositions, boneIndices, boneWeights } = skinData;
+  const vCount = restPositions.length / 3;
+  for (let v = 0; v < vCount; v++) {
+    const v3 = v * 3;
+    const rx = restPositions[v3];
+    const ry = restPositions[v3 + 1];
+    const rz = restPositions[v3 + 2];
+
+    const v4 = v * 4;
+    const b0Off = boneIndices[v4] * 8;
+    const r0x = _dqBones[b0Off + 0],
+      r0y = _dqBones[b0Off + 1],
+      r0z = _dqBones[b0Off + 2],
+      r0w = _dqBones[b0Off + 3];
+
+    let brx = 0,
+      bry = 0,
+      brz = 0,
+      brw = 0;
+    let bdx = 0,
+      bdy = 0,
+      bdz = 0,
+      bdw = 0;
+
+    for (let k = 0; k < 4; k++) {
+      const bw = boneWeights[v4 + k];
+      if (bw <= 0.0001) continue;
+      const dOff = boneIndices[v4 + k] * 8;
+      const qrx = _dqBones[dOff + 0],
+        qry = _dqBones[dOff + 1],
+        qrz = _dqBones[dOff + 2],
+        qrw = _dqBones[dOff + 3];
+      const sign = r0x * qrx + r0y * qry + r0z * qrz + r0w * qrw < 0 ? -bw : bw;
+      brx += qrx * sign;
+      bry += qry * sign;
+      brz += qrz * sign;
+      brw += qrw * sign;
+      bdx += _dqBones[dOff + 4] * sign;
+      bdy += _dqBones[dOff + 5] * sign;
+      bdz += _dqBones[dOff + 6] * sign;
+      bdw += _dqBones[dOff + 7] * sign;
+    }
+
+    const normR = 1.0 / (Math.hypot(brx, bry, brz, brw) || 1);
+    brx *= normR;
+    bry *= normR;
+    brz *= normR;
+    brw *= normR;
+    bdx *= normR;
+    bdy *= normR;
+    bdz *= normR;
+    bdw *= normR;
+
+    const tx = 2.0 * (-bdw * brx + bdx * brw - bdy * brz + bdz * bry);
+    const ty = 2.0 * (-bdw * bry + bdx * brz + bdy * brw - bdz * brx);
+    const tz = 2.0 * (-bdw * brz - bdx * bry + bdy * brx + bdz * brw);
+
+    const ux = bry * rz - brz * ry + brw * rx;
+    const uy = brz * rx - brx * rz + brw * ry;
+    const uz = brx * ry - bry * rx + brw * rz;
+
+    outPos[v3] = rx + 2.0 * (bry * uz - brz * uy) + tx;
+    outPos[v3 + 1] = ry + 2.0 * (brz * ux - brx * uz) + ty;
+    outPos[v3 + 2] = rz + 2.0 * (brx * uy - bry * ux) + tz;
+  }
+}
+
+/**
+ * Skin -> Fat coupling: measures DQS surface edge strain across bending joints
+ * and scatters elastic membrane tension vectors into underlying fat voxels (`sim.skinPullForce`).
+ */
+export function computeSkinToFatCoupling(
+  skinData: UnifiedSkinMeshData | null | undefined,
+  boneSkinMatrices: Float32Array,
+  sim: FatSimBuffers,
+  active: boolean,
+): void {
+  const nVox = sim.voxelCount;
+  if (!active || !skinData || nVox === 0 || sim.skinPullForce.length < nVox * 3) {
+    sim.skinPullForce.fill(0);
+    return;
+  }
+
+  const cache = getSkinEdgeCache(skinData);
+  const { edgeCount, edgeA, edgeB, restLen, posedPos, accum, weightSum } = cache;
+  evalDqsPositionsInto(skinData, boneSkinMatrices, posedPos);
+
+  accum.fill(0);
+  weightSum.fill(0);
+
+  for (let e = 0; e < edgeCount; e++) {
+    const a = edgeA[e];
+    const b = edgeB[e];
+    const a3 = a * 3;
+    const b3 = b * 3;
+    const dx = posedPos[b3] - posedPos[a3];
+    const dy = posedPos[b3 + 1] - posedPos[a3 + 1];
+    const dz = posedPos[b3 + 2] - posedPos[a3 + 2];
+    const curLen = Math.hypot(dx, dy, dz);
+    if (curLen < 1e-6) continue;
+    const strain = (curLen - restLen[e]) / restLen[e];
+    if (strain > -0.03 && strain < 0.03) continue;
+
+    const pullScale = (clamp(strain, -0.35, 0.75) * 0.018) / curLen;
+    const fx = dx * pullScale;
+    const fy = dy * pullScale;
+    const fz = dz * pullScale;
+    accum[a3] += fx;
+    accum[a3 + 1] += fy;
+    accum[a3 + 2] += fz;
+    weightSum[a] += 1;
+    accum[b3] -= fx;
+    accum[b3 + 1] -= fy;
+    accum[b3 + 2] -= fz;
+    weightSum[b] += 1;
+  }
+
+  if (_voxelWeightAccum.length < nVox) {
+    _voxelWeightAccum = new Float32Array(nVox);
+  }
+  _voxelWeightAccum.fill(0, 0, nVox);
+  sim.skinPullForce.fill(0);
+
+  const { voxelIndices, voxelWeights, fatMobility } = skinData;
+  const vCount = cache.vertexCount;
+  for (let v = 0; v < vCount; v++) {
+    const cnt = weightSum[v];
+    if (cnt === 0) continue;
+    const mob = fatMobility[v];
+    if (mob <= 0.01) continue;
+    const v3 = v * 3;
+    const scale = mob / cnt;
+    const px = accum[v3] * scale;
+    const py = accum[v3 + 1] * scale;
+    const pz = accum[v3 + 2] * scale;
+    const v6 = v * 6;
+    for (let k = 0; k < 6; k++) {
+      const vi = voxelIndices[v6 + k];
+      if (vi < 0 || vi >= nVox) break;
+      const vw = voxelWeights[v6 + k];
+      if (vw <= 1e-5) continue;
+      const vi3 = vi * 3;
+      sim.skinPullForce[vi3] += px * vw;
+      sim.skinPullForce[vi3 + 1] += py * vw;
+      sim.skinPullForce[vi3 + 2] += pz * vw;
+      _voxelWeightAccum[vi] += vw;
+    }
+  }
+
+  const maxPull = 0.022;
+  for (let i = 0; i < nVox; i++) {
+    const w = _voxelWeightAccum[i];
+    if (w <= 1e-5) continue;
+    const i3 = i * 3;
+    const inv = 1 / Math.max(1, w);
+    let px = sim.skinPullForce[i3] * inv;
+    let py = sim.skinPullForce[i3 + 1] * inv;
+    let pz = sim.skinPullForce[i3 + 2] * inv;
+    const len = Math.hypot(px, py, pz);
+    if (len > maxPull) {
+      const s = maxPull / len;
+      px *= s;
+      py *= s;
+      pz *= s;
+    }
+    sim.skinPullForce[i3] = px;
+    sim.skinPullForce[i3 + 1] = py;
+    sim.skinPullForce[i3 + 2] = pz;
+  }
+}
+
+/**
+ * Fat <-> Skin tangential membrane strain relaxation: redistributes localized over-stretch
+ * or over-compression across neighboring triangles weighted by subcutaneous fat mobility.
+ */
+export function applySkinMembraneStretchCoupling(
+  skinData: UnifiedSkinMeshData,
+  outPositions: Float32Array,
+  iterations = 3,
+): void {
+  const cache = getSkinEdgeCache(skinData);
+  const { edgeCount, edgeA, edgeB, restLen, accum, weightSum } = cache;
+  const vCount = cache.vertexCount;
+  const { fatMobility } = skinData;
+
+  for (let iter = 0; iter < iterations; iter++) {
+    accum.fill(0);
+    weightSum.fill(0);
+
+    for (let e = 0; e < edgeCount; e++) {
+      const a = edgeA[e];
+      const b = edgeB[e];
+      const a3 = a * 3;
+      const b3 = b * 3;
+      const dx = outPositions[b3] - outPositions[a3];
+      const dy = outPositions[b3 + 1] - outPositions[a3 + 1];
+      const dz = outPositions[b3 + 2] - outPositions[a3 + 2];
+      const curLen = Math.hypot(dx, dy, dz);
+      if (curLen < 1e-6) continue;
+
+      const rest = restLen[e];
+      const ratio = curLen / rest;
+      let targetLen: number;
+      if (ratio > 1.06) {
+        targetLen = rest * (1.0 + (ratio - 1.0) * 0.36);
+      } else if (ratio < 0.74) {
+        targetLen = rest * (1.0 - (1.0 - ratio) * 0.45);
+      } else {
+        continue;
+      }
+
+      const diff = (curLen - targetLen) / curLen;
+      const wa = 0.25 + 0.75 * fatMobility[a];
+      const wb = 0.25 + 0.75 * fatMobility[b];
+      const wSum = wa + wb || 1;
+      const fa = wa / wSum;
+      const fb = wb / wSum;
+
+      const cx = dx * diff;
+      const cy = dy * diff;
+      const cz = dz * diff;
+      accum[a3] += cx * fa;
+      accum[a3 + 1] += cy * fa;
+      accum[a3 + 2] += cz * fa;
+      weightSum[a] += 1;
+      accum[b3] -= cx * fb;
+      accum[b3 + 1] -= cy * fb;
+      accum[b3 + 2] -= cz * fb;
+      weightSum[b] += 1;
+    }
+
+    for (let v = 0; v < vCount; v++) {
+      const cnt = weightSum[v];
+      if (cnt === 0) continue;
+      const v3 = v * 3;
+      const inv = 0.55 / cnt;
+      outPositions[v3] += accum[v3] * inv;
+      outPositions[v3 + 1] += accum[v3 + 1] * inv;
+      outPositions[v3 + 2] += accum[v3 + 2] * inv;
+    }
+  }
+}

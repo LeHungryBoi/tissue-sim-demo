@@ -102,8 +102,8 @@ export function computeSkeletonFrameParams(
   const musSlim = Math.min(0, mDelta - 1.0);
   const frameDelta = sk - 1.0;
 
-  const armPush = musShift * 0.042 + musSlim * 0.004 + fatExtra * 0.028;
-  const legPush = musShift * 0.016 + fatExtra * 0.018;
+  const armPush = musShift * 0.056 + musSlim * 0.004 + fatExtra * 0.032;
+  const legPush = musShift * 0.024 + fatExtra * 0.020;
 
   const clavicleShiftX = armPush * 0.66 + frameDelta * BASE_CLAVICLE_X;
   const shoulderShiftX = armPush * 0.84 + frameDelta * BASE_SHOULDER_X;
@@ -115,11 +115,11 @@ export function computeSkeletonFrameParams(
   const ankleShiftX = legPush * 0.32 + frameDelta * BASE_ANKLE_X;
 
   const frameZ = 1.0 + frameDelta * 0.62;
-  const ribScaleX = clamp(sk * (1.0 + musShift * 0.075 + fatExtra * 0.045), 0.74, 1.65);
-  const ribScaleZ = clamp(frameZ * (1.0 + musShift * 0.055 + fatExtra * 0.042), 0.78, 1.50);
+  const ribScaleX = clamp(sk * (1.0 + musShift * 0.085 + fatExtra * 0.045), 0.74, 1.65);
+  const ribScaleZ = clamp(frameZ * (1.0 + musShift * 0.070 + fatExtra * 0.042), 0.78, 1.50);
   const pelvisScaleX = clamp((BASE_HIP_X + hipShiftX) / BASE_HIP_X, 0.74, 2.15);
-  const pelvisScaleZ = clamp(frameZ * (1.0 + musShift * 0.045 + fatExtra * 0.045), 0.78, 1.50);
-  const boneRadiusScale = clamp(1.0 + frameDelta * 0.55 + musShift * 0.11 + fatExtra * 0.05, 0.72, 1.65);
+  const pelvisScaleZ = clamp(frameZ * (1.0 + musShift * 0.055 + fatExtra * 0.045), 0.78, 1.50);
+  const boneRadiusScale = clamp(1.0 + frameDelta * 0.55 + musShift * 0.13 + fatExtra * 0.05, 0.72, 1.65);
 
   return {
     bodyFat: bf,

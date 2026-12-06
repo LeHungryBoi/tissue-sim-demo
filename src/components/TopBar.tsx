@@ -18,7 +18,6 @@ export function TopBar({
     { key: 'muscles', label: 'Muscles' },
     { key: 'fascia', label: 'Fascia' },
     { key: 'skin', label: 'Skin' },
-    { key: 'fatPads', label: 'Fat Pads' },
     { key: 'fat', label: 'Fat Voxels' },
   ];
 

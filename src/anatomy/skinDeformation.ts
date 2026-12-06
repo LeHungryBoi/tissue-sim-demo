@@ -8,6 +8,7 @@ import {
   applySurfaceCreaseAndSelfCollision,
   type SelfCollisionContext,
 } from './selfCollision';
+import { applySkinMembraneStretchCoupling } from './skinStretchCoupling';
 import { computeVertexNormalsFast } from './surfaceNets';
 import type { UnifiedSkinMeshData } from './types';
 
@@ -254,12 +255,15 @@ export function deformSkinMesh(
     }
   }
 
+  applySkinMembraneStretchCoupling(skinData, outPositions, 3);
+
   applySurfaceCreaseAndSelfCollision(
     selfCollision,
     skinData.skinZones,
     outPositions,
     indices,
     false,
+    skinData.restPositions,
   );
 
   computeVertexNormalsFast(outPositions, indices, outNormals);

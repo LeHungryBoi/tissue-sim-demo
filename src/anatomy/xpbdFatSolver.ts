@@ -41,9 +41,10 @@ export function integrateViscoelasticVoxels(
     const damping = 2.0 * zeta * omega;
     const thicknessNorm = Math.min(1.0, Math.max(0.0, (fv.muscleDist - 0.004) / 0.11));
     const depthGain = 0.18 + 1.45 * thicknessNorm;
-    let fx = -sim.accelX[i] * compliance * depthGain * 1.65;
-    let fy = -sim.accelY[i] * compliance * depthGain * 2.15;
-    let fz = -sim.accelZ[i] * compliance * depthGain * 1.65;
+    const skinPullGain = omegaSq * (0.30 + 0.55 * couplingStrength) * (1.0 - stiff * 0.72);
+    let fx = -sim.accelX[i] * compliance * depthGain * 1.65 + sim.skinPullForce[i3] * skinPullGain;
+    let fy = -sim.accelY[i] * compliance * depthGain * 2.15 + sim.skinPullForce[i3 + 1] * skinPullGain;
+    let fz = -sim.accelZ[i] * compliance * depthGain * 1.65 + sim.skinPullForce[i3 + 2] * skinPullGain;
 
     let dx = sim.voxelDisp[i3];
     let dy = sim.voxelDisp[i3 + 1];

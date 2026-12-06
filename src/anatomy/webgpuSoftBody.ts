@@ -290,6 +290,16 @@ class WebGpuFatSimulationImpl implements WebGpuFatSimulation {
       sim.anchorWorldPos[destination + 2] = mapped[source + 6] - dz;
     }
     this.readbackBuffer.unmap();
+    const pullGain = Math.max(0, Math.min(1, fatPhysics.coupling)) * 0.42;
+    if (pullGain > 1e-4 && sim.skinPullForce.length >= this.count * 3) {
+      for (let i = 0; i < this.count; i++) {
+        const dst = i * 3;
+        const blend = pullGain * (1.0 - voxels[i].stiffness * 0.72);
+        sim.voxelDisp[dst] += sim.skinPullForce[dst] * blend;
+        sim.voxelDisp[dst + 1] += sim.skinPullForce[dst + 1] * blend;
+        sim.voxelDisp[dst + 2] += sim.skinPullForce[dst + 2] * blend;
+      }
+    }
     if (selfCollision) {
       resolveFatVoxelSelfCollisions(selfCollision, sim, voxels, 0.85);
     }

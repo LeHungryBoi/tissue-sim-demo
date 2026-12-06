@@ -56,6 +56,8 @@ export interface ControlDockProps {
   onChangeFatOpacity: (v: number) => void;
   bodyFat: number;
   onChangeBodyFat: (v: number) => void;
+  fatRounding: number;
+  onChangeFatRounding: (v: number) => void;
   muscleMass: number;
   onChangeMuscleMass: (v: number) => void;
   skeletonScale: number;

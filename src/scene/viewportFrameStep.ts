@@ -21,6 +21,7 @@ import {
   type ActivePokeInput,
   type FatSimBuffers,
 } from '../anatomy/softBody';
+import { computeSkinToFatCoupling } from '../anatomy/skinStretchCoupling';
 import {
   createLegacyFatSimBuffers,
   DEFAULT_LEGACY_FAT_PHYSICS,
@@ -253,6 +254,12 @@ export async function stepAnatomyViewportFrame({
     ) {
       return;
     }
+    computeSkinToFatCoupling(
+      p.unifiedSkin,
+      pose.boneSkinMatrices,
+      sr.simBuffers,
+      simActive,
+    );
     const result = await stepFatSimulationWithFallback(
       backend,
       sr.simBuffers,

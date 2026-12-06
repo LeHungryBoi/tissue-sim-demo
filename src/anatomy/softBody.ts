@@ -40,6 +40,8 @@ export interface FatSimBuffers {
   skinDisp: Float32Array;
   /** Per-voxel muscle-to-fat coupling offset (contraction bulge + belly lag + bone wrap, 3 * N) */
   muscleOffset: Float32Array;
+  /** Per-voxel skin-to-fat membrane strain pull target in meters (3 * N) */
+  skinPullForce: Float32Array;
   /** Per-voxel viscoelastic velocity in world space (3 * N) */
   voxelVel: Float32Array;
   /** Per-voxel animated world position including displacement (3 * N) */
@@ -127,6 +129,7 @@ export function createFatSimBuffers(
     voxelDisp: new Float32Array(voxelCount * 3),
     skinDisp: new Float32Array(voxelCount * 3),
     muscleOffset: new Float32Array(voxelCount * 3),
+    skinPullForce: new Float32Array(voxelCount * 3),
     voxelVel: new Float32Array(voxelCount * 3),
     voxelWorldPos,
     prevAnchorPos: new Float32Array(voxelCount * 3),
@@ -153,6 +156,7 @@ export function resetFatSimBuffers(sim: FatSimBuffers): void {
   sim.voxelDisp.fill(0);
   sim.skinDisp.fill(0);
   sim.muscleOffset.fill(0);
+  sim.skinPullForce.fill(0);
   sim.voxelVel.fill(0);
   sim.prevAnchorVel.fill(0);
   sim.accelX.fill(0);

@@ -27,6 +27,8 @@ export interface UnifiedSkinBuildOptions {
   subdivisionLevels?: number;
   /** Normalized body fat parameter (0..2, default 0.10). Inferred from branches if omitted. */
   bodyFat?: number;
+  /** How strongly body fat rounds over underlying muscle contours (0..1, default 0.85). */
+  fatRounding?: number;
   /** Normalized muscle mass parameter (0..2, default 0.10). Inferred from muscles if omitted. */
   muscleMass?: number;
   /** Number of samples along each skin branch used for voxel/vertex clearance. */
@@ -65,6 +67,7 @@ export function buildUnifiedHumanSkinMesh(
       resolution: options.resolution,
       smoothingIterations: options.smoothingIterations,
       bodyFat,
+      fatRounding: options.fatRounding,
       muscleMass,
       muscleSamplesPerBranch: options.muscleSamplesPerBranch,
       includeMuscleRelief: options.includeMuscleRelief,

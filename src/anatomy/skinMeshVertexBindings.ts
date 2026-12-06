@@ -354,12 +354,19 @@ export function bindSkinMeshVertices(
       const axialEnd = isPosterior ? 0.135 : 0.110;
       const hingeFrac = smoothstepZone(axialStart, axialEnd, dHip);
       const legDom = smoothstepZone(-0.075, 0.080, legVsTorsoDiff);
-      const sideRootFade = smoothstepZone(0.010, 0.064, Math.abs(p[0]));
-      const distalThighOverride = smoothstepZone(0.115, 0.195, dHip);
+      const sideRootFade = isPosterior
+        ? smoothstepZone(0.032, 0.076, Math.abs(p[0]))
+        : smoothstepZone(0.010, 0.064, Math.abs(p[0]));
+      const gluteBackFade =
+        isPosterior && Math.abs(p[0]) < 0.050 && dHip < 0.075
+          ? smoothstepZone(0.028, 0.050, Math.abs(p[0]))
+          : 1;
+      const distalThighOverride = smoothstepZone(0.115, 0.195, dHip) * gluteBackFade;
       const rootBlend =
         hingeFrac *
         (0.55 + 0.45 * legDom) *
-        Math.max(sideRootFade, distalThighOverride);
+        Math.max(sideRootFade, distalThighOverride) *
+        gluteBackFade;
       const shinFrac =
         zoneId === SKIN_ZONE_THIGH_L || zoneId === SKIN_ZONE_THIGH_R
           ? smoothstepZone(-0.044, 0.044, dKnee)

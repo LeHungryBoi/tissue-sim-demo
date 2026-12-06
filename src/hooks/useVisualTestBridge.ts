@@ -4,7 +4,6 @@ import type { Viewport3DHandle } from '../components/Viewport3D';
 
 export const VALID_VISUAL_VIEWS = new Set([
   'skin',
-  'fatPads',
   'cage',
   'muscles',
   'anatomy',
@@ -44,7 +43,7 @@ function parseVec3Param(raw: string | null): [number, number, number] | null {
 export function parseVisualParams() {
   if (typeof window === 'undefined') {
     return {
-      fat: 0.10, muscle: 0.10, skeletonScale: 1.0, quality: 'standard', relief: true, smoothing: 10,
+      fat: 0.10, fatRounding: 0.85, muscle: 0.10, skeletonScale: 1.0, quality: 'standard', relief: true, smoothing: 10,
       bump: 0.0004, grey: false, wireframe: false, view: 'skin', phase: 0.4,
       pose: false, camera: null as CameraPreset | null,
       opacity: null as number | null, fatVoxels: false, fatOpacity: 0.85,
@@ -80,6 +79,7 @@ export function parseVisualParams() {
       : num('skelScale', 1.0, 0.75, 1.35);
   return {
     fat: num('fat', 0.10, 0, 2),
+    fatRounding: num('fatRounding', 0.85, 0, 1),
     muscle: num('muscle', 0.10, 0, 2),
     skeletonScale,
     quality: q.get('quality') === 'dense' ? 'dense' : 'standard',
@@ -107,6 +107,7 @@ export interface VisualBridgeApi {
   setParams: (opts: {
     bodyFat?: number;
     fat?: number;
+    fatRounding?: number;
     muscleMass?: number;
     muscle?: number;
     skeletonScale?: number;
@@ -150,6 +151,7 @@ export interface VisualBridgeApi {
   }>;
   getStats: () => {
     bodyFat: number;
+    fatRounding: number;
     muscleMass: number;
     skeletonScale: number;
     fatOpacity: number;
@@ -170,6 +172,7 @@ export function useVisualTestBridge(params: {
   viewport: React.RefObject<Viewport3DHandle | null>;
   state: {
     bodyFat: number;
+    fatRounding: number;
     muscleMass: number;
     skeletonScale: number;
     fatOpacity: number;
@@ -194,8 +197,10 @@ export function useVisualTestBridge(params: {
       qual: string,
       smooth: number,
       rel: boolean,
+      rounding?: number,
     ) => void;
     setBodyFat: (v: number) => void;
+    setFatRounding: (v: number) => void;
     setMuscleMass: (v: number) => void;
     setSkeletonScale: (v: number) => void;
     setQuality: (v: string) => void;
@@ -256,6 +261,7 @@ export function useVisualTestBridge(params: {
         const reqFat = opts.bodyFat ?? opts.fat;
         const reqMus = opts.muscleMass ?? opts.muscle;
         const nextFat = reqFat !== undefined ? clamp(reqFat, 0, 2) : cur.bodyFat;
+        const nextRounding = opts.fatRounding !== undefined ? clamp(opts.fatRounding, 0, 1) : cur.fatRounding;
         const nextMus = reqMus !== undefined ? clamp(reqMus, 0, 2) : cur.muscleMass;
         const nextSkel = opts.skeletonScale !== undefined ? clamp(opts.skeletonScale, 0.75, 1.35) : cur.skeletonScale;
         const nextQual = opts.quality ?? cur.quality;
@@ -263,6 +269,7 @@ export function useVisualTestBridge(params: {
         const nextSmooth = opts.smoothing ?? cur.smoothing;
         const needsRebuild =
           reqFat !== undefined ||
+          opts.fatRounding !== undefined ||
           reqMus !== undefined ||
           opts.skeletonScale !== undefined ||
           opts.quality !== undefined ||
@@ -270,6 +277,7 @@ export function useVisualTestBridge(params: {
           opts.smoothing !== undefined;
 
         if (reqFat !== undefined) actions.setBodyFat(nextFat);
+        if (opts.fatRounding !== undefined) actions.setFatRounding(nextRounding);
         if (reqMus !== undefined) actions.setMuscleMass(nextMus);
         if (opts.skeletonScale !== undefined) actions.setSkeletonScale(nextSkel);
         if (opts.quality !== undefined) actions.setQuality(nextQual);
@@ -287,7 +295,7 @@ export function useVisualTestBridge(params: {
         if (opts.selectedMuscleId !== undefined) actions.setSelectedMuscleId(opts.selectedMuscleId);
 
         if (needsRebuild) {
-          actions.onRebuildWith(nextFat, nextMus, nextSkel, nextQual, nextSmooth, nextRel);
+          actions.onRebuildWith(nextFat, nextMus, nextSkel, nextQual, nextSmooth, nextRel, nextRounding);
         }
         if (opts.frame !== undefined) {
           applyFrame(opts.frame);
@@ -336,6 +344,7 @@ export function useVisualTestBridge(params: {
         const cur = latestRef.current.state;
         return {
           bodyFat: cur.bodyFat,
+          fatRounding: cur.fatRounding,
           muscleMass: cur.muscleMass,
           skeletonScale: cur.skeletonScale,
           fatOpacity: cur.fatOpacity,
