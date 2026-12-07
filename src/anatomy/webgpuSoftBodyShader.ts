@@ -145,12 +145,12 @@ fn resolveVoxelSelfCollision(
     }
 
     let corr = n * pen;
-    *disp += corr;
+    *disp = *disp + corr;
     p += corr;
 
     let vn = dot(*velocity, n);
     if (vn < 0.0) {
-      *velocity -= n * (vn * 0.85);
+      *velocity = *velocity - n * (vn * 0.85);
     }
   }
 }

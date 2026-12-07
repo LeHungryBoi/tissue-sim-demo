@@ -76,7 +76,7 @@ export function createAnatomyViewportScene({
   renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
   renderer.setSize(width, height);
   renderer.shadowMap.enabled = !isSoftwareGl;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
 
   renderer.domElement.style.display = 'block';
   renderer.domElement.style.width = '100%';

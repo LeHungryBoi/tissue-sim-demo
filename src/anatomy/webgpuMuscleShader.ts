@@ -26,7 +26,7 @@ struct MuscleParams {
   firstFrame: f32, muscleCount: f32, boneCount: f32, capsuleCount: f32,
   proxyCount: f32, pokeActive: f32, pokeRadius: f32, pokeDepth: f32,
   pokeWorldPos: vec4<f32>,
-  totalVerts: f32, active: f32, _pad0: f32, _pad1: f32,
+  totalVerts: f32, isActive: f32, _pad0: f32, _pad1: f32,
 };
 
 struct MuscleDesc {
@@ -291,7 +291,7 @@ fn deformMuscles(@builtin(global_invocation_id) gid: vec3<u32>) {
 
   let v0 = meshVerts[v * 2u];
   let v1 = meshVerts[v * 2u + 1u];
-  if (params.active < 0.5) {
+  if (params.isActive < 0.5) {
     meshOut[v * 2u] = vec4<f32>(v0.xyz, 1.0);
     meshOut[v * 2u + 1u] = vec4<f32>(v1.xyz, 0.0);
     return;
@@ -358,7 +358,7 @@ fn deformMuscles(@builtin(global_invocation_id) gid: vec3<u32>) {
 fn computeMuscleNormals(@builtin(global_invocation_id) gid: vec3<u32>) {
   let v = gid.x;
   let totalVerts = u32(params.totalVerts + 0.5);
-  if (v >= totalVerts || params.active < 0.5) { return; }
+  if (v >= totalVerts || params.isActive < 0.5) { return; }
 
   let start = meshTriCsr[1u + v];
   let end = meshTriCsr[1u + v + 1u];

@@ -24,7 +24,7 @@ struct MeshParams {
   voxelCount: f32,
   muscleCount: f32,
   isFascia: f32,
-  active: f32,
+  isActive: f32,
   hasFatDisp: f32,
   fatOutputVec4Stride: f32,
   fatDispVec4Offset: f32,
@@ -200,7 +200,7 @@ fn skinCouplingScatter(@builtin(global_invocation_id) gid: vec3<u32>) {
   let i = gid.x;
   let nVox = u32(params.voxelCount + 0.5);
   if (i >= nVox) { return; }
-  if (params.active < 0.5) {
+  if (params.isActive < 0.5) {
     skinPullOut[i] = vec4<f32>(0.0);
     return;
   }
@@ -238,7 +238,7 @@ fn meshDeformInit(@builtin(global_invocation_id) gid: vec3<u32>) {
   let base = v * 8u;
   let v0 = meshVerts[base];
   let v1 = meshVerts[base + 1u];
-  if (params.active < 0.5) {
+  if (params.isActive < 0.5) {
     meshOut[v * 2u] = vec4<f32>(v0.xyz, 1.0);
     meshOut[v * 2u + 1u] = vec4<f32>(v1.xyz, 0.0);
     return;
@@ -316,7 +316,7 @@ fn meshDeformInit(@builtin(global_invocation_id) gid: vec3<u32>) {
 fn meshSmoothFatDisp(@builtin(global_invocation_id) gid: vec3<u32>) {
   let v = gid.x;
   let vc = u32(params.vCount + 0.5);
-  if (v >= vc || params.active < 0.5 || params.isFascia > 0.5 || params.hasFatDisp < 0.5) { return; }
+  if (v >= vc || params.isActive < 0.5 || params.isFascia > 0.5 || params.hasFatDisp < 0.5) { return; }
 
   let tOffBase = topology[2u];
   let tPartBase = topology[3u];
@@ -343,7 +343,7 @@ fn meshSmoothFatDisp(@builtin(global_invocation_id) gid: vec3<u32>) {
 fn stretchMarkActive(@builtin(global_invocation_id) gid: vec3<u32>) {
   let v = gid.x;
   let vc = u32(params.vCount + 0.5);
-  if (v >= vc || params.active < 0.5) { return; }
+  if (v >= vc || params.isActive < 0.5) { return; }
 
   let eOffBase = topology[4u];
   let eEntBase = topology[5u];
@@ -389,7 +389,7 @@ fn expandHaloStep(v: u32, vc: u32, srcSlot: u32, dstSlot: u32) {
 fn stretchExpandAB(@builtin(global_invocation_id) gid: vec3<u32>) {
   let v = gid.x;
   let vc = u32(params.vCount + 0.5);
-  if (v >= vc || params.active < 0.5) { return; }
+  if (v >= vc || params.isActive < 0.5) { return; }
   expandHaloStep(v, vc, 2u, 3u);
 }
 
@@ -397,7 +397,7 @@ fn stretchExpandAB(@builtin(global_invocation_id) gid: vec3<u32>) {
 fn stretchExpandBA(@builtin(global_invocation_id) gid: vec3<u32>) {
   let v = gid.x;
   let vc = u32(params.vCount + 0.5);
-  if (v >= vc || params.active < 0.5) { return; }
+  if (v >= vc || params.isActive < 0.5) { return; }
   expandHaloStep(v, vc, 3u, 2u);
 }
 
@@ -454,7 +454,7 @@ fn jacobiStretchStep(v: u32, vc: u32, srcSlot: u32, dstSlot: u32) {
 fn stretchJacobiAB(@builtin(global_invocation_id) gid: vec3<u32>) {
   let v = gid.x;
   let vc = u32(params.vCount + 0.5);
-  if (v >= vc || params.active < 0.5) { return; }
+  if (v >= vc || params.isActive < 0.5) { return; }
   jacobiStretchStep(v, vc, 0u, 1u);
 }
 
@@ -462,15 +462,15 @@ fn stretchJacobiAB(@builtin(global_invocation_id) gid: vec3<u32>) {
 fn stretchJacobiBA(@builtin(global_invocation_id) gid: vec3<u32>) {
   let v = gid.x;
   let vc = u32(params.vCount + 0.5);
-  if (v >= vc || params.active < 0.5) { return; }
+  if (v >= vc || params.isActive < 0.5) { return; }
   jacobiStretchStep(v, vc, 1u, 0u);
 }
 
 fn haloSmoothStep(v: u32, vc: u32, srcSlot: u32, dstSlot: u32, gain: f32) {
   let p = workBuf[srcSlot * vc + v].xyz;
-  let active = workBuf[2u * vc + v].w > 0.5;
+  let isVertActive = workBuf[2u * vc + v].w > 0.5;
   let mob = meshVerts[v * 8u].w;
-  if (!active || mob < 0.05) {
+  if (!isVertActive || mob < 0.05) {
     workBuf[dstSlot * vc + v] = vec4<f32>(p, 0.0);
     return;
   }
@@ -497,7 +497,7 @@ fn haloSmoothStep(v: u32, vc: u32, srcSlot: u32, dstSlot: u32, gain: f32) {
 fn stretchHaloAB(@builtin(global_invocation_id) gid: vec3<u32>) {
   let v = gid.x;
   let vc = u32(params.vCount + 0.5);
-  if (v >= vc || params.active < 0.5) { return; }
+  if (v >= vc || params.isActive < 0.5) { return; }
   haloSmoothStep(v, vc, 0u, 1u, 0.30);
 }
 
@@ -505,7 +505,7 @@ fn stretchHaloAB(@builtin(global_invocation_id) gid: vec3<u32>) {
 fn stretchHaloBA(@builtin(global_invocation_id) gid: vec3<u32>) {
   let v = gid.x;
   let vc = u32(params.vCount + 0.5);
-  if (v >= vc || params.active < 0.5) { return; }
+  if (v >= vc || params.isActive < 0.5) { return; }
   haloSmoothStep(v, vc, 1u, 0u, -0.18);
 }
 
@@ -513,7 +513,7 @@ fn stretchHaloBA(@builtin(global_invocation_id) gid: vec3<u32>) {
 fn creaseDetect(@builtin(global_invocation_id) gid: vec3<u32>) {
   let v = gid.x;
   let vc = u32(params.vCount + 0.5);
-  if (v >= vc || params.active < 0.5) { return; }
+  if (v >= vc || params.isActive < 0.5) { return; }
 
   let z = u32(round(meshVerts[v * 8u + 1u].w));
   let isCreaseZone = (z == ZONE_SHOULDER_L || z == ZONE_SHOULDER_R || z == ZONE_HIP_CREASE_L || z == ZONE_HIP_CREASE_R);
@@ -600,7 +600,7 @@ fn creaseRelaxStep(v: u32, vc: u32, srcSlot: u32, dstSlot: u32, multiPass: bool)
 fn creaseRelax0AB(@builtin(global_invocation_id) gid: vec3<u32>) {
   let v = gid.x;
   let vc = u32(params.vCount + 0.5);
-  if (v >= vc || params.active < 0.5) { return; }
+  if (v >= vc || params.isActive < 0.5) { return; }
   creaseRelaxStep(v, vc, 0u, 1u, false);
 }
 
@@ -608,7 +608,7 @@ fn creaseRelax0AB(@builtin(global_invocation_id) gid: vec3<u32>) {
 fn creaseRelaxNAB(@builtin(global_invocation_id) gid: vec3<u32>) {
   let v = gid.x;
   let vc = u32(params.vCount + 0.5);
-  if (v >= vc || params.active < 0.5) { return; }
+  if (v >= vc || params.isActive < 0.5) { return; }
   creaseRelaxStep(v, vc, 0u, 1u, true);
 }
 
@@ -616,7 +616,7 @@ fn creaseRelaxNAB(@builtin(global_invocation_id) gid: vec3<u32>) {
 fn creaseRelaxNBA(@builtin(global_invocation_id) gid: vec3<u32>) {
   let v = gid.x;
   let vc = u32(params.vCount + 0.5);
-  if (v >= vc || params.active < 0.5) { return; }
+  if (v >= vc || params.isActive < 0.5) { return; }
   creaseRelaxStep(v, vc, 1u, 0u, true);
 }
 
@@ -624,7 +624,7 @@ fn creaseRelaxNBA(@builtin(global_invocation_id) gid: vec3<u32>) {
 fn capsuleSelfCollisionAndCleft(@builtin(global_invocation_id) gid: vec3<u32>) {
   let v = gid.x;
   let vc = u32(params.vCount + 0.5);
-  if (v >= vc || params.active < 0.5 || params.hasSelfCollision < 0.5) { return; }
+  if (v >= vc || params.isActive < 0.5 || params.hasSelfCollision < 0.5) { return; }
 
   let capCount = u32(round(sc.data[0u].x));
   if (capCount == 0u) { return; }
@@ -763,7 +763,7 @@ fn capsuleSelfCollisionAndCleft(@builtin(global_invocation_id) gid: vec3<u32>) {
 fn computeMeshNormals(@builtin(global_invocation_id) gid: vec3<u32>) {
   let v = gid.x;
   let vc = u32(params.vCount + 0.5);
-  if (v >= vc || params.active < 0.5) { return; }
+  if (v >= vc || params.isActive < 0.5) { return; }
 
   let pA = workBuf[v].xyz;
   let tOffBase = topology[2u];

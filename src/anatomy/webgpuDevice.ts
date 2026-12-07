@@ -43,7 +43,12 @@ export async function getSharedWebGpuDevice(): Promise<any | null> {
         _adapterUnavailable = true;
         return null;
       }
-      const adapter = await gpu.requestAdapter({ powerPreference: 'high-performance' });
+      const isWindows = /Windows/i.test(
+        (globalThis as { navigator?: Navigator }).navigator?.userAgent ?? '',
+      );
+      const adapter = isWindows
+        ? await gpu.requestAdapter()
+        : await gpu.requestAdapter({ powerPreference: 'high-performance' });
       if (!adapter) {
         _adapterUnavailable = true;
         return null;
