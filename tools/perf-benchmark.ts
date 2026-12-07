@@ -498,37 +498,142 @@ function benchPreset(preset: PresetDef, opts: CliOptions) {
   };
 }
 
-function printHumanTable(results: ReturnType<typeof benchPreset>[], opts: CliOptions) {
-  console.log(
-    `\nTissue Sim CPU Benchmark  (node ${process.version}, warmup=${opts.warmup}, frames=${opts.frames}, dt=16.67ms)\n`,
+function padR(s: string, w: number): string {
+  return s.length >= w ? s : s + ' '.repeat(w - s.length);
+}
+
+function padL(s: string, w: number): string {
+  return s.length >= w ? s : ' '.repeat(w - s.length) + s;
+}
+
+function renderTable(headers: string[], rows: string[][], alignRight: boolean[]): string {
+  const widths = headers.map((h, ci) =>
+    Math.max(h.length, ...rows.map((r) => (r[ci] ?? '').length)),
   );
-  for (const r of results) {
-    const g = r.geometry;
-    const b = r.buildMs;
-    console.log(
-      `=== ${r.preset.name} (fat=${Math.round(r.preset.bodyFat * 100)}%, muscle=${Math.round(r.preset.muscleMass * 100)}%, ${g.bodyWeightKg}kg) ===`,
-    );
-    console.log(
-      `Geometry : ${g.voxels} voxels (pitch ${g.effectivePitch}m) | skin ${g.skinVerts}v/${g.skinTris}t | fascia ${g.fasciaVerts}v | muscles ${g.muscles} (${g.muscleVerts}v)`,
-    );
-    console.log(
-      `Build ms : snapshot=${b.snapshotTotal}ms (fullInit=${b.fullInitTotal}ms)  ` +
-        `[prop=${b.proportional}, env=${b.envelopedSkin}, vox=${b.voxels}, skin=${b.unifiedSkin}, fascia=${b.unifiedFascia}, weight=${b.bodyWeight}, musMesh=${b.muscleMeshes}, bufs=${b.simBuffers}]`,
-    );
-    for (const [solver, f] of Object.entries(r.frame)) {
-      const s = f.stages;
-      console.log(
-        `Frame [${solver}] : all=${s.totalAllLayers.meanMs}ms (p95 ${s.totalAllLayers.p95Ms}ms, ${f.cpuFpsAll} FPS, ${f.budget60Pct}% of 60fps) | ` +
-          `noFascia=${s.totalNoFascia.meanMs}ms (${f.cpuFpsNoFascia} FPS)`,
-      );
-      console.log(
-        `  stages mean : pose=${s.pose.meanMs} | selfCol=${s.selfCollision.meanMs} | musSim=${s.muscleSim.meanMs} | ` +
-          `skinToFat=${s.skinToFat.meanMs} | fat=${s.fatSolver.meanMs} | skin=${s.deformSkin.meanMs} | ` +
-          `fascia=${s.deformFascia.meanMs} | musDef=${s.deformMuscles.meanMs} ms`,
-      );
-    }
-    console.log(`Memory   : heapUsed=${r.memoryMb.heapUsed}MB  rss=${r.memoryMb.rss}MB\n`);
+  const sep = widths.map((w) => '-'.repeat(w + 2)).join('+');
+  const fmtRow = (cols: string[]) =>
+    cols.map((c, ci) => ` ${alignRight[ci] ? padL(c, widths[ci]) : padR(c, widths[ci])} `).join('|');
+  return [fmtRow(headers), sep, ...rows.map(fmtRow)].join('\n');
+}
+
+function bar(ratio: number, width = 16): string {
+  const filled = Math.max(0, Math.min(width, Math.round(ratio * width)));
+  return '#'.repeat(filled) + '.'.repeat(width - filled);
+}
+
+function fmtMs(v: number): string {
+  return v >= 100 ? v.toFixed(1) : v >= 10 ? v.toFixed(1) : v.toFixed(2);
+}
+
+function printHumanTable(results: ReturnType<typeof benchPreset>[], opts: CliOptions) {
+  const solvers = Object.keys(results[0]?.frame ?? {});
+  console.log('');
+  console.log('================================================================================');
+  console.log(
+    ` TISSUE SIM CPU BENCHMARK  |  Node ${process.version}  |  warmup=${opts.warmup}, frames=${opts.frames}, target=16.7ms (60 FPS)`,
+  );
+  console.log('================================================================================');
+
+  // 1. Overview table
+  console.log('\n[1] Overview (lower ms / higher FPS is better)');
+  const ovHeaders = ['Preset', 'Fat/Mus', 'Voxels', 'Skin V', 'Build(s)'];
+  const ovAlign = [false, false, true, true, true];
+  for (const s of solvers) {
+    const tag = s.toUpperCase();
+    ovHeaders.push(`${tag} all`, `${tag} noFascia`, '60fps');
+    ovAlign.push(true, true, true);
   }
+  const ovRows = results.map((r) => {
+    const g = r.geometry;
+    const row = [
+      r.preset.name,
+      `${Math.round(r.preset.bodyFat * 100)}/${Math.round(r.preset.muscleMass * 100)}%`,
+      g.voxels.toLocaleString('en-US'),
+      g.skinVerts.toLocaleString('en-US'),
+      (r.buildMs.fullInitTotal / 1000).toFixed(2),
+    ];
+    for (const s of solvers) {
+      const f = r.frame[s];
+      const allMs = f.stages.totalAllLayers.meanMs;
+      const nfMs = f.stages.totalNoFascia.meanMs;
+      const status = allMs <= 16.67 ? 'OK' : nfMs <= 16.67 ? 'noFascia' : `${Math.round(f.budget60Pct)}%`;
+      row.push(`${fmtMs(allMs)}ms (${f.cpuFpsAll.toFixed(1)}fps)`);
+      row.push(`${fmtMs(nfMs)}ms (${f.cpuFpsNoFascia.toFixed(1)}fps)`);
+      row.push(status);
+    }
+    return row;
+  });
+  console.log(renderTable(ovHeaders, ovRows, ovAlign));
+
+  // 2. Per-frame stage breakdown per solver
+  for (const s of solvers) {
+    console.log(`\n[2] Per-Frame Mean Breakdown — ${s.toUpperCase()} (ms)`);
+    const stHeaders = [
+      'Preset',
+      'Fat',
+      'Skin',
+      'Fascia',
+      'MusDef',
+      'Skin>Fat',
+      'MusSim',
+      'Pose',
+      'Total',
+      'p95',
+      'Top Bottleneck',
+    ];
+    const stAlign = [false, true, true, true, true, true, true, true, true, true, false];
+    const stRows = results.map((r) => {
+      const st = r.frame[s].stages;
+      const total = st.totalAllLayers.meanMs || 1;
+      const parts: [string, number][] = [
+        ['fat', st.fatSolver.meanMs],
+        ['skin', st.deformSkin.meanMs],
+        ['fascia', st.deformFascia.meanMs],
+        ['musDef', st.deformMuscles.meanMs],
+        ['skin>fat', st.skinToFat.meanMs],
+        ['musSim', st.muscleSim.meanMs],
+      ];
+      parts.sort((a, b) => b[1] - a[1]);
+      const [topName, topVal] = parts[0];
+      const topPct = Math.round((topVal / total) * 100);
+      return [
+        r.preset.name,
+        fmtMs(st.fatSolver.meanMs),
+        fmtMs(st.deformSkin.meanMs),
+        fmtMs(st.deformFascia.meanMs),
+        fmtMs(st.deformMuscles.meanMs),
+        fmtMs(st.skinToFat.meanMs),
+        fmtMs(st.muscleSim.meanMs),
+        fmtMs(st.pose.meanMs + st.selfCollision.meanMs),
+        fmtMs(st.totalAllLayers.meanMs),
+        fmtMs(st.totalAllLayers.p95Ms),
+        `${padR(topName, 6)} ${padL(`${topPct}%`, 3)} [${bar(topVal / total, 10)}]`,
+      ];
+    });
+    console.log(renderTable(stHeaders, stRows, stAlign));
+  }
+
+  // 3. Static build breakdown
+  console.log('\n[3] Static Model Build Breakdown (ms)');
+  const bHeaders = ['Preset', 'Env', 'Voxels', 'Skin', 'Fascia', 'Bufs', 'Other', 'Total', 'RSS(MB)'];
+  const bAlign = [false, true, true, true, true, true, true, true, true];
+  const bRows = results.map((r) => {
+    const b = r.buildMs;
+    const other = b.proportional + b.bodyWeight + b.muscleMeshes;
+    return [
+      r.preset.name,
+      Math.round(b.envelopedSkin).toString(),
+      Math.round(b.voxels).toString(),
+      Math.round(b.unifiedSkin).toString(),
+      Math.round(b.unifiedFascia).toString(),
+      Math.round(b.simBuffers).toString(),
+      Math.round(other).toString(),
+      Math.round(b.fullInitTotal).toString(),
+      r.memoryMb.rss.toFixed(0),
+    ];
+  });
+  console.log(renderTable(bHeaders, bRows, bAlign));
+  console.log('');
 }
 
 function main() {

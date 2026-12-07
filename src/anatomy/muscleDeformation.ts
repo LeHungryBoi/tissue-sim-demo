@@ -228,7 +228,7 @@ export function deformMuscleMeshData(
       bdy = bdy * wP + _dqScratch[dOffDQ + 5] * wDs;
       bdz = bdz * wP + _dqScratch[dOffDQ + 6] * wDs;
       bdw = bdw * wP + _dqScratch[dOffDQ + 7] * wDs;
-      const invLen = 1.0 / (Math.hypot(brx, bry, brz, brw) || 1);
+      const invLen = 1.0 / (Math.sqrt(brx * brx + bry * bry + brz * brz + brw * brw) || 1);
       brx *= invLen;
       bry *= invLen;
       brz *= invLen;

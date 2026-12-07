@@ -41,6 +41,16 @@ export interface SelfCollisionCapsule {
   bx: number;
   by: number;
   bz: number;
+  abx: number;
+  aby: number;
+  abz: number;
+  invAbSq: number;
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+  minZ: number;
+  maxZ: number;
   radius: number;
 }
 
@@ -58,8 +68,23 @@ export interface SelfCollisionContext {
 
 let _creaseNeighborAccum = new Float32Array(0);
 let _creaseNeighborCount = new Uint16Array(0);
-let _creaseMinEdgeRatio = new Float32Array(0);
+let _creaseMinEdgeRatioSq = new Float32Array(0);
 let _creaseGainBuf = new Float32Array(0);
+let _creaseActiveTris = new Uint32Array(0);
+
+// Fast 9x9 lookup table for shouldPartsCollide(partA, partB)
+const _partCollideLut = new Uint8Array(81);
+for (let a = 0; a < 9; a++) {
+  for (let b = 0; b < 9; b++) {
+    let ok = a !== b;
+    if ((a === 1 && b === 3) || (a === 3 && b === 1)) ok = false;
+    if ((a === 2 && b === 4) || (a === 4 && b === 2)) ok = false;
+    if ((a === 5 && b === 7) || (a === 7 && b === 5)) ok = false;
+    if ((a === 6 && b === 8) || (a === 8 && b === 6)) ok = false;
+    if ((a === 0 && (b === 7 || b === 8)) || (b === 0 && (a === 7 || a === 8))) ok = false;
+    _partCollideLut[a * 9 + b] = ok ? 1 : 0;
+  }
+}
 
 export function createSelfCollisionContext(): SelfCollisionContext {
   const capsules: SelfCollisionCapsule[] = Array.from({ length: 12 }, () => ({
@@ -70,6 +95,16 @@ export function createSelfCollisionContext(): SelfCollisionContext {
     bx: 0,
     by: 0,
     bz: 0,
+    abx: 0,
+    aby: 0,
+    abz: 0,
+    invAbSq: 0,
+    minX: 0,
+    maxX: 0,
+    minY: 0,
+    maxY: 0,
+    minZ: 0,
+    maxZ: 0,
     radius: 0.05,
   }));
   return {
@@ -96,6 +131,10 @@ function setCapsule(
   bz: number,
   radius: number,
 ): void {
+  const abx = bx - ax;
+  const aby = by - ay;
+  const abz = bz - az;
+  const abSq = abx * abx + aby * aby + abz * abz;
   c.partId = partId;
   c.ax = ax;
   c.ay = ay;
@@ -103,32 +142,17 @@ function setCapsule(
   c.bx = bx;
   c.by = by;
   c.bz = bz;
+  c.abx = abx;
+  c.aby = aby;
+  c.abz = abz;
+  c.invAbSq = abSq > 1e-8 ? 1 / abSq : 0;
+  c.minX = (ax < bx ? ax : bx) - radius;
+  c.maxX = (ax > bx ? ax : bx) + radius;
+  c.minY = (ay < by ? ay : by) - radius;
+  c.maxY = (ay > by ? ay : by) + radius;
+  c.minZ = (az < bz ? az : bz) - radius;
+  c.maxZ = (az > bz ? az : bz) + radius;
   c.radius = radius;
-}
-
-function closestDistSqToCapsule(
-  px: number,
-  py: number,
-  pz: number,
-  c: SelfCollisionCapsule,
-): [number, number, number, number] {
-  const abx = c.bx - c.ax;
-  const aby = c.by - c.ay;
-  const abz = c.bz - c.az;
-  const abSq = abx * abx + aby * aby + abz * abz;
-  let t = 0;
-  if (abSq > 1e-8) {
-    t = ((px - c.ax) * abx + (py - c.ay) * aby + (pz - c.az) * abz) / abSq;
-    if (t < 0) t = 0;
-    else if (t > 1) t = 1;
-  }
-  const qx = c.ax + abx * t;
-  const qy = c.ay + aby * t;
-  const qz = c.az + abz * t;
-  const dx = px - qx;
-  const dy = py - qy;
-  const dz = pz - qz;
-  return [dx * dx + dy * dy + dz * dz, qx, qy, qz];
 }
 
 function writeVec3(dst: Vec3, src: Vec3 | undefined): void {
@@ -315,20 +339,6 @@ export function updateSelfCollisionContext(
   ctx.activeCount = idx;
 }
 
-function shouldPartsCollide(partA: number, partB: number): boolean {
-  if (partA === partB) return false;
-  // Same-limb upper vs lower segments connect cleanly across elbow/knee and never collide
-  if ((partA === 1 && partB === 3) || (partA === 3 && partB === 1)) return false;
-  if ((partA === 2 && partB === 4) || (partA === 4 && partB === 2)) return false;
-  if ((partA === 5 && partB === 7) || (partA === 7 && partB === 5)) return false;
-  if ((partA === 6 && partB === 8) || (partA === 8 && partB === 6)) return false;
-  // Torso vs shin doesn't occur in normal gait and avoids spurious knee proximity
-  if ((partA === 0 && (partB === 7 || partB === 8)) || (partB === 0 && (partA === 7 || partA === 8))) {
-    return false;
-  }
-  return true;
-}
-
 /**
  * Resolves non-adjacent body self-collision on viscoelastic fat voxels so inward limb/hand
  * contact indents and displaces subcutaneous fat under XPBD volume preservation.
@@ -345,61 +355,92 @@ export function resolveFatVoxelSelfCollisions(
 
   const capsules = ctx.capsules;
   const voxelPad = 0.011;
+  const anchorWorldPos = sim.anchorWorldPos;
+  const voxelDisp = sim.voxelDisp;
+  const voxelVel = sim.voxelVel;
+  const worldNormal = sim.worldNormal;
+
+  const hipLx = ctx.hipL[0], hipLy = ctx.hipL[1], hipLz = ctx.hipL[2];
+  const hipRx = ctx.hipR[0], hipRy = ctx.hipR[1], hipRz = ctx.hipR[2];
+  const shLx = ctx.shoulderL[0], shLy = ctx.shoulderL[1], shLz = ctx.shoulderL[2];
+  const shRx = ctx.shoulderR[0], shRy = ctx.shoulderR[1], shRz = ctx.shoulderR[2];
 
   for (let i = 0; i < n; i++) {
-    const fv = voxels[i];
-    const partA = fv.compartmentId ?? 0;
+    const partA = voxels[i].compartmentId ?? 0;
+    const partRow = partA * 9;
     const i3 = i * 3;
-    let px = sim.anchorWorldPos[i3] + sim.voxelDisp[i3];
-    let py = sim.anchorWorldPos[i3 + 1] + sim.voxelDisp[i3 + 1];
-    let pz = sim.anchorWorldPos[i3 + 2] + sim.voxelDisp[i3 + 2];
-
-    const wnx = sim.worldNormal[i3];
-    const wny = sim.worldNormal[i3 + 1];
-    const wnz = sim.worldNormal[i3 + 2];
+    let px = anchorWorldPos[i3] + voxelDisp[i3];
+    let py = anchorWorldPos[i3 + 1] + voxelDisp[i3 + 1];
+    let pz = anchorWorldPos[i3 + 2] + voxelDisp[i3 + 2];
 
     for (let ci = 0; ci < capCount; ci++) {
       const cap = capsules[ci];
-      if (!shouldPartsCollide(partA, cap.partId)) continue;
+      if (_partCollideLut[partRow + cap.partId] === 0) continue;
+
+      if (
+        px < cap.minX - voxelPad || px > cap.maxX + voxelPad ||
+        py < cap.minY - voxelPad || py > cap.maxY + voxelPad ||
+        pz < cap.minZ - voxelPad || pz > cap.maxZ + voxelPad
+      ) {
+        continue;
+      }
 
       const minR = cap.radius + voxelPad;
-      const [dSq, qx, qy, qz] = closestDistSqToCapsule(px, py, pz, cap);
+      let t = ((px - cap.ax) * cap.abx + (py - cap.ay) * cap.aby + (pz - cap.az) * cap.abz) * cap.invAbSq;
+      if (t < 0) t = 0;
+      else if (t > 1) t = 1;
+      const qx = cap.ax + cap.abx * t;
+      const qy = cap.ay + cap.aby * t;
+      const qz = cap.az + cap.abz * t;
+      const rx = px - qx;
+      const ry = py - qy;
+      const rz = pz - qz;
+      const dSq = rx * rx + ry * ry + rz * rz;
       if (dSq >= minR * minR) continue;
 
       let socketFade = 1.0;
-      const limbFadePad = Math.max(0, cap.radius - 0.12) * 0.6;
+      const limbFadePad = cap.radius > 0.12 ? (cap.radius - 0.12) * 0.6 : 0;
       if (partA === COLLISION_PART_THIGH_L && cap.partId === COLLISION_PART_TORSO) {
-        socketFade = clamp((Math.hypot(px - ctx.hipL[0], py - ctx.hipL[1], pz - ctx.hipL[2]) - (0.15 + limbFadePad)) / 0.12, 0, 1);
+        const dx = px - hipLx, dy = py - hipLy, dz = pz - hipLz;
+        socketFade = clamp((Math.sqrt(dx * dx + dy * dy + dz * dz) - (0.15 + limbFadePad)) / 0.12, 0, 1);
       } else if (partA === COLLISION_PART_THIGH_R && cap.partId === COLLISION_PART_TORSO) {
-        socketFade = clamp((Math.hypot(px - ctx.hipR[0], py - ctx.hipR[1], pz - ctx.hipR[2]) - (0.15 + limbFadePad)) / 0.12, 0, 1);
+        const dx = px - hipRx, dy = py - hipRy, dz = pz - hipRz;
+        socketFade = clamp((Math.sqrt(dx * dx + dy * dy + dz * dz) - (0.15 + limbFadePad)) / 0.12, 0, 1);
       } else if (partA === COLLISION_PART_ARM_L && cap.partId === COLLISION_PART_TORSO) {
-        socketFade = clamp((Math.hypot(px - ctx.shoulderL[0], py - ctx.shoulderL[1], pz - ctx.shoulderL[2]) - (0.145 + limbFadePad)) / 0.10, 0, 1);
+        const dx = px - shLx, dy = py - shLy, dz = pz - shLz;
+        socketFade = clamp((Math.sqrt(dx * dx + dy * dy + dz * dz) - (0.145 + limbFadePad)) / 0.10, 0, 1);
       } else if (partA === COLLISION_PART_ARM_R && cap.partId === COLLISION_PART_TORSO) {
-        socketFade = clamp((Math.hypot(px - ctx.shoulderR[0], py - ctx.shoulderR[1], pz - ctx.shoulderR[2]) - (0.145 + limbFadePad)) / 0.10, 0, 1);
+        const dx = px - shRx, dy = py - shRy, dz = pz - shRz;
+        socketFade = clamp((Math.sqrt(dx * dx + dy * dy + dz * dz) - (0.145 + limbFadePad)) / 0.10, 0, 1);
       } else if (partA === COLLISION_PART_TORSO) {
         if (cap.partId === COLLISION_PART_THIGH_L) {
-          socketFade = clamp((Math.hypot(px - ctx.hipL[0], py - ctx.hipL[1], pz - ctx.hipL[2]) - 0.16) / 0.14, 0, 1);
+          const dx = px - hipLx, dy = py - hipLy, dz = pz - hipLz;
+          socketFade = clamp((Math.sqrt(dx * dx + dy * dy + dz * dz) - 0.16) / 0.14, 0, 1);
         } else if (cap.partId === COLLISION_PART_THIGH_R) {
-          socketFade = clamp((Math.hypot(px - ctx.hipR[0], py - ctx.hipR[1], pz - ctx.hipR[2]) - 0.16) / 0.14, 0, 1);
+          const dx = px - hipRx, dy = py - hipRy, dz = pz - hipRz;
+          socketFade = clamp((Math.sqrt(dx * dx + dy * dy + dz * dz) - 0.16) / 0.14, 0, 1);
         } else if (cap.partId === COLLISION_PART_ARM_L) {
-          socketFade = clamp((Math.hypot(px - ctx.shoulderL[0], py - ctx.shoulderL[1], pz - ctx.shoulderL[2]) - 0.15) / 0.13, 0, 1);
+          const dx = px - shLx, dy = py - shLy, dz = pz - shLz;
+          socketFade = clamp((Math.sqrt(dx * dx + dy * dy + dz * dz) - 0.15) / 0.13, 0, 1);
         } else if (cap.partId === COLLISION_PART_ARM_R) {
-          socketFade = clamp((Math.hypot(px - ctx.shoulderR[0], py - ctx.shoulderR[1], pz - ctx.shoulderR[2]) - 0.15) / 0.13, 0, 1);
+          const dx = px - shRx, dy = py - shRy, dz = pz - shRz;
+          socketFade = clamp((Math.sqrt(dx * dx + dy * dy + dz * dz) - 0.15) / 0.13, 0, 1);
         }
       }
       if (socketFade <= 1e-4) continue;
 
       const d = Math.sqrt(dSq);
       const rawPen = (minR - d) * stiffnessScale * socketFade;
-      const pen = Math.min(rawPen, 0.026);
+      const pen = rawPen < 0.026 ? rawPen : 0.026;
       if (pen <= 1e-5) continue;
 
-      let nx = d > 1e-5 ? (px - qx) / d : -wnx;
-      let ny = d > 1e-5 ? (py - qy) / d : -wny;
-      let nz = d > 1e-5 ? (pz - qz) / d : -wnz;
+      const wnx = worldNormal[i3];
+      const wny = worldNormal[i3 + 1];
+      const wnz = worldNormal[i3 + 2];
+      let nx = d > 1e-5 ? rx / d : -wnx;
+      let ny = d > 1e-5 ? ry / d : -wny;
+      let nz = d > 1e-5 ? rz / d : -wnz;
 
-      // When a limb capsule presses against torso fat from the outside, push inward & sideways
-      // along the torso surface normal rather than pushing torso fat outward through the limb.
       if (partA === COLLISION_PART_TORSO) {
         const outDot = nx * wnx + ny * wny + nz * wnz;
         if (outDot > -0.15) {
@@ -407,11 +448,12 @@ export function resolveFatVoxelSelfCollisions(
           nx -= retract * wnx;
           ny -= retract * wny;
           nz -= retract * wnz;
-          const nLen = Math.hypot(nx, ny, nz);
-          if (nLen > 1e-5) {
-            nx /= nLen;
-            ny /= nLen;
-            nz /= nLen;
+          const nLenSq = nx * nx + ny * ny + nz * nz;
+          if (nLenSq > 1e-10) {
+            const invN = 1 / Math.sqrt(nLenSq);
+            nx *= invN;
+            ny *= invN;
+            nz *= invN;
           } else {
             nx = -wnx;
             ny = -wny;
@@ -423,34 +465,124 @@ export function resolveFatVoxelSelfCollisions(
       const cx = nx * pen;
       const cy = ny * pen;
       const cz = nz * pen;
-      sim.voxelDisp[i3] += cx;
-      sim.voxelDisp[i3 + 1] += cy;
-      sim.voxelDisp[i3 + 2] += cz;
+      voxelDisp[i3] += cx;
+      voxelDisp[i3 + 1] += cy;
+      voxelDisp[i3 + 2] += cz;
       px += cx;
       py += cy;
       pz += cz;
 
-      const vn = sim.voxelVel[i3] * nx + sim.voxelVel[i3 + 1] * ny + sim.voxelVel[i3 + 2] * nz;
+      const vn = voxelVel[i3] * nx + voxelVel[i3 + 1] * ny + voxelVel[i3 + 2] * nz;
       if (vn < 0) {
-        sim.voxelVel[i3] -= vn * nx * 0.85;
-        sim.voxelVel[i3 + 1] -= vn * ny * 0.85;
-        sim.voxelVel[i3 + 2] -= vn * nz * 0.85;
+        const damp = vn * 0.85;
+        voxelVel[i3] -= damp * nx;
+        voxelVel[i3 + 1] -= damp * ny;
+        voxelVel[i3 + 2] -= damp * nz;
       }
     }
   }
 }
 
+const _zonePartLut = new Uint8Array(256);
+const _foldZoneLut = new Uint8Array(256);
+const _creaseZoneLut = new Uint8Array(256);
+for (let z = 0; z < 256; z++) {
+  let part = COLLISION_PART_TORSO;
+  if (z === SKIN_ZONE_UPPER_ARM_L || z === SKIN_ZONE_SHOULDER_L) part = COLLISION_PART_ARM_L;
+  else if (z === SKIN_ZONE_UPPER_ARM_R || z === SKIN_ZONE_SHOULDER_R) part = COLLISION_PART_ARM_R;
+  else if (z === SKIN_ZONE_FOREARM_L) part = COLLISION_PART_FOREARM_L;
+  else if (z === SKIN_ZONE_FOREARM_R) part = COLLISION_PART_FOREARM_R;
+  else if (z === SKIN_ZONE_THIGH_L || z === SKIN_ZONE_HIP_CREASE_L) part = COLLISION_PART_THIGH_L;
+  else if (z === SKIN_ZONE_THIGH_R || z === SKIN_ZONE_HIP_CREASE_R) part = COLLISION_PART_THIGH_R;
+  else if (z === SKIN_ZONE_SHIN_L) part = COLLISION_PART_SHIN_L;
+  else if (z === SKIN_ZONE_SHIN_R) part = COLLISION_PART_SHIN_R;
+  _zonePartLut[z] = part;
+
+  const isCrease =
+    z === SKIN_ZONE_SHOULDER_L ||
+    z === SKIN_ZONE_SHOULDER_R ||
+    z === SKIN_ZONE_HIP_CREASE_L ||
+    z === SKIN_ZONE_HIP_CREASE_R;
+  _creaseZoneLut[z] = isCrease ? 1 : 0;
+  _foldZoneLut[z] =
+    isCrease ||
+    z === SKIN_ZONE_TRAPS_NECK ||
+    z === SKIN_ZONE_UPPER_ARM_L ||
+    z === SKIN_ZONE_UPPER_ARM_R
+      ? 1
+      : 0;
+}
+
 function zoneToCollisionPart(zoneId: number): number {
-  if (zoneId === SKIN_ZONE_UPPER_ARM_L || zoneId === SKIN_ZONE_SHOULDER_L) return COLLISION_PART_ARM_L;
-  if (zoneId === SKIN_ZONE_UPPER_ARM_R || zoneId === SKIN_ZONE_SHOULDER_R) return COLLISION_PART_ARM_R;
-  if (zoneId === SKIN_ZONE_FOREARM_L) return COLLISION_PART_FOREARM_L;
-  if (zoneId === SKIN_ZONE_FOREARM_R) return COLLISION_PART_FOREARM_R;
-  if (zoneId === SKIN_ZONE_THIGH_L || zoneId === SKIN_ZONE_HIP_CREASE_L) return COLLISION_PART_THIGH_L;
-  if (zoneId === SKIN_ZONE_THIGH_R || zoneId === SKIN_ZONE_HIP_CREASE_R) return COLLISION_PART_THIGH_R;
-  if (zoneId === SKIN_ZONE_SHIN_L) return COLLISION_PART_SHIN_L;
-  if (zoneId === SKIN_ZONE_SHIN_R) return COLLISION_PART_SHIN_R;
-  if (zoneId <= SKIN_ZONE_TRAPS_NECK) return COLLISION_PART_TORSO;
-  return COLLISION_PART_TORSO;
+  return _zonePartLut[zoneId & 255];
+}
+
+interface FoldEdgeCache {
+  vertexCount: number;
+  edgeCount: number;
+  edgeA: Uint32Array;
+  edgeB: Uint32Array;
+  invRestLenSq: Float32Array;
+  foldTriOffsets: Uint32Array;
+}
+
+const _foldEdgeCache = new WeakMap<Float32Array, FoldEdgeCache>();
+
+function getFoldEdgeCache(
+  restPositions: Float32Array,
+  indices: Uint32Array,
+  skinZones: Uint8Array,
+): FoldEdgeCache {
+  const vCount = skinZones.length;
+  const existing = _foldEdgeCache.get(restPositions);
+  if (existing && existing.vertexCount === vCount) return existing;
+
+  const seen = new Set<number>();
+  const ea: number[] = [];
+  const eb: number[] = [];
+  const invSq: number[] = [];
+  const triOffs: number[] = [];
+
+  const addEdge = (u: number, w: number) => {
+    const lo = u < w ? u : w;
+    const hi = u < w ? w : u;
+    const key = lo * 1048576 + hi;
+    if (seen.has(key)) return;
+    seen.add(key);
+    const l3 = lo * 3, h3 = hi * 3;
+    const dx = restPositions[h3] - restPositions[l3];
+    const dy = restPositions[h3 + 1] - restPositions[l3 + 1];
+    const dz = restPositions[h3 + 2] - restPositions[l3 + 2];
+    const rSq = dx * dx + dy * dy + dz * dz;
+    if (rSq <= 1e-10) return;
+    ea.push(lo);
+    eb.push(hi);
+    invSq.push(1 / rSq);
+  };
+
+  for (let t = 0; t < indices.length; t += 3) {
+    const a = indices[t];
+    const b = indices[t + 1];
+    const c = indices[t + 2];
+    if ((_foldZoneLut[skinZones[a]] | _foldZoneLut[skinZones[b]] | _foldZoneLut[skinZones[c]]) === 0) {
+      continue;
+    }
+    triOffs.push(t);
+    addEdge(a, b);
+    addEdge(b, c);
+    addEdge(c, a);
+  }
+
+  const cache: FoldEdgeCache = {
+    vertexCount: vCount,
+    edgeCount: ea.length,
+    edgeA: new Uint32Array(ea),
+    edgeB: new Uint32Array(eb),
+    invRestLenSq: new Float32Array(invSq),
+    foldTriOffsets: new Uint32Array(triOffs),
+  };
+  _foldEdgeCache.set(restPositions, cache);
+  return cache;
 }
 
 /**
@@ -467,60 +599,54 @@ export function applySurfaceCreaseAndSelfCollision(
 ): void {
   const vCount = skinZones.length;
   if (vCount === 0 || positions.length < vCount * 3) return;
+  const idxLen = indices.length;
 
   // 1. Zone-masked, compression-gated tangential crease relaxation softens sharp DQS fold-in at axilla & inner thigh
   if (_creaseNeighborAccum.length < vCount * 3) {
     _creaseNeighborAccum = new Float32Array(vCount * 3);
     _creaseNeighborCount = new Uint16Array(vCount);
-    _creaseMinEdgeRatio = new Float32Array(vCount);
+    _creaseMinEdgeRatioSq = new Float32Array(vCount);
     _creaseGainBuf = new Float32Array(vCount);
   }
-  _creaseMinEdgeRatio.fill(1, 0, vCount);
-  const hasRest = Boolean(restPositions && restPositions.length >= vCount * 3);
-  if (hasRest && restPositions) {
-    for (let t = 0; t < indices.length; t += 3) {
-      const a = indices[t];
-      const b = indices[t + 1];
-      const c = indices[t + 2];
-      const za = skinZones[a], zb = skinZones[b], zc = skinZones[c];
-      const relevantA =
-        za === SKIN_ZONE_SHOULDER_L || za === SKIN_ZONE_SHOULDER_R ||
-        za === SKIN_ZONE_TRAPS_NECK || za === SKIN_ZONE_UPPER_ARM_L || za === SKIN_ZONE_UPPER_ARM_R ||
-        za === SKIN_ZONE_HIP_CREASE_L || za === SKIN_ZONE_HIP_CREASE_R;
-      const relevantB =
-        zb === SKIN_ZONE_SHOULDER_L || zb === SKIN_ZONE_SHOULDER_R ||
-        zb === SKIN_ZONE_TRAPS_NECK || zb === SKIN_ZONE_UPPER_ARM_L || zb === SKIN_ZONE_UPPER_ARM_R ||
-        zb === SKIN_ZONE_HIP_CREASE_L || zb === SKIN_ZONE_HIP_CREASE_R;
-      const relevantC =
-        zc === SKIN_ZONE_SHOULDER_L || zc === SKIN_ZONE_SHOULDER_R ||
-        zc === SKIN_ZONE_TRAPS_NECK || zc === SKIN_ZONE_UPPER_ARM_L || zc === SKIN_ZONE_UPPER_ARM_R ||
-        zc === SKIN_ZONE_HIP_CREASE_L || zc === SKIN_ZONE_HIP_CREASE_R;
-      if (!relevantA && !relevantB && !relevantC) continue;
+  const triCount = (idxLen / 3) | 0;
+  if (_creaseActiveTris.length < triCount) {
+    _creaseActiveTris = new Uint32Array(triCount);
+  }
+  const minRatioSq = _creaseMinEdgeRatioSq;
+  const gainBuf = _creaseGainBuf;
+  const accum = _creaseNeighborAccum;
+  const nCount = _creaseNeighborCount;
 
-      const checkEdge = (u: number, w: number) => {
-        const u3 = u * 3, w3 = w * 3;
-        const rLen = Math.hypot(
-          restPositions[w3] - restPositions[u3],
-          restPositions[w3 + 1] - restPositions[u3 + 1],
-          restPositions[w3 + 2] - restPositions[u3 + 2],
-        );
-        if (rLen <= 1e-5) return;
-        const pLen = Math.hypot(
-          positions[w3] - positions[u3],
-          positions[w3 + 1] - positions[u3 + 1],
-          positions[w3 + 2] - positions[u3 + 2],
-        );
-        const ratio = pLen / rLen;
-        if (ratio < _creaseMinEdgeRatio[u]) _creaseMinEdgeRatio[u] = ratio;
-        if (ratio < _creaseMinEdgeRatio[w]) _creaseMinEdgeRatio[w] = ratio;
-      };
-      checkEdge(a, b);
-      checkEdge(b, c);
-      checkEdge(c, a);
+  minRatioSq.fill(1, 0, vCount);
+  const hasRest = Boolean(restPositions && restPositions.length >= vCount * 3);
+  let cachedFold: FoldEdgeCache | null = null;
+  if (hasRest && restPositions) {
+    cachedFold = getFoldEdgeCache(restPositions, indices, skinZones);
+    const { edgeCount, edgeA, edgeB, invRestLenSq } = cachedFold;
+    for (let e = 0; e < edgeCount; e++) {
+      const a = edgeA[e];
+      const b = edgeB[e];
+      const a3 = a * 3, b3 = b * 3;
+      const dx = positions[b3] - positions[a3];
+      const dy = positions[b3 + 1] - positions[a3 + 1];
+      const dz = positions[b3 + 2] - positions[a3 + 2];
+      const ratioSq = (dx * dx + dy * dy + dz * dz) * invRestLenSq[e];
+      if (ratioSq < minRatioSq[a]) minRatioSq[a] = ratioSq;
+      if (ratioSq < minRatioSq[b]) minRatioSq[b] = ratioSq;
     }
   }
 
   const baseRelaxGain = isFascia ? 0.24 : 0.36;
+  const multiPassThresh = baseRelaxGain + 0.02;
+  const foldGainScale = isFascia ? 0.36 : 0.64;
+  const compRatioSqThresh = 0.6768 * 0.6768; // (0.68 - 0.01*0.32)^2
+  const shLx = ctx ? ctx.shoulderL[0] : 0;
+  const shLy = ctx ? ctx.shoulderL[1] : 0;
+  const shLz = ctx ? ctx.shoulderL[2] : 0;
+  const shRx = ctx ? ctx.shoulderR[0] : 0;
+  const shRy = ctx ? ctx.shoulderR[1] : 0;
+  const shRz = ctx ? ctx.shoulderR[2] : 0;
+
   let maxCreaseGain = 0;
   for (let v = 0; v < vCount; v++) {
     const z = skinZones[v];
@@ -530,68 +656,125 @@ export function applySurfaceCreaseAndSelfCollision(
       z === SKIN_ZONE_HIP_CREASE_L ||
       z === SKIN_ZONE_HIP_CREASE_R;
     let localGain = isCreaseZone ? baseRelaxGain : 0;
-    const isShoulderFoldZone =
-      isCreaseZone ||
-      z === SKIN_ZONE_TRAPS_NECK ||
-      z === SKIN_ZONE_UPPER_ARM_L ||
-      z === SKIN_ZONE_UPPER_ARM_R;
-    if (hasRest && isShoulderFoldZone && ctx) {
-      const comp = clamp((0.68 - _creaseMinEdgeRatio[v]) / 0.32, 0, 1);
+    if (
+      hasRest &&
+      ctx &&
+      minRatioSq[v] < compRatioSqThresh &&
+      (isCreaseZone || z === SKIN_ZONE_TRAPS_NECK || z === SKIN_ZONE_UPPER_ARM_L || z === SKIN_ZONE_UPPER_ARM_R)
+    ) {
+      const comp = clamp((0.68 - Math.sqrt(minRatioSq[v])) / 0.32, 0, 1);
       if (comp > 0.01) {
         const v3 = v * 3;
         const px = positions[v3], py = positions[v3 + 1], pz = positions[v3 + 2];
-        const dShL = Math.hypot(px - ctx.shoulderL[0], py - ctx.shoulderL[1], pz - ctx.shoulderL[2]);
-        const dShR = Math.hypot(px - ctx.shoulderR[0], py - ctx.shoulderR[1], pz - ctx.shoulderR[2]);
-        const dSh = dShL < dShR ? dShL : dShR;
-        const prox = clamp((0.25 - dSh) / 0.09, 0, 1);
-        const foldGain = (isFascia ? 0.36 : 0.64) * comp * prox;
-        if (foldGain > localGain) localGain = foldGain;
+        const dlx = px - shLx, dly = py - shLy, dlz = pz - shLz;
+        const drx = px - shRx, dry = py - shRy, drz = pz - shRz;
+        const dShLSq = dlx * dlx + dly * dly + dlz * dlz;
+        const dShRSq = drx * drx + dry * dry + drz * drz;
+        const dShSq = dShLSq < dShRSq ? dShLSq : dShRSq;
+        if (dShSq < 0.0625) {
+          const prox = clamp((0.25 - Math.sqrt(dShSq)) / 0.09, 0, 1);
+          const foldGain = foldGainScale * comp * prox;
+          if (foldGain > localGain) localGain = foldGain;
+        }
       }
     }
-    _creaseGainBuf[v] = localGain;
+    gainBuf[v] = localGain;
     if (localGain > maxCreaseGain) maxCreaseGain = localGain;
   }
 
-  const relaxPasses = maxCreaseGain > baseRelaxGain + 0.02 ? 8 : 1;
-  for (let pass = 0; pass < relaxPasses; pass++) {
-    _creaseNeighborAccum.fill(0, 0, vCount * 3);
-    _creaseNeighborCount.fill(0, 0, vCount);
+  // Collect only triangles incident to vertices with gain > 0.005 (identical neighbor averages!)
+  let activeTriCount = 0;
+  if (cachedFold) {
+    const foldTris = cachedFold.foldTriOffsets;
+    for (let i = 0; i < foldTris.length; i++) {
+      const t = foldTris[i];
+      if (
+        gainBuf[indices[t]] > 0.005 ||
+        gainBuf[indices[t + 1]] > 0.005 ||
+        gainBuf[indices[t + 2]] > 0.005
+      ) {
+        _creaseActiveTris[activeTriCount++] = t;
+      }
+    }
+  } else {
+    for (let t = 0; t < idxLen; t += 3) {
+      if (
+        gainBuf[indices[t]] > 0.005 ||
+        gainBuf[indices[t + 1]] > 0.005 ||
+        gainBuf[indices[t + 2]] > 0.005
+      ) {
+        _creaseActiveTris[activeTriCount++] = t;
+      }
+    }
+  }
 
-    for (let t = 0; t < indices.length; t += 3) {
+  const relaxPasses = maxCreaseGain > multiPassThresh ? 8 : 1;
+  for (let pass = 0; pass < relaxPasses; pass++) {
+    if (pass === 1) {
+      // Narrow active triangles to only those touching vertices above multiPassThresh
+      let nextCount = 0;
+      for (let i = 0; i < activeTriCount; i++) {
+        const t = _creaseActiveTris[i];
+        if (
+          gainBuf[indices[t]] > multiPassThresh ||
+          gainBuf[indices[t + 1]] > multiPassThresh ||
+          gainBuf[indices[t + 2]] > multiPassThresh
+        ) {
+          _creaseActiveTris[nextCount++] = t;
+        }
+      }
+      activeTriCount = nextCount;
+      if (activeTriCount === 0) break;
+    }
+
+    accum.fill(0, 0, vCount * 3);
+    nCount.fill(0, 0, vCount);
+
+    for (let i = 0; i < activeTriCount; i++) {
+      const t = _creaseActiveTris[i];
       const a = indices[t];
       const b = indices[t + 1];
       const c = indices[t + 2];
       const a3 = a * 3, b3 = b * 3, c3 = c * 3;
-      _creaseNeighborAccum[a3] += positions[b3] + positions[c3];
-      _creaseNeighborAccum[a3 + 1] += positions[b3 + 1] + positions[c3 + 1];
-      _creaseNeighborAccum[a3 + 2] += positions[b3 + 2] + positions[c3 + 2];
-      _creaseNeighborCount[a] += 2;
+      const ax = positions[a3], ay = positions[a3 + 1], az = positions[a3 + 2];
+      const bx = positions[b3], by = positions[b3 + 1], bz = positions[b3 + 2];
+      const cx = positions[c3], cy = positions[c3 + 1], cz = positions[c3 + 2];
 
-      _creaseNeighborAccum[b3] += positions[a3] + positions[c3];
-      _creaseNeighborAccum[b3 + 1] += positions[a3 + 1] + positions[c3 + 1];
-      _creaseNeighborAccum[b3 + 2] += positions[a3 + 2] + positions[c3 + 2];
-      _creaseNeighborCount[b] += 2;
-
-      _creaseNeighborAccum[c3] += positions[a3] + positions[b3];
-      _creaseNeighborAccum[c3 + 1] += positions[a3 + 1] + positions[b3 + 1];
-      _creaseNeighborAccum[c3 + 2] += positions[a3 + 2] + positions[b3 + 2];
-      _creaseNeighborCount[c] += 2;
+      if (gainBuf[a] > 0.005) {
+        accum[a3] += bx + cx;
+        accum[a3 + 1] += by + cy;
+        accum[a3 + 2] += bz + cz;
+        nCount[a] += 2;
+      }
+      if (gainBuf[b] > 0.005) {
+        accum[b3] += ax + cx;
+        accum[b3 + 1] += ay + cy;
+        accum[b3 + 2] += az + cz;
+        nCount[b] += 2;
+      }
+      if (gainBuf[c] > 0.005) {
+        accum[c3] += ax + bx;
+        accum[c3 + 1] += ay + by;
+        accum[c3 + 2] += az + bz;
+        nCount[c] += 2;
+      }
     }
 
+    const thresh = pass > 0 ? multiPassThresh : 0.005;
     for (let v = 0; v < vCount; v++) {
-      const cnt = _creaseNeighborCount[v];
+      let gain = gainBuf[v];
+      if (gain <= thresh) continue;
+      const cnt = nCount[v];
       if (cnt === 0) continue;
-      let gain = _creaseGainBuf[v];
       if (pass > 0) {
-        if (gain <= baseRelaxGain + 0.02) continue;
         gain = (gain - baseRelaxGain * 0.45) * 0.72;
+        if (gain <= 0.005) continue;
       }
-      if (gain <= 0.005) continue;
       const v3 = v * 3;
       const inv = 1 / cnt;
-      positions[v3] += (_creaseNeighborAccum[v3] * inv - positions[v3]) * gain;
-      positions[v3 + 1] += (_creaseNeighborAccum[v3 + 1] * inv - positions[v3 + 1]) * gain;
-      positions[v3 + 2] += (_creaseNeighborAccum[v3 + 2] * inv - positions[v3 + 2]) * gain;
+      positions[v3] += (accum[v3] * inv - positions[v3]) * gain;
+      positions[v3 + 1] += (accum[v3 + 1] * inv - positions[v3 + 1]) * gain;
+      positions[v3 + 2] += (accum[v3 + 2] * inv - positions[v3 + 2]) * gain;
     }
   }
 
@@ -600,6 +783,9 @@ export function applySurfaceCreaseAndSelfCollision(
   const capsules = ctx.capsules;
   const capCount = ctx.activeCount;
   const surfPad = isFascia ? 0.001 : 0.005;
+
+  const hipLx = ctx.hipL[0], hipLy = ctx.hipL[1], hipLz = ctx.hipL[2];
+  const hipRx = ctx.hipR[0], hipRy = ctx.hipR[1], hipRz = ctx.hipR[2];
 
   // Spine segment (pelvis -> neckBase) gives outward surface normal direction for torso indentation
   const spAx = ctx.pelvis[0], spAy = ctx.pelvis[1], spAz = ctx.pelvis[2];
@@ -615,68 +801,98 @@ export function applySurfaceCreaseAndSelfCollision(
     let px = positions[v3];
     let py = positions[v3 + 1];
     let pz = positions[v3 + 2];
+    let moved = false;
 
-    // Skip vertices right inside shoulder/hip crease roots where limb capsule meets torso organically
     if (
       zoneId === SKIN_ZONE_SHOULDER_L ||
       zoneId === SKIN_ZONE_SHOULDER_R ||
       zoneId === SKIN_ZONE_HIP_CREASE_L ||
       zoneId === SKIN_ZONE_HIP_CREASE_R
     ) {
-      // Only check contralateral limb contact on crease zones (never self-side torso vs shoulder root)
+      const partParity = partA & 1;
       for (let ci = 0; ci < capCount; ci++) {
         const cap = capsules[ci];
-        if (cap.partId === COLLISION_PART_TORSO || (cap.partId & 1) === (partA & 1)) continue;
+        if (cap.partId === COLLISION_PART_TORSO || (cap.partId & 1) === partParity) continue;
+        if (
+          px < cap.minX - surfPad || px > cap.maxX + surfPad ||
+          py < cap.minY - surfPad || py > cap.maxY + surfPad ||
+          pz < cap.minZ - surfPad || pz > cap.maxZ + surfPad
+        ) {
+          continue;
+        }
         const minR = cap.radius + surfPad;
-        const [dSq, qx, qy, qz] = closestDistSqToCapsule(px, py, pz, cap);
+        let t = ((px - cap.ax) * cap.abx + (py - cap.ay) * cap.aby + (pz - cap.az) * cap.abz) * cap.invAbSq;
+        if (t < 0) t = 0;
+        else if (t > 1) t = 1;
+        const rx = px - (cap.ax + cap.abx * t);
+        const ry = py - (cap.ay + cap.aby * t);
+        const rz = pz - (cap.az + cap.abz * t);
+        const dSq = rx * rx + ry * ry + rz * rz;
         if (dSq >= minR * minR) continue;
         const d = Math.sqrt(dSq);
         if (d > 1e-5) {
-          const push = clamp(minR - d, 0, 0.025);
-          px += ((px - qx) / d) * push;
-          py += ((py - qy) / d) * push;
-          pz += ((pz - qz) / d) * push;
+          const push = clamp(minR - d, 0, 0.025) / d;
+          px += rx * push;
+          py += ry * push;
+          pz += rz * push;
+          moved = true;
         }
       }
-      positions[v3] = px;
-      positions[v3 + 1] = py;
-      positions[v3 + 2] = pz;
+      if (moved) {
+        positions[v3] = px;
+        positions[v3 + 1] = py;
+        positions[v3 + 2] = pz;
+      }
       continue;
     }
 
+    const partRow = partA * 9;
     for (let ci = 0; ci < capCount; ci++) {
       const cap = capsules[ci];
-      if (!shouldPartsCollide(partA, cap.partId)) continue;
+      if (_partCollideLut[partRow + cap.partId] === 0) continue;
+      if (
+        px < cap.minX - surfPad || px > cap.maxX + surfPad ||
+        py < cap.minY - surfPad || py > cap.maxY + surfPad ||
+        pz < cap.minZ - surfPad || pz > cap.maxZ + surfPad
+      ) {
+        continue;
+      }
       const minR = cap.radius + surfPad;
-      const [dSq, qx, qy, qz] = closestDistSqToCapsule(px, py, pz, cap);
+      let t = ((px - cap.ax) * cap.abx + (py - cap.ay) * cap.aby + (pz - cap.az) * cap.abz) * cap.invAbSq;
+      if (t < 0) t = 0;
+      else if (t > 1) t = 1;
+      const rx = px - (cap.ax + cap.abx * t);
+      const ry = py - (cap.ay + cap.aby * t);
+      const rz = pz - (cap.az + cap.abz * t);
+      const dSq = rx * rx + ry * ry + rz * rz;
       if (dSq >= minR * minR) continue;
 
       let socketFade = 1.0;
       if (partA === COLLISION_PART_THIGH_L && cap.partId === COLLISION_PART_TORSO) {
-        const dH = Math.hypot(px - ctx.hipL[0], py - ctx.hipL[1], pz - ctx.hipL[2]);
-        socketFade = clamp((dH - 0.15) / 0.12, 0, 1);
+        const dx = px - hipLx, dy = py - hipLy, dz = pz - hipLz;
+        socketFade = clamp((Math.sqrt(dx * dx + dy * dy + dz * dz) - 0.15) / 0.12, 0, 1);
       } else if (partA === COLLISION_PART_THIGH_R && cap.partId === COLLISION_PART_TORSO) {
-        const dH = Math.hypot(px - ctx.hipR[0], py - ctx.hipR[1], pz - ctx.hipR[2]);
-        socketFade = clamp((dH - 0.15) / 0.12, 0, 1);
+        const dx = px - hipRx, dy = py - hipRy, dz = pz - hipRz;
+        socketFade = clamp((Math.sqrt(dx * dx + dy * dy + dz * dz) - 0.15) / 0.12, 0, 1);
       } else if (partA === COLLISION_PART_ARM_L && cap.partId === COLLISION_PART_TORSO) {
-        const dS = Math.hypot(px - ctx.shoulderL[0], py - ctx.shoulderL[1], pz - ctx.shoulderL[2]);
-        socketFade = clamp((dS - 0.135) / 0.10, 0, 1);
+        const dx = px - shLx, dy = py - shLy, dz = pz - shLz;
+        socketFade = clamp((Math.sqrt(dx * dx + dy * dy + dz * dz) - 0.135) / 0.10, 0, 1);
       } else if (partA === COLLISION_PART_ARM_R && cap.partId === COLLISION_PART_TORSO) {
-        const dS = Math.hypot(px - ctx.shoulderR[0], py - ctx.shoulderR[1], pz - ctx.shoulderR[2]);
-        socketFade = clamp((dS - 0.135) / 0.10, 0, 1);
+        const dx = px - shRx, dy = py - shRy, dz = pz - shRz;
+        socketFade = clamp((Math.sqrt(dx * dx + dy * dy + dz * dz) - 0.135) / 0.10, 0, 1);
       } else if (partA === COLLISION_PART_TORSO) {
         if (cap.partId === COLLISION_PART_THIGH_L) {
-          const dH = Math.hypot(px - ctx.hipL[0], py - ctx.hipL[1], pz - ctx.hipL[2]);
-          socketFade = clamp((dH - 0.18) / 0.15, 0, 1);
+          const dx = px - hipLx, dy = py - hipLy, dz = pz - hipLz;
+          socketFade = clamp((Math.sqrt(dx * dx + dy * dy + dz * dz) - 0.18) / 0.15, 0, 1);
         } else if (cap.partId === COLLISION_PART_THIGH_R) {
-          const dH = Math.hypot(px - ctx.hipR[0], py - ctx.hipR[1], pz - ctx.hipR[2]);
-          socketFade = clamp((dH - 0.18) / 0.15, 0, 1);
+          const dx = px - hipRx, dy = py - hipRy, dz = pz - hipRz;
+          socketFade = clamp((Math.sqrt(dx * dx + dy * dy + dz * dz) - 0.18) / 0.15, 0, 1);
         } else if (cap.partId === COLLISION_PART_ARM_L) {
-          const dS = Math.hypot(px - ctx.shoulderL[0], py - ctx.shoulderL[1], pz - ctx.shoulderL[2]);
-          socketFade = clamp((dS - 0.13) / 0.10, 0, 1);
+          const dx = px - shLx, dy = py - shLy, dz = pz - shLz;
+          socketFade = clamp((Math.sqrt(dx * dx + dy * dy + dz * dz) - 0.13) / 0.10, 0, 1);
         } else if (cap.partId === COLLISION_PART_ARM_R) {
-          const dS = Math.hypot(px - ctx.shoulderR[0], py - ctx.shoulderR[1], pz - ctx.shoulderR[2]);
-          socketFade = clamp((dS - 0.13) / 0.10, 0, 1);
+          const dx = px - shRx, dy = py - shRy, dz = pz - shRz;
+          socketFade = clamp((Math.sqrt(dx * dx + dy * dy + dz * dz) - 0.13) / 0.10, 0, 1);
         }
       }
       if (socketFade <= 1e-4) continue;
@@ -693,25 +909,24 @@ export function applySurfaceCreaseAndSelfCollision(
           : (isArmTorsoPair ? 0.042 : 0.026);
       const push = clamp(minR - d, 0, maxPush) * socketFade;
       if (partA === COLLISION_PART_TORSO) {
-        // Compute local outward direction from posed spine centerline so limb presses torso inward
         const tSp = clamp(((px - spAx) * spBx + (py - spAy) * spBy + (pz - spAz) * spBz) / spLenSq, 0, 1);
         let wx = px - (spAx + spBx * tSp);
         let wy = py - (spAy + spBy * tSp);
         let wz = pz - (spAz + spBz * tSp);
-        const wLen = Math.hypot(wx, wy, wz) || 1;
+        const wLen = Math.sqrt(wx * wx + wy * wy + wz * wz) || 1;
         wx /= wLen;
         wy /= wLen;
         wz /= wLen;
-        let nx = d > 1e-5 ? (px - qx) / d : -wx;
-        let ny = d > 1e-5 ? (py - qy) / d : -wy;
-        let nz = d > 1e-5 ? (pz - qz) / d : -wz;
+        let nx = d > 1e-5 ? rx / d : -wx;
+        let ny = d > 1e-5 ? ry / d : -wy;
+        let nz = d > 1e-5 ? rz / d : -wz;
         const outDot = nx * wx + ny * wy + nz * wz;
         if (outDot > -0.15) {
           const retract = (outDot + 0.15) * 1.35;
           nx -= retract * wx;
           ny -= retract * wy;
           nz -= retract * wz;
-          const nLen = Math.hypot(nx, ny, nz) || 1;
+          const nLen = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
           nx /= nLen;
           ny /= nLen;
           nz /= nLen;
@@ -719,44 +934,46 @@ export function applySurfaceCreaseAndSelfCollision(
         px += nx * push;
         py += ny * push;
         pz += nz * push;
+        moved = true;
       } else if (d > 1e-5) {
-        px += ((px - qx) / d) * push;
-        py += ((py - qy) / d) * push;
-        pz += ((pz - qz) / d) * push;
+        const s = push / d;
+        px += rx * s;
+        py += ry * s;
+        pz += rz * s;
+        moved = true;
       }
     }
 
-    positions[v3] = px;
-    positions[v3 + 1] = py;
-    positions[v3 + 2] = pz;
+    if (moved) {
+      positions[v3] = px;
+      positions[v3 + 1] = py;
+      positions[v3 + 2] = pz;
+    }
   }
 
   // 3. Posed pelvic-frame gluteal cleft clamp: prevents opposite thigh swing from prying cheeks apart
   if (!isFascia && restPositions && restPositions.length >= vCount * 3) {
-    let rX = ctx.hipL[0] - ctx.hipR[0];
-    let rY = ctx.hipL[1] - ctx.hipR[1];
-    let rZ = ctx.hipL[2] - ctx.hipR[2];
-    const rLen = Math.hypot(rX, rY, rZ) || 1;
+    let rX = hipLx - hipRx;
+    let rY = hipLy - hipRy;
+    let rZ = hipLz - hipRz;
+    const rLen = Math.sqrt(rX * rX + rY * rY + rZ * rZ) || 1;
     rX /= rLen; rY /= rLen; rZ /= rLen;
 
-    let uX = ctx.thorax[0] - ctx.pelvis[0];
-    let uY = ctx.thorax[1] - ctx.pelvis[1];
-    let uZ = ctx.thorax[2] - ctx.pelvis[2];
+    let uX = ctx.thorax[0] - spAx;
+    let uY = ctx.thorax[1] - spAy;
+    let uZ = ctx.thorax[2] - spAz;
     const ur = uX * rX + uY * rY + uZ * rZ;
     uX -= ur * rX; uY -= ur * rY; uZ -= ur * rZ;
-    const uLen = Math.hypot(uX, uY, uZ) || 1;
+    const uLen = Math.sqrt(uX * uX + uY * uY + uZ * uZ) || 1;
     uX /= uLen; uY /= uLen; uZ /= uLen;
 
     const fX = rY * uZ - rZ * uY;
     const fY = rZ * uX - rX * uZ;
     const fZ = rX * uY - rY * uX;
 
-    const midHipX = (ctx.hipL[0] + ctx.hipR[0]) * 0.5;
-    const midHipY = (ctx.hipL[1] + ctx.hipR[1]) * 0.5;
-    const midHipZ = (ctx.hipL[2] + ctx.hipR[2]) * 0.5;
-    const pelX = ctx.pelvis[0];
-    const pelY = ctx.pelvis[1];
-    const pelZ = ctx.pelvis[2];
+    const midHipX = (hipLx + hipRx) * 0.5;
+    const midHipY = (hipLy + hipRy) * 0.5;
+    const midHipZ = (hipLz + hipRz) * 0.5;
 
     for (let v = 0; v < vCount; v++) {
       const v3 = v * 3;
@@ -774,16 +991,16 @@ export function applySurfaceCreaseAndSelfCollision(
       const posedZ = dxH * fX + dyH * fY + dzH * fZ;
       if (posedZ >= -0.010) continue;
 
-      const posedY = (px - pelX) * uX + (py - pelY) * uY + (pz - pelZ) * uZ;
+      const posedY = (px - spAx) * uX + (py - spAy) * uY + (pz - spAz) * uZ;
       if (posedY <= -0.15 || posedY >= 0.045) continue;
 
       const posedX = dxH * rX + dyH * rY + dzH * rZ;
       const restSign = restX >= 0 ? 1 : -1;
       const signedX = posedX * restSign;
-      const maxX = Math.max(0.002, absRestX + 0.0006);
+      const maxX = absRestX + 0.0006 > 0.002 ? absRestX + 0.0006 : 0.002;
       const targetSignedX = clamp(signedX, 0.001, maxX);
       const deltaSigned = targetSignedX - signedX;
-      if (Math.abs(deltaSigned) <= 1e-6) continue;
+      if (deltaSigned > -1e-6 && deltaSigned < 1e-6) continue;
 
       const latFade = clamp(1.0 - (absRestX - 0.032) / 0.036, 0, 1);
       const yFade = clamp((posedY + 0.15) / 0.035, 0, 1) * clamp((0.045 - posedY) / 0.030, 0, 1);

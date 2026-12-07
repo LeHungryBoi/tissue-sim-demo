@@ -161,7 +161,7 @@ export function deformSkinMesh(
       bdw += _dqBones[dOff + 7] * sign;
     }
 
-    const normR = 1.0 / (Math.hypot(brx, bry, brz, brw) || 1);
+    const normR = 1.0 / (Math.sqrt(brx * brx + bry * bry + brz * brz + brw * brw) || 1);
     brx *= normR;
     bry *= normR;
     brz *= normR;

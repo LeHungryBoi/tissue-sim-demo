@@ -519,7 +519,7 @@ export function deformFasciaMesh(
       bdx += _dqFascia[dOff + 4] * sign; bdy += _dqFascia[dOff + 5] * sign;
       bdz += _dqFascia[dOff + 6] * sign; bdw += _dqFascia[dOff + 7] * sign;
     }
-    const normR = 1.0 / (Math.hypot(brx, bry, brz, brw) || 1);
+    const normR = 1.0 / (Math.sqrt(brx * brx + bry * bry + brz * brz + brw * brw) || 1);
     brx *= normR; bry *= normR; brz *= normR; brw *= normR;
     bdx *= normR; bdy *= normR; bdz *= normR; bdw *= normR;
 

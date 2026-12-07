@@ -133,6 +133,11 @@ export function integrateViscoelasticVoxels(
   }
 }
 
+let _xpbdStiff = new Float32Array(0);
+let _xpbdInvMass = new Float32Array(0);
+let _xpbdJacobiW = new Float32Array(0);
+let _xpbdWorldPos = new Float32Array(0);
+
 export function solveXpbdFatConstraints(
   sim: FatSimBuffers,
   voxels: FatVoxel[],
@@ -142,81 +147,133 @@ export function solveXpbdFatConstraints(
   solverIterations: number,
 ): void {
   const n = voxels.length;
+  if (_xpbdStiff.length < n) {
+    _xpbdStiff = new Float32Array(n);
+    _xpbdInvMass = new Float32Array(n);
+    _xpbdJacobiW = new Float32Array(n);
+    _xpbdWorldPos = new Float32Array(n * 3);
+  }
+  const stiffArr = _xpbdStiff;
+  const invMassArr = _xpbdInvMass;
+  const jacobiWArr = _xpbdJacobiW;
+  const worldPos = _xpbdWorldPos;
+
+  const anchorWorldPos = sim.anchorWorldPos;
+  const voxelDisp = sim.voxelDisp;
+  const voxelVel = sim.voxelVel;
+  const scratchDisp = sim.scratchDisp;
+  const constraintCorrection = sim.constraintCorrection;
+  const constraintEdges = sim.constraintEdges;
+  const edgeRestLengths = sim.edgeRestLengths;
+  const edgeLambda = sim.edgeLambda;
+  const tetrahedra = sim.tetrahedra;
+  const tetraRestVolumes = sim.tetraRestVolumes;
+  const tetraLambda = sim.tetraLambda;
+  const edgeAdjOffsets = sim.edgeAdjOffsets;
+  const tetraAdjOffsets = sim.tetraAdjOffsets;
+
+  const edgeCount = edgeRestLengths.length;
+  const tetraCount = tetraRestVolumes.length;
   const invSubDtSq = 1 / (subDt * subDt);
-  sim.edgeLambda.fill(0);
-  sim.tetraLambda.fill(0);
+  const denomCoupling = 0.03 + couplingStrength * couplingStrength * 2.1;
+  const edgeComplianceAlpha = ((0.00065 * (0.75 + softScale * 0.25)) / denomCoupling) * invSubDtSq;
+  const volumeComplianceAlpha = ((0.00065 * (0.85 + softScale * 0.15)) / denomCoupling) * invSubDtSq;
+  const maxCorrSq = 0.007 * 0.007;
+
+  edgeLambda.fill(0);
+  tetraLambda.fill(0);
   for (let i = 0; i < n; i++) {
+    const s = voxels[i].stiffness;
+    stiffArr[i] = s;
+    invMassArr[i] = 1 / (0.6 + s * 1.4);
+    const deg =
+      edgeAdjOffsets[i + 1] - edgeAdjOffsets[i] +
+      (tetraAdjOffsets[i + 1] - tetraAdjOffsets[i]);
+    const wDenom = deg * 0.45;
+    jacobiWArr[i] = wDenom > 1.0 ? 1.0 / wDenom : 1.0;
+
     const i3 = i * 3;
-    sim.scratchDisp[i3] = sim.voxelDisp[i3];
-    sim.scratchDisp[i3 + 1] = sim.voxelDisp[i3 + 1];
-    sim.scratchDisp[i3 + 2] = sim.voxelDisp[i3 + 2];
+    const dx = voxelDisp[i3];
+    const dy = voxelDisp[i3 + 1];
+    const dz = voxelDisp[i3 + 2];
+    scratchDisp[i3] = dx;
+    scratchDisp[i3 + 1] = dy;
+    scratchDisp[i3 + 2] = dz;
+    worldPos[i3] = anchorWorldPos[i3] + dx;
+    worldPos[i3 + 1] = anchorWorldPos[i3 + 1] + dy;
+    worldPos[i3 + 2] = anchorWorldPos[i3 + 2] + dz;
   }
 
   for (let iteration = 0; iteration < solverIterations; iteration++) {
-    sim.constraintCorrection.fill(0);
-    const edgeComplianceScale =
-      (0.00065 * (0.75 + softScale * 0.25)) /
-      (0.03 + couplingStrength * couplingStrength * 2.1);
-    const volumeComplianceScale =
-      (0.00065 * (0.85 + softScale * 0.15)) /
-      (0.03 + couplingStrength * couplingStrength * 2.1);
+    constraintCorrection.fill(0);
 
-    for (let edge = 0; edge < sim.edgeRestLengths.length; edge++) {
-      const a = sim.constraintEdges[edge * 2];
-      const b = sim.constraintEdges[edge * 2 + 1];
-      const a3 = a * 3, b3 = b * 3;
-      const dx = sim.anchorWorldPos[a3] + sim.voxelDisp[a3] - sim.anchorWorldPos[b3] - sim.voxelDisp[b3];
-      const dy = sim.anchorWorldPos[a3 + 1] + sim.voxelDisp[a3 + 1] - sim.anchorWorldPos[b3 + 1] - sim.voxelDisp[b3 + 1];
-      const dz = sim.anchorWorldPos[a3 + 2] + sim.voxelDisp[a3 + 2] - sim.anchorWorldPos[b3 + 2] - sim.voxelDisp[b3 + 2];
-      const length = Math.hypot(dx, dy, dz);
-      if (length < 1e-7) continue;
-      const stiffnessA = voxels[a].stiffness, stiffnessB = voxels[b].stiffness;
-      const averageStiffness = (stiffnessA + stiffnessB) * 0.5;
-      const inverseMassA = 1 / (0.6 + stiffnessA * 1.4);
-      const inverseMassB = 1 / (0.6 + stiffnessB * 1.4);
-      const compliance = edgeComplianceScale * (1.15 - averageStiffness * 0.65);
-      const alpha = compliance * invSubDtSq;
-      const constraint = length - sim.edgeRestLengths[edge];
-      const deltaLambda = (-constraint - alpha * sim.edgeLambda[edge]) / (inverseMassA + inverseMassB + alpha);
-      sim.edgeLambda[edge] += deltaLambda;
+    for (let edge = 0; edge < edgeCount; edge++) {
+      const e2 = edge * 2;
+      const a = constraintEdges[e2];
+      const b = constraintEdges[e2 + 1];
+      const a3 = a * 3;
+      const b3 = b * 3;
+      const dx = worldPos[a3] - worldPos[b3];
+      const dy = worldPos[a3 + 1] - worldPos[b3 + 1];
+      const dz = worldPos[a3 + 2] - worldPos[b3 + 2];
+      const lenSq = dx * dx + dy * dy + dz * dz;
+      if (lenSq < 1e-14) continue;
+      const length = Math.sqrt(lenSq);
+      const averageStiffness = (stiffArr[a] + stiffArr[b]) * 0.5;
+      const inverseMassA = invMassArr[a];
+      const inverseMassB = invMassArr[b];
+      const alpha = edgeComplianceAlpha * (1.15 - averageStiffness * 0.65);
+      const constraint = length - edgeRestLengths[edge];
+      const prevLambda = edgeLambda[edge];
+      const deltaLambda = (-constraint - alpha * prevLambda) / (inverseMassA + inverseMassB + alpha);
+      edgeLambda[edge] = prevLambda + deltaLambda;
       const corrScale = deltaLambda / length;
       const cx = dx * corrScale;
       const cy = dy * corrScale;
       const cz = dz * corrScale;
-      sim.constraintCorrection[a3] += inverseMassA * cx;
-      sim.constraintCorrection[a3 + 1] += inverseMassA * cy;
-      sim.constraintCorrection[a3 + 2] += inverseMassA * cz;
-      sim.constraintCorrection[b3] -= inverseMassB * cx;
-      sim.constraintCorrection[b3 + 1] -= inverseMassB * cy;
-      sim.constraintCorrection[b3 + 2] -= inverseMassB * cz;
+      constraintCorrection[a3] += inverseMassA * cx;
+      constraintCorrection[a3 + 1] += inverseMassA * cy;
+      constraintCorrection[a3 + 2] += inverseMassA * cz;
+      constraintCorrection[b3] -= inverseMassB * cx;
+      constraintCorrection[b3 + 1] -= inverseMassB * cy;
+      constraintCorrection[b3 + 2] -= inverseMassB * cz;
     }
 
-    for (let tetra = 0; tetra < sim.tetraRestVolumes.length; tetra++) {
+    for (let tetra = 0; tetra < tetraCount; tetra++) {
+      const restVolume = tetraRestVolumes[tetra];
+      if (restVolume < 1e-10) continue;
       const t4 = tetra * 4;
-      const i0 = sim.tetrahedra[t4], i1 = sim.tetrahedra[t4 + 1];
-      const i2 = sim.tetrahedra[t4 + 2], i3 = sim.tetrahedra[t4 + 3];
-      const o0 = i0 * 3, o1 = i1 * 3, o2 = i2 * 3, o3 = i3 * 3;
-      const x0 = sim.anchorWorldPos[o0] + sim.voxelDisp[o0];
-      const y0 = sim.anchorWorldPos[o0 + 1] + sim.voxelDisp[o0 + 1];
-      const z0 = sim.anchorWorldPos[o0 + 2] + sim.voxelDisp[o0 + 2];
-      const e10x = sim.anchorWorldPos[o1] + sim.voxelDisp[o1] - x0;
-      const e10y = sim.anchorWorldPos[o1 + 1] + sim.voxelDisp[o1 + 1] - y0;
-      const e10z = sim.anchorWorldPos[o1 + 2] + sim.voxelDisp[o1 + 2] - z0;
-      const e20x = sim.anchorWorldPos[o2] + sim.voxelDisp[o2] - x0;
-      const e20y = sim.anchorWorldPos[o2 + 1] + sim.voxelDisp[o2 + 1] - y0;
-      const e20z = sim.anchorWorldPos[o2 + 2] + sim.voxelDisp[o2 + 2] - z0;
-      const e30x = sim.anchorWorldPos[o3] + sim.voxelDisp[o3] - x0;
-      const e30y = sim.anchorWorldPos[o3 + 1] + sim.voxelDisp[o3 + 1] - y0;
-      const e30z = sim.anchorWorldPos[o3 + 2] + sim.voxelDisp[o3 + 2] - z0;
+      const i0 = tetrahedra[t4];
+      const i1 = tetrahedra[t4 + 1];
+      const i2 = tetrahedra[t4 + 2];
+      const i3 = tetrahedra[t4 + 3];
+      const o0 = i0 * 3;
+      const o1 = i1 * 3;
+      const o2 = i2 * 3;
+      const o3 = i3 * 3;
+      const x0 = worldPos[o0];
+      const y0 = worldPos[o0 + 1];
+      const z0 = worldPos[o0 + 2];
+      const e10x = worldPos[o1] - x0;
+      const e10y = worldPos[o1 + 1] - y0;
+      const e10z = worldPos[o1 + 2] - z0;
+      const e20x = worldPos[o2] - x0;
+      const e20y = worldPos[o2 + 1] - y0;
+      const e20z = worldPos[o2 + 2] - z0;
+      const e30x = worldPos[o3] - x0;
+      const e30y = worldPos[o3 + 1] - y0;
+      const e30z = worldPos[o3 + 2] - z0;
       const cross23x = e20y * e30z - e20z * e30y;
       const cross23y = e20z * e30x - e20x * e30z;
       const cross23z = e20x * e30y - e20y * e30x;
-      const currentVolume = (e10x * cross23x + e10y * cross23y + e10z * cross23z) / 6;
-      const restVolume = sim.tetraRestVolumes[tetra];
-      if (restVolume < 1e-10 || currentVolume <= 1e-10) continue;
-      const constraint = clamp(currentVolume / restVolume - 1, -0.65, 0.65);
-      if (Math.abs(constraint) < 2e-5) continue;
+      const sixVol = e10x * cross23x + e10y * cross23y + e10z * cross23z;
+      if (sixVol <= 6e-10) continue;
       const invSixRest = 1 / (6 * restVolume);
+      let constraint = sixVol * invSixRest - 1;
+      if (constraint > 0.65) constraint = 0.65;
+      else if (constraint < -0.65) constraint = -0.65;
+      if (constraint > -2e-5 && constraint < 2e-5) continue;
+
       const g1x = cross23x * invSixRest;
       const g1y = cross23y * invSixRest;
       const g1z = cross23z * invSixRest;
@@ -229,67 +286,65 @@ export function solveXpbdFatConstraints(
       const g0x = -(g1x + g2x + g3x);
       const g0y = -(g1y + g2y + g3y);
       const g0z = -(g1z + g2z + g3z);
-      const s0 = voxels[i0].stiffness, s1 = voxels[i1].stiffness;
-      const s2 = voxels[i2].stiffness, s3 = voxels[i3].stiffness;
-      const w0 = 1 / (0.6 + s0 * 1.4);
-      const w1 = 1 / (0.6 + s1 * 1.4);
-      const w2 = 1 / (0.6 + s2 * 1.4);
-      const w3 = 1 / (0.6 + s3 * 1.4);
+      const w0 = invMassArr[i0];
+      const w1 = invMassArr[i1];
+      const w2 = invMassArr[i2];
+      const w3 = invMassArr[i3];
       const denominator =
         w0 * (g0x * g0x + g0y * g0y + g0z * g0z) +
         w1 * (g1x * g1x + g1y * g1y + g1z * g1z) +
         w2 * (g2x * g2x + g2y * g2y + g2z * g2z) +
         w3 * (g3x * g3x + g3y * g3y + g3z * g3z);
-      const stiffnessAverage = (s0 + s1 + s2 + s3) * 0.25;
-      const volumeCompliance = volumeComplianceScale * (1.0 - stiffnessAverage * 0.3);
-      const alpha = volumeCompliance * invSubDtSq;
-      const deltaLambda = (-constraint - alpha * sim.tetraLambda[tetra]) / (denominator + alpha);
-      sim.tetraLambda[tetra] += deltaLambda;
-      const s0L = w0 * deltaLambda, s1L = w1 * deltaLambda, s2L = w2 * deltaLambda, s3L = w3 * deltaLambda;
-      sim.constraintCorrection[o0] += s0L * g0x;
-      sim.constraintCorrection[o0 + 1] += s0L * g0y;
-      sim.constraintCorrection[o0 + 2] += s0L * g0z;
-      sim.constraintCorrection[o1] += s1L * g1x;
-      sim.constraintCorrection[o1 + 1] += s1L * g1y;
-      sim.constraintCorrection[o1 + 2] += s1L * g1z;
-      sim.constraintCorrection[o2] += s2L * g2x;
-      sim.constraintCorrection[o2 + 1] += s2L * g2y;
-      sim.constraintCorrection[o2 + 2] += s2L * g2z;
-      sim.constraintCorrection[o3] += s3L * g3x;
-      sim.constraintCorrection[o3 + 1] += s3L * g3y;
-      sim.constraintCorrection[o3 + 2] += s3L * g3z;
+      const stiffnessAverage = (stiffArr[i0] + stiffArr[i1] + stiffArr[i2] + stiffArr[i3]) * 0.25;
+      const alpha = volumeComplianceAlpha * (1.0 - stiffnessAverage * 0.3);
+      const prevLambda = tetraLambda[tetra];
+      const deltaLambda = (-constraint - alpha * prevLambda) / (denominator + alpha);
+      tetraLambda[tetra] = prevLambda + deltaLambda;
+      const s0L = w0 * deltaLambda;
+      const s1L = w1 * deltaLambda;
+      const s2L = w2 * deltaLambda;
+      const s3L = w3 * deltaLambda;
+      constraintCorrection[o0] += s0L * g0x;
+      constraintCorrection[o0 + 1] += s0L * g0y;
+      constraintCorrection[o0 + 2] += s0L * g0z;
+      constraintCorrection[o1] += s1L * g1x;
+      constraintCorrection[o1 + 1] += s1L * g1y;
+      constraintCorrection[o1 + 2] += s1L * g1z;
+      constraintCorrection[o2] += s2L * g2x;
+      constraintCorrection[o2 + 1] += s2L * g2y;
+      constraintCorrection[o2 + 2] += s2L * g2z;
+      constraintCorrection[o3] += s3L * g3x;
+      constraintCorrection[o3 + 1] += s3L * g3y;
+      constraintCorrection[o3 + 2] += s3L * g3z;
     }
 
     for (let i = 0; i < n; i++) {
       const i3 = i * 3;
-      const deg =
-        sim.edgeAdjOffsets[i + 1] - sim.edgeAdjOffsets[i] +
-        (sim.tetraAdjOffsets[i + 1] - sim.tetraAdjOffsets[i]);
-      const jacobiWeight = 1.0 / Math.max(1.0, deg * 0.45);
-      let cx = sim.constraintCorrection[i3] * jacobiWeight;
-      let cy = sim.constraintCorrection[i3 + 1] * jacobiWeight;
-      let cz = sim.constraintCorrection[i3 + 2] * jacobiWeight;
-      const correctionLength = Math.hypot(cx, cy, cz);
-      if (correctionLength > 0.007) {
-        const scale = 0.007 / correctionLength;
+      const jacobiWeight = jacobiWArr[i];
+      let cx = constraintCorrection[i3] * jacobiWeight;
+      let cy = constraintCorrection[i3 + 1] * jacobiWeight;
+      let cz = constraintCorrection[i3 + 2] * jacobiWeight;
+      const corrSq = cx * cx + cy * cy + cz * cz;
+      if (corrSq > maxCorrSq) {
+        const scale = 0.007 / Math.sqrt(corrSq);
         cx *= scale;
         cy *= scale;
         cz *= scale;
       }
-      sim.voxelDisp[i3] += cx;
-      sim.voxelDisp[i3 + 1] += cy;
-      sim.voxelDisp[i3 + 2] += cz;
+      voxelDisp[i3] += cx;
+      voxelDisp[i3 + 1] += cy;
+      voxelDisp[i3 + 2] += cz;
+      worldPos[i3] += cx;
+      worldPos[i3 + 1] += cy;
+      worldPos[i3 + 2] += cz;
     }
   }
 
-  const velTransfer = 0.04 + couplingStrength * 0.12;
+  const invSubDtTransfer = (0.04 + couplingStrength * 0.12) / subDt;
   for (let i = 0; i < n; i++) {
     const i3 = i * 3;
-    const correctionX = sim.voxelDisp[i3] - sim.scratchDisp[i3];
-    const correctionY = sim.voxelDisp[i3 + 1] - sim.scratchDisp[i3 + 1];
-    const correctionZ = sim.voxelDisp[i3 + 2] - sim.scratchDisp[i3 + 2];
-    sim.voxelVel[i3] += (correctionX / subDt) * velTransfer;
-    sim.voxelVel[i3 + 1] += (correctionY / subDt) * velTransfer;
-    sim.voxelVel[i3 + 2] += (correctionZ / subDt) * velTransfer;
+    voxelVel[i3] += (voxelDisp[i3] - scratchDisp[i3]) * invSubDtTransfer;
+    voxelVel[i3 + 1] += (voxelDisp[i3 + 1] - scratchDisp[i3 + 1]) * invSubDtTransfer;
+    voxelVel[i3 + 2] += (voxelDisp[i3 + 2] - scratchDisp[i3 + 2]) * invSubDtTransfer;
   }
 }

@@ -275,6 +275,8 @@ export function stepFatSimulation(
   const accelX = sim.accelX;
   const accelY = sim.accelY;
   const accelZ = sim.accelZ;
+  const velocityAlpha = 1.0 - Math.exp(-dt / 0.035);
+  const oneMinusVelAlpha = 1.0 - velocityAlpha;
   accelX.fill(0);
   accelY.fill(0);
   accelZ.fill(0);
@@ -321,7 +323,7 @@ export function stepFatSimulation(
       bdw += _fatDqBones[d2Off + 7] * s2;
     }
 
-    const normR = 1.0 / (Math.hypot(brx, bry, brz, brw) || 1);
+    const normR = 1.0 / (Math.sqrt(brx * brx + bry * bry + brz * brz + brw * brw) || 1);
     brx *= normR;
     bry *= normR;
     brz *= normR;
@@ -350,7 +352,7 @@ export function stepFatSimulation(
     const wnxRaw = mnx + 2.0 * (bry * nuz - brz * nuy);
     const wnyRaw = mny + 2.0 * (brz * nux - brx * nuz);
     const wnzRaw = mnz + 2.0 * (brx * nuy - bry * nux);
-    const nLen = Math.hypot(wnxRaw, wnyRaw, wnzRaw) || 1;
+    const nLen = Math.sqrt(wnxRaw * wnxRaw + wnyRaw * wnyRaw + wnzRaw * wnzRaw) || 1;
     const wnx = wnxRaw / nLen, wny = wnyRaw / nLen, wnz = wnzRaw / nLen;
     sim.worldNormal[i3] = wnx;
     sim.worldNormal[i3 + 1] = wny;
@@ -390,16 +392,15 @@ export function stepFatSimulation(
       const avx = (bx - sim.prevAnchorPos[i3]) * invDt;
       const avy = (by - sim.prevAnchorPos[i3 + 1]) * invDt;
       const avz = (bz - sim.prevAnchorPos[i3 + 2]) * invDt;
-      const velocityAlpha = 1.0 - Math.exp(-dt / 0.035);
-      const svx = sim.prevAnchorVel[i3] * (1.0 - velocityAlpha) + avx * velocityAlpha;
-      const svy = sim.prevAnchorVel[i3 + 1] * (1.0 - velocityAlpha) + avy * velocityAlpha;
-      const svz = sim.prevAnchorVel[i3 + 2] * (1.0 - velocityAlpha) + avz * velocityAlpha;
+      const svx = sim.prevAnchorVel[i3] * oneMinusVelAlpha + avx * velocityAlpha;
+      const svy = sim.prevAnchorVel[i3 + 1] * oneMinusVelAlpha + avy * velocityAlpha;
+      const svz = sim.prevAnchorVel[i3 + 2] * oneMinusVelAlpha + avz * velocityAlpha;
       const rawAx = (svx - sim.prevAnchorVel[i3]) * invDt;
       const rawAy = (svy - sim.prevAnchorVel[i3 + 1]) * invDt;
       const rawAz = (svz - sim.prevAnchorVel[i3 + 2]) * invDt;
-      accelX[i] = (rawAx * 24) / Math.hypot(24, rawAx);
-      accelY[i] = (rawAy * 36) / Math.hypot(36, rawAy);
-      accelZ[i] = (rawAz * 24) / Math.hypot(24, rawAz);
+      accelX[i] = (rawAx * 24) / Math.sqrt(576 + rawAx * rawAx);
+      accelY[i] = (rawAy * 36) / Math.sqrt(1296 + rawAy * rawAy);
+      accelZ[i] = (rawAz * 24) / Math.sqrt(576 + rawAz * rawAz);
       sim.prevAnchorPos[i3] = bx;
       sim.prevAnchorPos[i3 + 1] = by;
       sim.prevAnchorPos[i3 + 2] = bz;
@@ -461,7 +462,7 @@ export function stepFatSimulation(
     const stiffnessRetention = 1.0 - effStiff * 0.85;
     const reachScale = Math.max(0.4 * Math.min(1, softScale / 0.25), jScale);
     const localMaxDisp = Math.min(0.150, Math.min(0.145, 0.006 + fv.muscleDist * 1.25) * reachScale * stiffnessRetention);
-    const dLen = Math.hypot(dx, dy, dz);
+    const dLen = Math.sqrt(dx * dx + dy * dy + dz * dz);
     if (dLen > localMaxDisp) {
       const s = localMaxDisp / dLen;
       dx *= s; dy *= s; dz *= s;
