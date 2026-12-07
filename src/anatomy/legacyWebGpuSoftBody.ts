@@ -21,6 +21,7 @@ import {
   packLegacyInitialState,
 } from './legacyWebGpuSoftBodyShader';
 import type { ActivePokeInput } from './softBody';
+import { getSharedWebGpuDevice, isSharedWebGpuUnavailable } from './webgpuDevice';
 
 const WORKGROUP_SIZE = 64;
 const PARTICLE_FLOATS = LEGACY_WEBGPU_PARTICLE_FLOATS;
@@ -31,6 +32,25 @@ const packInitialState = packLegacyInitialState;
 const packInitialAnchors = packLegacyInitialAnchors;
 
 export interface LegacyWebGpuFatSimulation {
+  readonly outputBuffer: any;
+  readonly voxelCount: number;
+  readonly outputVec4Stride: number;
+  readonly dispVec4Offset: number;
+  readonly skinDispVec4Offset: number;
+  readonly worldPosVec4Offset: number;
+  encodeStep(
+    encoder: any,
+    sim: LegacyFatSimBuffers,
+    boneSkinMatrices: Float32Array,
+    dtRaw: number,
+    jiggleScale: number,
+    running: boolean,
+    fatPhysics: LegacyFatPhysicsSettings,
+    poke: ActivePokeInput | null,
+  ): void;
+  updateVoxelData(voxels: FatVoxel[]): void;
+  resetState(): void;
+  markLost(): void;
   step(
     sim: LegacyFatSimBuffers, voxels: FatVoxel[], boneSkinMatrices: Float32Array,
     dtRaw: number, jiggleScale: number, running: boolean,
@@ -40,7 +60,15 @@ export interface LegacyWebGpuFatSimulation {
 }
 
 class LegacyWebGpuFatSimulationImpl implements LegacyWebGpuFatSimulation {
+  readonly outputBuffer: any;
+  readonly voxelCount: number;
+  readonly outputVec4Stride = 2;
+  readonly dispVec4Offset = 0;
+  readonly skinDispVec4Offset = 0;
+  readonly worldPosVec4Offset = 1;
+
   private readonly count: number;
+  private readonly boneCount: number;
   private readonly paramsBuffer: any;
   private readonly voxelBuffer: any;
   private readonly materialBuffer: any;
@@ -49,34 +77,37 @@ class LegacyWebGpuFatSimulationImpl implements LegacyWebGpuFatSimulation {
   private readonly neighborBuffer: any;
   private readonly anchorBuffer: any;
   private readonly particleBuffer: any;
-  private readonly outputBuffer: any;
   private readonly readbackBuffer: any;
   private readonly bindGroup: any;
   private readonly pipelines: Record<string, any>;
+  private readonly paramsScratch = new Float32Array(24);
+  private readonly materialDataScratch: Float32Array;
   private uploadedInitialState = false;
   private disposed = false;
   private lost = false;
 
   constructor(private readonly device: any, voxels: FatVoxel[], boneCount: number) {
     this.count = voxels.length;
+    this.voxelCount = voxels.length;
+    this.boneCount = boneCount;
     const usage = (globalThis as any).GPUBufferUsage;
     const shaderStage = (globalThis as any).GPUShaderStage;
     const storageCopy = usage.STORAGE | usage.COPY_DST | usage.COPY_SRC;
     const create = (size: number, flags: number) =>
-      device.createBuffer({ size: Math.max(4, size), usage: flags });
+      device.createBuffer({ size: Math.max(16, size), usage: flags });
 
     const voxelData = new Float32Array(this.count * 4);
-    const materialData = new Float32Array(this.count * 4);
+    this.materialDataScratch = new Float32Array(this.count * 4);
     const boneData = new Float32Array(this.count * 4);
     const neighbors = new Int32Array(this.count * 6);
     for (let i = 0; i < this.count; i++) {
       const v = voxels[i], o = i * 4;
       voxelData[o] = v.x; voxelData[o + 1] = v.y;
       voxelData[o + 2] = v.z; voxelData[o + 3] = v.muscleDist;
-      materialData[o] = v.muscleNormal[0];
-      materialData[o + 1] = v.muscleNormal[1];
-      materialData[o + 2] = v.muscleNormal[2];
-      materialData[o + 3] = v.stiffness;
+      this.materialDataScratch[o] = v.muscleNormal[0];
+      this.materialDataScratch[o + 1] = v.muscleNormal[1];
+      this.materialDataScratch[o + 2] = v.muscleNormal[2];
+      this.materialDataScratch[o + 3] = v.stiffness;
       boneData[o] = v.boneIndex;
       boneData[o + 1] = v.secondaryBoneIndex;
       boneData[o + 2] = v.primaryBoneWeight;
@@ -102,7 +133,7 @@ class LegacyWebGpuFatSimulationImpl implements LegacyWebGpuFatSimulation {
 
     this.paramsBuffer = create(96, usage.UNIFORM | usage.COPY_DST);
     this.voxelBuffer = create(voxelData.byteLength, storageCopy);
-    this.materialBuffer = create(materialData.byteLength, storageCopy);
+    this.materialBuffer = create(this.materialDataScratch.byteLength, storageCopy);
     this.boneDataBuffer = create(boneData.byteLength, storageCopy);
     this.boneMatrixBuffer = create(Math.max(64, boneCount * 64), storageCopy);
     this.neighborBuffer = create(neighbors.byteLength, storageCopy);
@@ -112,7 +143,7 @@ class LegacyWebGpuFatSimulationImpl implements LegacyWebGpuFatSimulation {
     this.readbackBuffer = create(this.count * OUTPUT_FLOATS * 4, usage.MAP_READ | usage.COPY_DST);
 
     device.queue.writeBuffer(this.voxelBuffer, 0, voxelData);
-    device.queue.writeBuffer(this.materialBuffer, 0, materialData);
+    device.queue.writeBuffer(this.materialBuffer, 0, this.materialDataScratch);
     device.queue.writeBuffer(this.boneDataBuffer, 0, boneData);
     device.queue.writeBuffer(this.neighborBuffer, 0, neighbors);
 
@@ -157,17 +188,33 @@ class LegacyWebGpuFatSimulationImpl implements LegacyWebGpuFatSimulation {
     });
   }
 
-  async step(
-    sim: LegacyFatSimBuffers, voxels: FatVoxel[], boneSkinMatrices: Float32Array,
-    dtRaw: number, jiggleScale: number, running: boolean,
+  updateVoxelData(voxels: FatVoxel[]): void {
+    if (this.disposed || voxels.length !== this.count) return;
+    for (let i = 0; i < this.count; i++) {
+      this.materialDataScratch[i * 4 + 3] = voxels[i].stiffness;
+    }
+    this.device.queue.writeBuffer(this.materialBuffer, 0, this.materialDataScratch);
+  }
+
+  resetState(): void {
+    this.uploadedInitialState = false;
+  }
+
+  encodeStep(
+    encoder: any,
+    sim: LegacyFatSimBuffers,
+    boneSkinMatrices: Float32Array,
+    dtRaw: number,
+    jiggleScale: number,
+    running: boolean,
     fatPhysics: LegacyFatPhysicsSettings = DEFAULT_LEGACY_FAT_PHYSICS,
     poke: ActivePokeInput | null = null,
-  ): Promise<number> {
+  ): void {
     if (this.disposed || this.lost) throw new Error('WebGPU tissue simulation lost its device');
-    if (this.count !== voxels.length || this.count !== sim.voxelCount) {
-      throw new Error(`Legacy WebGPU voxel count mismatch (${this.count} vs ${voxels.length})`);
+    if (this.count !== sim.voxelCount) {
+      throw new Error(`Legacy WebGPU voxel count mismatch (${this.count} vs ${sim.voxelCount})`);
     }
-    if (!this.uploadedInitialState) {
+    if (!this.uploadedInitialState || !sim.hasPrevFrame) {
       this.device.queue.writeBuffer(this.particleBuffer, 0, packInitialState(sim));
       this.device.queue.writeBuffer(this.anchorBuffer, 0, packInitialAnchors(sim));
       this.uploadedInitialState = true;
@@ -175,7 +222,7 @@ class LegacyWebGpuFatSimulationImpl implements LegacyWebGpuFatSimulation {
 
     const dt = Math.min(Math.max(dtRaw, 0.004), 0.04);
     const subSteps = 4;
-    const params = new Float32Array(24);
+    const params = this.paramsScratch;
     params[0] = dt;
     params[1] = 1 / dt;
     params[2] = dt / subSteps;
@@ -192,14 +239,20 @@ class LegacyWebGpuFatSimulationImpl implements LegacyWebGpuFatSimulation {
     if (poke) {
       params[12] = poke.worldPos[0]; params[13] = poke.worldPos[1]; params[14] = poke.worldPos[2];
       params[16] = poke.dir[0]; params[17] = poke.dir[1]; params[18] = poke.dir[2];
+    } else {
+      params[12] = 0; params[13] = 0; params[14] = 0;
+      params[16] = 0; params[17] = 0; params[18] = 0;
     }
     params[20] = running ? 1 : 0;
     params[21] = sim.hasPrevFrame ? 0 : 1;
     params[22] = this.count;
     this.device.queue.writeBuffer(this.paramsBuffer, 0, params);
-    this.device.queue.writeBuffer(this.boneMatrixBuffer, 0, boneSkinMatrices);
+    this.device.queue.writeBuffer(
+      this.boneMatrixBuffer,
+      0,
+      boneSkinMatrices.subarray(0, Math.min(boneSkinMatrices.length, this.boneCount * 16)),
+    );
 
-    const encoder = this.device.createCommandEncoder();
     const dispatch = (computePipeline: any) => {
       const pass = encoder.beginComputePass();
       pass.setPipeline(computePipeline);
@@ -214,6 +267,19 @@ class LegacyWebGpuFatSimulationImpl implements LegacyWebGpuFatSimulation {
       dispatch(this.pipelines.bulge);
     }
     dispatch(this.pipelines.finish);
+  }
+
+  async step(
+    sim: LegacyFatSimBuffers, voxels: FatVoxel[], boneSkinMatrices: Float32Array,
+    dtRaw: number, jiggleScale: number, running: boolean,
+    fatPhysics: LegacyFatPhysicsSettings = DEFAULT_LEGACY_FAT_PHYSICS,
+    poke: ActivePokeInput | null = null,
+  ): Promise<number> {
+    if (this.count !== voxels.length || this.count !== sim.voxelCount) {
+      throw new Error(`Legacy WebGPU voxel count mismatch (${this.count} vs ${voxels.length})`);
+    }
+    const encoder = this.device.createCommandEncoder();
+    this.encodeStep(encoder, sim, boneSkinMatrices, dtRaw, jiggleScale, running, fatPhysics, poke);
     encoder.copyBufferToBuffer(this.outputBuffer, 0, this.readbackBuffer, 0, this.count * OUTPUT_FLOATS * 4);
     this.device.queue.submit([encoder.finish()]);
 
@@ -250,14 +316,12 @@ class LegacyWebGpuFatSimulationImpl implements LegacyWebGpuFatSimulation {
 }
 
 export async function createLegacyWebGpuFatSimulation(
-  voxels: FatVoxel[], boneCount: number,
+  voxels: FatVoxel[], boneCount: number, existingDevice?: any,
 ): Promise<LegacyWebGpuFatSimulation | null> {
+  if (isSharedWebGpuUnavailable() || voxels.length === 0) return null;
   try {
-    const gpu = (navigator as Navigator & { gpu?: any }).gpu;
-    if (!gpu || voxels.length === 0) return null;
-    const adapter = await gpu.requestAdapter({ powerPreference: 'high-performance' });
-    if (!adapter) return null;
-    const device = await adapter.requestDevice();
+    const device = existingDevice ?? await getSharedWebGpuDevice();
+    if (!device) return null;
     device.pushErrorScope('validation');
     const simulation = new LegacyWebGpuFatSimulationImpl(device, voxels, boneCount);
     const validationError = await device.popErrorScope();
@@ -265,7 +329,7 @@ export async function createLegacyWebGpuFatSimulation(
       simulation.dispose();
       throw validationError;
     }
-    device.lost.then(() => simulation.markLost());
+    device.lost?.then?.(() => simulation.markLost());
     return simulation;
   } catch (error) {
     console.info('WebGPU tissue simulation unavailable; using CPU fallback.', error);

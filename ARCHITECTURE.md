@@ -93,15 +93,15 @@
 - **骨骼与骨科 SDF** (`skeleton.ts`, `osteologySdf.ts`)：
   - 定义 20 个关节与 19 根骨骼；生成胸廓、骨盆、肩胛骨、股骨髁与胫骨平台骨科 SDF；实现胸腹内脏空腔排空。
 - **肌肉系统与动力学** (`muscles.ts`, `muscleGeometry.ts`, `muscleSdf.ts`, `musclePhysics.ts`, `muscleDeformation.ts`, `muscleAxialParam.ts`, `musclePresets*.ts`)：
-  - 定义全身 219 块肌肉几何；基于双四元数（DQS）进行骨骼形变，结合肌肉激活程度计算主动向心收缩发力与膨起；多点骨科滑移推斥防止肌肉穿透骨骼。
+  - 定义全身 219 块肌肉几何；基于双四元数（DQS）进行骨骼形变，结合肌肉激活程度计算主动向心收缩发力与膨起；多点骨科滑移推斥防止肌肉穿透骨骼（GPU 优先计算，CPU 保留完整回退路径）。
 - **皮下筋膜系统** (`fascia.ts`, `fasciaTracts.ts`)：
   - 基于包络外皮流形平滑内缩生成的珠光色水密筋膜网格；通过各解剖分区刚度场在肌肉与外皮之间维持严密的层级间距（`肌肉 < 筋膜 < 外皮`），并对深层折痕执行自碰撞舒缓。
 - **皮肤、脂肪场与体素化** (`skinEnvelope.ts`, `surfaceNets.ts`, `skin.ts`, `skinPresets.ts`, `skinMesh.ts`, `skinMeshVertexBindings.ts`, `skinZoneRules.ts`, `skinVoxelBinding.ts`, `skinBindingSmoothing.ts`, `voxelizer.ts`, `fatDistribution.ts`)：
   - 基于 Surface Nets 的连续包络与解剖细节混合外皮，针对高体脂塑造自然的腹部悬垂脂垫（pannus）、三头肌后侧脂肪堆积与独立双侧胸部乳房体积（胸骨中线粘连凹槽与胸下皱襞）。
   - **5 个独立解剖区隔**（躯干、左右臂、左右腿）严格隔离蒙皮权重与体素绑定；经 48 轮区隔内 Laplacian 扩散与 C0 软阈值修剪，彻底根除关节过度弯曲时的撕裂跳变。
-- **软组织求解器与耦合动力学** (`softBody.ts`, `xpbdFatSolver.ts`, `softBodyTopology.ts`, `skinStretchCoupling.ts`, `selfCollision.ts`, `webgpuSoftBody.ts`, `runCycle.ts`, `staticPoses.ts`)：
-  - 核心求解器采用基于扩展位置动力学（XPBD）的四面体/晶格弹性软体物理（默认耦合度 `0.80`，5 次约束迭代），支持 WebGPU 硬件加速与 CPU 自动回退。
-  - `skinStretchCoupling.ts` 基于 2 环活跃应变邻域执行交替 Gauss-Seidel 真皮膜 PBD 拉伸约束，将关节剧烈运动分散为平滑滑移。
+- **软组织求解器与 GPU 统一计算管线** (`softBody.ts`, `xpbdFatSolver.ts`, `softBodyTopology.ts`, `skinStretchCoupling.ts`, `selfCollision.ts`, `webgpuDevice.ts`, `webgpuMuscleSim.ts`, `webgpuSkinDeform.ts`, `webgpuSoftBody.ts`, `legacyWebGpuSoftBody.ts`, `webgpuFramePipeline.ts`, `runCycle.ts`, `staticPoses.ts`)：
+  - 核心求解器采用基于扩展位置动力学（XPBD）的四面体/晶格弹性软体物理（默认耦合度 `0.80`，5 次约束迭代），以及基于 CSR 拓扑的真皮膜 PBD 拉伸约束与体素/表面胶囊体自碰撞。
+  - **GPU-First 全管线调度** (`webgpuFramePipeline.ts`)：在单个 `GPUCommandEncoder` 与单次回读内串行调度「肌肉收缩与骨科推斥 → 皮肤-脂肪真皮应变耦合 → XPBD/Legacy 脂肪求解与体素自碰撞 + `maxDisp` 归约 → 皮肤与筋膜 DQS/混合/平滑/PBD/自碰撞/法线 → 219 块肌肉网格顶点与法线形变」；当 WebGPU 不可用、设备丢失或着色器校验失败时自动无缝回退至等价 CPU 路径。
   - `selfCollision.ts` 提供胶囊体碰撞代理、脂肪凹陷与臀沟防撕裂钳制；`staticPoses.ts` 提供 7 组独立极限姿态评估。
 - **组织密度与体成分重量基准** (`bodyWeight.ts`, `anatomy.invariants.test.ts`)：
   - 严格根据国际医学密度标准（骨骼 1850 kg/m³、肌肉 1060 kg/m³、脂肪 916 kg/m³）从三维几何体素中实时积分计算体成分重量。
@@ -138,13 +138,14 @@
        └──────────────┬───────────────┘
                       │ 每帧执行 (零堆分配):
                       ├─ 1. 计算步态曲线或静态极值姿势 (runCycle.ts / staticPoses.ts)
-                      ├─ 2. 骨骼双四元数蒙皮与肩肱节律驱动
-                      ├─ 3. 肌肉主动收缩膨起与骨科推斥 (musclePhysics.ts)
-                      ├─ 4. 自碰撞胶囊体与关节窝折痕舒缓 (selfCollision.ts)
-                      ├─ 5. 真皮膜应变邻域提取与脂肪拉伸耦合 (skinStretchCoupling.ts)
-                      ├─ 6. XPBD 软体求解 (WebGPU 优先 / CPU 回退)
-                      ├─ 7. 就地原地写回网格顶点缓冲 (无需 GC)
-                      └─ 8. 视口渲染着色与阴影绘制
+                      ├─ 2. 骨骼双四元数、肩肱节律与自碰撞胶囊体更新 (selfCollision.ts)
+                      ├─ 3. WebGPU 统一计算管线（webgpuFramePipeline.ts，单编码器提交；不可用时回退 CPU）：
+                      │    ├─ 3a. 219 块肌肉收缩与骨科 SDF 推斥 (webgpuMuscleSim / musclePhysics)
+                      │    ├─ 3b. 真皮膜应变耦合提取 (webgpuSkinDeform / skinStretchCoupling)
+                      │    ├─ 3c. XPBD/Legacy 脂肪求解、体素自碰撞与 maxDisp 归约 (webgpuSoftBody / xpbdFatSolver)
+                      │    └─ 3d. 皮肤、筋膜与肌肉网格形变及法线计算 (webgpuSkinDeform / webgpuMuscleSim)
+                      ├─ 4. 单次暂存缓冲回读并原地写回可见 Three.js 网格缓冲 (无需 GC)
+                      └─ 5. WebGL 视口渲染着色与阴影绘制
 ```
 
 ---

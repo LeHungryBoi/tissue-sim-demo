@@ -166,13 +166,9 @@ export function useViewportSceneMount({
     });
     sceneRefs.current = setup.runtime;
     reportBackend('checking');
-    const initialGpuPromise =
-      propsRef.current.fatSolver === 'legacy'
-        ? setup.runtime.legacyWebGpuSimulation
-        : setup.runtime.webGpuSimulation;
-    void initialGpuPromise.then((sim) => {
+    void setup.runtime.gpuPipeline.then((pipe) => {
       if (!setup.runtime.resolvedComputeBackend) {
-        reportBackend(sim ? 'webgpu' : 'cpu');
+        reportBackend(pipe ? 'webgpu' : 'cpu');
       }
     });
 

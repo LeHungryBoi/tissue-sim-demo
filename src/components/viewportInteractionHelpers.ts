@@ -8,7 +8,9 @@ import {
 } from '../anatomy';
 import type { Viewport3DProps } from './viewportTypes';
 
-interface PaintAtHitOptions<TScene extends { voxelInstanced: THREE.InstancedMesh | null }> {
+interface PaintAtHitOptions<
+  TScene extends { voxelInstanced: THREE.InstancedMesh | null; voxelStiffnessDirty?: boolean },
+> {
   propsRef: MutableRefObject<Viewport3DProps>;
   sceneRefs: MutableRefObject<TScene | null>;
   hit: { point: Vec3; normal: Vec3 };
@@ -16,7 +18,9 @@ interface PaintAtHitOptions<TScene extends { voxelInstanced: THREE.InstancedMesh
   lastPaintStatsTimeRef: { current: number };
 }
 
-export function paintVoxelsAtHit<TScene extends { voxelInstanced: THREE.InstancedMesh | null }>({
+export function paintVoxelsAtHit<
+  TScene extends { voxelInstanced: THREE.InstancedMesh | null; voxelStiffnessDirty?: boolean },
+>({
   propsRef, sceneRefs, hit, requestRender, lastPaintStatsTimeRef,
 }: PaintAtHitOptions<TScene>): void {
   const sr = sceneRefs.current;
@@ -24,6 +28,7 @@ export function paintVoxelsAtHit<TScene extends { voxelInstanced: THREE.Instance
   const { voxels, brush, stiffnessMemoryRef, onBrushPainted } = propsRef.current;
   const changed = paintVoxelsWithSphereBrush(voxels, hit.point, hit.normal, brush, stiffnessMemoryRef.current);
   if (changed.length === 0) return;
+  sr.voxelStiffnessDirty = true;
   const tmpColor = new THREE.Color();
   for (const index of changed) {
     const [r, g, b] = stiffnessToRgb(voxels[index].stiffness);

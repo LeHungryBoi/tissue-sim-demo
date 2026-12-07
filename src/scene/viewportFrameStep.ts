@@ -18,6 +18,7 @@ import {
   computeCyclePoke,
   deformSkinMesh,
   resetFatSimBuffers,
+  stepFatSimulation,
   updateSelfCollisionContext,
   type ActivePokeInput,
   type FatSimBuffers,
@@ -27,10 +28,9 @@ import {
   createLegacyFatSimBuffers,
   DEFAULT_LEGACY_FAT_PHYSICS,
   resetLegacyFatSimBuffers,
+  stepLegacyFatSimulation,
   type LegacyFatSimBuffers,
 } from '../anatomy/legacySoftBody';
-import { stepLegacyFatSimulationWithFallback } from '../anatomy/legacyWebGpuSoftBody';
-import { stepFatSimulationWithFallback } from '../anatomy/webgpuSoftBody';
 import type { AnatomyViewportSceneRuntime } from '../components/viewportRuntimeTypes';
 import {
   rebuildGpuSimulationsForRuntime,
@@ -66,6 +66,28 @@ export interface StepAnatomyViewportFrameOptions {
   dt: number;
   isSoftwareGl: boolean;
   scratch: FrameStepScratch;
+}
+
+function markSkinGeometryDirty(sr: AnatomyViewportSceneRuntime, p: Viewport3DProps): void {
+  if (!sr.skinMesh || !sr.skinPosBuffer) return;
+  const geo = sr.skinMesh.geometry;
+  (geo.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+  (geo.attributes.normal as THREE.BufferAttribute).needsUpdate = true;
+  if (
+    p.mode === 'inspect' &&
+    p.inspectedVertexIdx !== null &&
+    p.inspectedVertexIdx !== undefined
+  ) {
+    const vi = p.inspectedVertexIdx;
+    if (vi >= 0 && vi * 3 + 2 < sr.skinPosBuffer.length) {
+      sr.inspectMarker.position.set(
+        sr.skinPosBuffer[vi * 3],
+        sr.skinPosBuffer[vi * 3 + 1],
+        sr.skinPosBuffer[vi * 3 + 2],
+      );
+      sr.inspectMarker.visible = true;
+    }
+  }
 }
 
 export async function stepAnatomyViewportFrame({
@@ -217,19 +239,6 @@ export async function stepAnatomyViewportFrame({
     sr.pokeProbeGroup.visible = false;
   }
 
-  stepMuscleSimulation(
-    sr.muscleSimBuffers,
-    p.muscles,
-    p.joints,
-    p.bones,
-    pose.boneSkinMatrices,
-    sr.osteoProxies,
-    simDt,
-    p.runSettings.jiggleScale,
-    runActive,
-    activePoke,
-  );
-
   const frameVoxels = p.voxels;
   const frameSimGen = sr.simGeneration;
   const activeSimBuffers: FatSimBuffers | LegacyFatSimBuffers =
@@ -238,128 +247,223 @@ export async function stepAnatomyViewportFrame({
     sr.variant === 'runner'
       ? p.runSettings.jiggleScale * Math.pow(1 / Math.max(1, p.runSettings.speed), 1.25)
       : p.runSettings.jiggleScale;
+  const wantSkin = Boolean(sr.skinMesh && sr.skinPosBuffer && sr.skinNormBuffer);
+  const wantFascia = Boolean(
+    sr.fasciaMesh &&
+      sr.fasciaPosBuffer &&
+      sr.fasciaNormBuffer &&
+      p.unifiedFascia &&
+      (p.layers.fascia || transitioningToRest),
+  );
+  const wantMuscles = Boolean(p.layers.muscles || transitioningToRest);
+  const fatVisible =
+    p.layers.fat && (p.skinOpacity < 0.98 || !p.layers.skin) && (p.fatOpacity ?? 1) > 0.01;
 
   let maxDisp = 0;
-  if (p.fatSolver === 'legacy') {
-    const backend = sr.legacyWebGpuFailed ? null : await sr.legacyWebGpuSimulation;
-    if (
-      isDisposed() ||
-      sr.simGeneration !== frameSimGen ||
-      getProps().voxels !== frameVoxels ||
-      !sr.legacySimBuffers ||
-      sr.legacySimBuffers.voxelCount !== frameVoxels.length
-    ) {
-      return;
-    }
-    const result = await stepLegacyFatSimulationWithFallback(
-      backend,
-      sr.legacySimBuffers,
-      frameVoxels,
-      pose.boneSkinMatrices,
-      pose.boneCenters,
-      simDt,
-      effectiveJiggle,
-      runActive,
-      { ...p.fatPhysics, bulge: p.legacyBulge ?? DEFAULT_LEGACY_FAT_PHYSICS.bulge },
-      activePoke,
-    );
-    maxDisp = result.maxDisp;
-    if (result.webGpuFailed) sr.legacyWebGpuFailed = true;
-    sr.resolvedComputeBackend = backend && !result.webGpuFailed ? 'webgpu' : 'cpu';
-  } else {
-    const backend = sr.webGpuFailed ? null : await sr.webGpuSimulation;
-    if (
-      isDisposed() ||
-      sr.simGeneration !== frameSimGen ||
-      getProps().voxels !== frameVoxels ||
-      sr.simBuffers.voxelCount !== frameVoxels.length
-    ) {
-      return;
-    }
-    computeSkinToFatCoupling(
-      p.unifiedSkin,
-      pose.boneSkinMatrices,
-      sr.simBuffers,
-      simActive,
-    );
-    const result = await stepFatSimulationWithFallback(
-      backend,
-      sr.simBuffers,
-      frameVoxels,
-      pose.boneSkinMatrices,
-      pose.boneCenters,
-      simDt,
-      effectiveJiggle,
-      runActive,
-      p.fatPhysics,
-      activePoke,
-      sr.muscleSimBuffers,
-      sr.selfCollisionContext,
-    );
-    maxDisp = result.maxDisp;
-    if (result.webGpuFailed) sr.webGpuFailed = true;
-    sr.resolvedComputeBackend = backend && !result.webGpuFailed ? 'webgpu' : 'cpu';
-  }
+  let usedGpu = false;
 
-  if (isDisposed() || sr.simGeneration !== frameSimGen || getProps().voxels !== frameVoxels) {
+  const gpuPipe = sr.gpuPipelineFailed ? null : await sr.gpuPipeline;
+  if (
+    isDisposed() ||
+    sr.simGeneration !== frameSimGen ||
+    getProps().voxels !== frameVoxels ||
+    (p.fatSolver === 'legacy'
+      ? !sr.legacySimBuffers || sr.legacySimBuffers.voxelCount !== frameVoxels.length
+      : sr.simBuffers.voxelCount !== frameVoxels.length)
+  ) {
     return;
   }
+
+  if (gpuPipe && gpuPipe.isAvailable) {
+    const gpuResult = await gpuPipe.step({
+      fatSolver: p.fatSolver,
+      simActive,
+      running: runActive,
+      dt: simDt,
+      jiggleScale: effectiveJiggle,
+      fatPhysics: p.fatPhysics,
+      legacyBulge: p.legacyBulge ?? DEFAULT_LEGACY_FAT_PHYSICS.bulge,
+      poke: activePoke,
+      bones: p.bones,
+      joints: p.joints,
+      muscles: p.muscles,
+      osteoProxies: sr.osteoProxies,
+      boneIndexById: sr.boneIndexById,
+      boneSkinMatrices: pose.boneSkinMatrices,
+      selfCollision: sr.selfCollisionContext,
+      voxels: frameVoxels,
+      voxelStiffnessDirty: sr.voxelStiffnessDirty,
+      simBuffers: sr.simBuffers,
+      legacySimBuffers: sr.legacySimBuffers,
+      muscleSimBuffers: sr.muscleSimBuffers,
+      unifiedSkin: p.unifiedSkin,
+      unifiedFascia: p.unifiedFascia ?? null,
+      muscleTargets: sr.muscleMeshes,
+      skinPosOut: sr.skinPosBuffer,
+      skinNormOut: sr.skinNormBuffer,
+      fasciaPosOut: sr.fasciaPosBuffer,
+      fasciaNormOut: sr.fasciaNormBuffer,
+      wantMuscles,
+      wantSkin,
+      wantFascia,
+      wantFatVoxels: fatVisible,
+      isStale: () =>
+        isDisposed() || sr.simGeneration !== frameSimGen || getProps().voxels !== frameVoxels,
+    });
+    if (gpuResult.aborted) return;
+    if (gpuResult.usedGpu) {
+      usedGpu = true;
+      maxDisp = gpuResult.maxDisp;
+      sr.voxelStiffnessDirty = false;
+      sr.resolvedComputeBackend = 'webgpu';
+      if (wantSkin) markSkinGeometryDirty(sr, p);
+      if (wantFascia && sr.fasciaMesh) {
+        const fGeo = sr.fasciaMesh.geometry;
+        (fGeo.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+        (fGeo.attributes.normal as THREE.BufferAttribute).needsUpdate = true;
+      }
+      if (wantMuscles) {
+        sr.muscleMeshes.forEach((entry) => {
+          const mGeo = entry.mesh.geometry;
+          (mGeo.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+          (mGeo.attributes.normal as THREE.BufferAttribute).needsUpdate = true;
+        });
+      }
+      if (fatVisible) {
+        syncInstancedVoxelsFromBuffers(
+          sr.voxelInstanced,
+          activeSimBuffers.voxelWorldPos,
+          activeSimBuffers.voxelCount,
+          tmpMat4,
+        );
+      }
+    } else if (gpuResult.failed) {
+      sr.gpuPipelineFailed = true;
+      if (p.fatSolver === 'legacy' && sr.legacySimBuffers) {
+        resetLegacyFatSimBuffers(sr.legacySimBuffers);
+      } else {
+        resetFatSimBuffers(sr.simBuffers);
+      }
+      resetMuscleSimBuffers(sr.muscleSimBuffers);
+    }
+  }
+
+  if (!usedGpu) {
+    sr.resolvedComputeBackend = 'cpu';
+    stepMuscleSimulation(
+      sr.muscleSimBuffers,
+      p.muscles,
+      p.joints,
+      p.bones,
+      pose.boneSkinMatrices,
+      sr.osteoProxies,
+      simDt,
+      p.runSettings.jiggleScale,
+      runActive,
+      activePoke,
+    );
+
+    if (p.fatSolver === 'legacy' && sr.legacySimBuffers) {
+      maxDisp = stepLegacyFatSimulation(
+        sr.legacySimBuffers,
+        frameVoxels,
+        pose.boneSkinMatrices,
+        pose.boneCenters,
+        simDt,
+        effectiveJiggle,
+        runActive,
+        { ...p.fatPhysics, bulge: p.legacyBulge ?? DEFAULT_LEGACY_FAT_PHYSICS.bulge },
+        activePoke,
+      );
+    } else {
+      computeSkinToFatCoupling(
+        p.unifiedSkin,
+        pose.boneSkinMatrices,
+        sr.simBuffers,
+        simActive,
+      );
+      maxDisp = stepFatSimulation(
+        sr.simBuffers,
+        frameVoxels,
+        pose.boneSkinMatrices,
+        pose.boneCenters,
+        simDt,
+        effectiveJiggle,
+        runActive,
+        p.fatPhysics,
+        activePoke,
+        sr.muscleSimBuffers,
+        sr.selfCollisionContext,
+      );
+    }
+
+    if (wantSkin && sr.skinPosBuffer && sr.skinNormBuffer) {
+      deformSkinMesh(
+        p.unifiedSkin,
+        pose.boneSkinMatrices,
+        p.fatSolver === 'legacy' ? activeSimBuffers.voxelDisp : sr.simBuffers.skinDisp,
+        sr.skinPosBuffer,
+        sr.skinNormBuffer,
+        simActive,
+        sr.selfCollisionContext,
+      );
+      markSkinGeometryDirty(sr, p);
+    }
+
+    if (wantFascia && sr.fasciaMesh && sr.fasciaPosBuffer && sr.fasciaNormBuffer && p.unifiedFascia) {
+      deformFasciaMesh(
+        p.unifiedFascia,
+        pose.boneSkinMatrices,
+        sr.muscleSimBuffers,
+        p.fatSolver === 'legacy' ? activeSimBuffers.voxelDisp : sr.simBuffers.skinDisp,
+        sr.fasciaPosBuffer,
+        sr.fasciaNormBuffer,
+        simActive,
+        sr.selfCollisionContext,
+      );
+      const fGeo = sr.fasciaMesh.geometry;
+      (fGeo.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+      (fGeo.attributes.normal as THREE.BufferAttribute).needsUpdate = true;
+    }
+
+    if (wantMuscles) {
+      if (simActive) prepareMuscleBoneDualQuats(pose.boneSkinMatrices);
+      for (let i = 0; i < p.muscles.length; i++) {
+        const mus = p.muscles[i];
+        const entry = sr.muscleMeshes.get(mus.id);
+        if (!entry) continue;
+        deformMuscleMeshData(
+          entry.restData,
+          i,
+          mus,
+          sr.boneIndexById,
+          pose.boneSkinMatrices,
+          sr.muscleSimBuffers,
+          entry.posBuffer,
+          entry.normBuffer,
+          simActive,
+          true,
+        );
+        const mGeo = entry.mesh.geometry;
+        (mGeo.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+        (mGeo.attributes.normal as THREE.BufferAttribute).needsUpdate = true;
+      }
+    }
+
+    if (fatVisible) {
+      syncInstancedVoxelsFromBuffers(
+        sr.voxelInstanced,
+        activeSimBuffers.voxelWorldPos,
+        activeSimBuffers.voxelCount,
+        tmpMat4,
+      );
+    }
+  }
+
   if (sr.poseCheckSettleFrames > 0) sr.poseCheckSettleFrames -= 1;
   sr.tissueSettling = poseCheckActive
     ? sr.poseCheckSettleFrames > 0 || (maxDisp > 0.0005 && sr.tissueSettling)
     : maxDisp > 0.0005 && (cyclePokeActive || manualPokeActive || sr.tissueSettling || runActive);
-
-  if (sr.skinMesh && sr.skinPosBuffer && sr.skinNormBuffer) {
-    deformSkinMesh(
-      p.unifiedSkin,
-      pose.boneSkinMatrices,
-      p.fatSolver === 'legacy' ? activeSimBuffers.voxelDisp : sr.simBuffers.skinDisp,
-      sr.skinPosBuffer,
-      sr.skinNormBuffer,
-      simActive,
-      sr.selfCollisionContext,
-    );
-    const geo = sr.skinMesh.geometry;
-    (geo.attributes.position as THREE.BufferAttribute).needsUpdate = true;
-    (geo.attributes.normal as THREE.BufferAttribute).needsUpdate = true;
-    if (
-      p.mode === 'inspect' &&
-      p.inspectedVertexIdx !== null &&
-      p.inspectedVertexIdx !== undefined
-    ) {
-      const vi = p.inspectedVertexIdx;
-      if (vi >= 0 && vi * 3 + 2 < sr.skinPosBuffer.length) {
-        sr.inspectMarker.position.set(
-          sr.skinPosBuffer[vi * 3],
-          sr.skinPosBuffer[vi * 3 + 1],
-          sr.skinPosBuffer[vi * 3 + 2],
-        );
-        sr.inspectMarker.visible = true;
-      }
-    }
-  }
-
-  if (
-    sr.fasciaMesh &&
-    sr.fasciaPosBuffer &&
-    sr.fasciaNormBuffer &&
-    p.unifiedFascia &&
-    (p.layers.fascia || transitioningToRest)
-  ) {
-    deformFasciaMesh(
-      p.unifiedFascia,
-      pose.boneSkinMatrices,
-      sr.muscleSimBuffers,
-      p.fatSolver === 'legacy' ? activeSimBuffers.voxelDisp : sr.simBuffers.skinDisp,
-      sr.fasciaPosBuffer,
-      sr.fasciaNormBuffer,
-      simActive,
-      sr.selfCollisionContext,
-    );
-    const fGeo = sr.fasciaMesh.geometry;
-    (fGeo.attributes.position as THREE.BufferAttribute).needsUpdate = true;
-    (fGeo.attributes.normal as THREE.BufferAttribute).needsUpdate = true;
-  }
 
   if (p.layers.skeleton || transitioningToRest) {
     for (const j of p.joints) {
@@ -401,40 +505,5 @@ export async function stepAnatomyViewportFrame({
         ch.matrixWorldNeedsUpdate = true;
       }
     }
-  }
-
-  if (p.layers.muscles || transitioningToRest) {
-    if (simActive) prepareMuscleBoneDualQuats(pose.boneSkinMatrices);
-    for (let i = 0; i < p.muscles.length; i++) {
-      const mus = p.muscles[i];
-      const entry = sr.muscleMeshes.get(mus.id);
-      if (!entry) continue;
-      deformMuscleMeshData(
-        entry.restData,
-        i,
-        mus,
-        sr.boneIndexById,
-        pose.boneSkinMatrices,
-        sr.muscleSimBuffers,
-        entry.posBuffer,
-        entry.normBuffer,
-        simActive,
-        true,
-      );
-      const mGeo = entry.mesh.geometry;
-      (mGeo.attributes.position as THREE.BufferAttribute).needsUpdate = true;
-      (mGeo.attributes.normal as THREE.BufferAttribute).needsUpdate = true;
-    }
-  }
-
-  const fatVisible =
-    p.layers.fat && (p.skinOpacity < 0.98 || !p.layers.skin) && (p.fatOpacity ?? 1) > 0.01;
-  if (fatVisible) {
-    syncInstancedVoxelsFromBuffers(
-      sr.voxelInstanced,
-      activeSimBuffers.voxelWorldPos,
-      activeSimBuffers.voxelCount,
-      tmpMat4,
-    );
   }
 }

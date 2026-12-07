@@ -42,10 +42,10 @@
 
 ### 4. 求解器默认参数与运行时缓冲控制
 - 常量：`DEFAULT_FAT_PHYSICS`（XPBD 默认 `{ softness: 1.4, damping: 0.9, coupling: 0.80 }`）、`DEFAULT_LEGACY_FAT_PHYSICS`（Legacy 默认 `{ bulge }`）。
-- 缓冲重置/生命周期：`resetFatSimBuffers(sim)`、`resetMuscleSimBuffers(sim)`、`createSelfCollisionContext()`、`updateSelfCollisionContext(...)`、`createLegacyFatSimBuffers(voxels)`、`createWebGpuFatSimulation(...)`、`createLegacyWebGpuFatSimulation(...)`。
+- 缓冲重置与 GPU-first 统一管线：`resetFatSimBuffers(sim)`、`resetMuscleSimBuffers(sim)`、`createSelfCollisionContext()`、`updateSelfCollisionContext(...)`、`createLegacyFatSimBuffers(voxels)`、`createWebGpuAnatomyPipeline()`（统一调度肌肉、膜应变耦合、XPBD/Legacy 脂肪体素与自碰撞、外皮/筋膜/肌肉网格形变，WebGPU 不可用或出错时由调用方回退至 CPU 路径）、`createWebGpuFatSimulation(...)`、`createLegacyWebGpuFatSimulation(...)`。
 - 数学工具：`clamp(value, min, max)`（底层比例插值另由引擎内部 `evalProgressBlend` 分段曲线支持）。
 - 静态极值姿势检查：`evaluateStaticPose(cache: RunRigCache, settings: StaticPoseSettings): RigPoseResult` 与预设表 `STATIC_POSE_PRESETS`（支持 `armUpBack`、`legsDown`、`armSweep` 配合 `armDeg: 0..180`、`strideLeft`、`strideRight`、`armReachBack`、`customPhase`）。
-- 领域类型：完整类型均从 `../anatomy` 导出（含 `EditMode`、`StaticPoseId`、`StaticPoseSettings`、`BodyWeightBreakdown`、`LayerVisibility`、`RunSettings`、`FatPhysicsSettings`、`PokeSettings`、`BrushSettings`、`CameraPreset`、`SkinInspectMode`、`MuscleDef`、`SkinBranch`、`UnifiedSkinMeshData`、`FasciaMeshData`、`FatVoxel`、`VoxelStats`、`SelfCollisionContext` 等）。
+- 领域类型：完整类型均从 `../anatomy` 导出（含 `EditMode`、`StaticPoseId`、`StaticPoseSettings`、`BodyWeightBreakdown`、`LayerVisibility`、`RunSettings`、`FatPhysicsSettings`、`PokeSettings`、`BrushSettings`、`CameraPreset`、`SkinInspectMode`、`MuscleDef`、`SkinBranch`、`UnifiedSkinMeshData`、`FasciaMeshData`、`FatVoxel`、`VoxelStats`、`SelfCollisionContext`、`WebGpuAnatomyPipeline`、`WebGpuFrameStepInput`、`WebGpuFrameStepOutput`、`WebGpuComputeBackend` 等）。
 
 ---
 
@@ -56,7 +56,7 @@
 - `createAnatomyViewportScene({ variant: 'editor' | 'runner', container, initialProps, isSoftwareGl, requestRender, onContextLost, onContextRestored })`
   返回 `{ runtime, dispose }`；初始化渲染器、灯光、舞台（底座或奔跑地面网格）、材质（含关节透明软骨材质 `cartilageMat`）、gizmo、骨科骨架（含股骨髁、胫骨平台、髌骨、半月板与软骨）、初始模拟与相机控制器。
 - `createFrameStepScratch()` 与 `stepAnatomyViewportFrame({ sr, getProps, isDisposed, interactivePoke, dt, isSoftwareGl, scratch })`
-  单帧执行奔跑轨迹、步态姿态或 `poseCheck` 静态极值姿势（支持组织稳定步进）、肌肉动力学与软体求解（WebGPU 优先，失败自动回退 CPU）并就地更新网格缓冲。
+  单帧执行奔跑轨迹、步态姿态或 `poseCheck` 静态极值姿势（支持组织稳定步进），通过 GPU-first（WebGPU 统一计算肌肉动力学、真皮膜耦合、软体求解与自碰撞、外皮/筋膜/肌肉网格形变）并在不可用或设备异常时自动回退至 CPU 同等计算管线，就地更新可见网格缓冲。
 - `attachViewportPointerController(runtime, callbacks)`
   绑定射线拾取、画笔喷涂、控制手柄拖拽与移动端触控点击检视，返回清理函数。
 - 图层与手柄同步：

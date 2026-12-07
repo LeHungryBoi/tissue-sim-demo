@@ -93,6 +93,12 @@ export {
   createLegacyWebGpuFatSimulation,
   type LegacyWebGpuFatSimulation,
 } from './legacyWebGpuSoftBody';
+export {
+  createWebGpuAnatomyPipeline,
+  type WebGpuAnatomyPipeline,
+  type WebGpuFrameStepInput,
+  type WebGpuFrameStepResult,
+} from './webgpuFramePipeline';
 export type { RunRigCache } from './runCycle';
 export {
   BONE_DENSITY_KG_M3,

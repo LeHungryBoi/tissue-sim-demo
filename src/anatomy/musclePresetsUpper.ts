@@ -96,22 +96,22 @@ export function buildUpperBodyMuscleTemplates(): MuscleDef[] {
   // ==================== ANTERIOR & LATERAL THORAX (9 pairs + Diaphragm) ====================
   // 11. Pectoralis Major - Sternocostal Head (existing primary ID `pec`)
   addPair('pec', 'Pectoralis Major (Sternocostal)', 'torso', 'thorax', 'b_sternum', 'b_sternum', [
-    { center: [0.022, 1.304, 0.088], frontRef: [0, 0, 1], radii: [0.017, 0.014, 0.056, 0.052] },
-    { center: [0.094, 1.308, 0.074], frontRef: [0, 0, 1], radii: [0.020, 0.016, 0.050, 0.046] },
+    { center: [0.032, 1.304, 0.085], frontRef: [0, 0, 1], radii: [0.015, 0.013, 0.048, 0.046] },
+    { center: [0.100, 1.306, 0.072], frontRef: [0, 0, 1], radii: [0.019, 0.015, 0.046, 0.044] },
     { center: [0.184, 1.334, -0.008], frontRef: [0, 0, 1], radii: [0.012, 0.011, 0.020, 0.018] },
   ], 'b_upperArmL', 'b_upperArmR');
 
   // 12. Pectoralis Major - Clavicular Head (medial clavicle -> bicipital groove)
   addPair('pecClav', 'Pectoralis Major (Clavicular)', 'torso', 'thorax', 'b_clavL', 'b_clavR', [
-    { center: [0.042, 1.376, 0.068], frontRef: [0, 0, 1], radii: [0.013, 0.011, 0.028, 0.026] },
-    { center: [0.112, 1.364, 0.044], frontRef: [0, 0, 1], radii: [0.015, 0.012, 0.025, 0.023] },
+    { center: [0.048, 1.376, 0.066], frontRef: [0, 0, 1], radii: [0.012, 0.010, 0.026, 0.024] },
+    { center: [0.114, 1.364, 0.043], frontRef: [0, 0, 1], radii: [0.015, 0.012, 0.024, 0.022] },
     { center: [0.184, 1.326, -0.010], frontRef: [0, 0, 1], radii: [0.010, 0.009, 0.015, 0.014] },
   ], 'b_upperArmL', 'b_upperArmR');
 
   // 13. Pectoralis Major - Abdominal Part (lower costal arch/rectus sheath -> bicipital groove)
   addPair('pecAbd', 'Pectoralis Major (Abdominal)', 'torso', 'thorax', 'b_thorax', 'b_thorax', [
-    { center: [0.054, 1.248, 0.082], frontRef: [0, 0, 1], radii: [0.012, 0.010, 0.030, 0.028] },
-    { center: [0.118, 1.280, 0.054], frontRef: [0, 0, 1], radii: [0.013, 0.011, 0.026, 0.024] },
+    { center: [0.058, 1.250, 0.079], frontRef: [0, 0, 1], radii: [0.011, 0.009, 0.028, 0.026] },
+    { center: [0.120, 1.280, 0.053], frontRef: [0, 0, 1], radii: [0.013, 0.011, 0.025, 0.023] },
     { center: [0.184, 1.318, -0.008], frontRef: [0, 0, 1], radii: [0.009, 0.008, 0.014, 0.013] },
   ], 'b_upperArmL', 'b_upperArmR');
 

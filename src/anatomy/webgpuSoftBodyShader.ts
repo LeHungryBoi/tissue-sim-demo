@@ -8,7 +8,7 @@ import type { FatSimBuffers } from './softBody';
 
 export const WEBGPU_FAT_PARTICLE_FLOATS = 28;
 export const WEBGPU_FAT_ANCHOR_FLOATS = 20;
-export const WEBGPU_FAT_OUTPUT_FLOATS = 8;
+export const WEBGPU_FAT_OUTPUT_FLOATS = 12;
 
 export const WEBGPU_FAT_SHADER = /* wgsl */ `
 struct Params {
@@ -17,7 +17,7 @@ struct Params {
   pokeActive: f32, pokeRadius: f32, pokeRSq: f32, pokeDepth: f32,
   pokeWorldPos: vec4<f32>, pokeDir: vec4<f32>,
   running: f32, firstFrame: f32, count: f32, muscleCount: f32,
-  fasciaBiasScale: f32, fasciaClampScale: f32, _pad0: f32, _pad1: f32,
+  fasciaBiasScale: f32, fasciaClampScale: f32, hasSelfCollision: f32, _pad1: f32,
 };
 struct AnchorState {
   world: vec4<f32>, normal: vec4<f32>, prevPos: vec4<f32>,
@@ -25,14 +25,36 @@ struct AnchorState {
 };
 struct ParticleState {
   disp: vec4<f32>, vel: vec4<f32>, scratchDisp: vec4<f32>, scratchVel: vec4<f32>,
-  _reserved: vec4<f32>,
+  muscleOffset: vec4<f32>,
   worldPos: vec4<f32>, solverOffset: vec4<f32>,
 };
-struct RenderOutput { disp: vec4<f32>, worldPos: vec4<f32> };
+struct RenderOutput { disp: vec4<f32>, skinDisp: vec4<f32>, worldPos: vec4<f32> };
+struct SelfCollisionUniform { data: array<vec4<f32>, 68> };
+
+const PART_TORSO: u32 = 0u;
+const PART_ARM_L: u32 = 1u;
+const PART_ARM_R: u32 = 2u;
+const PART_FOREARM_L: u32 = 3u;
+const PART_FOREARM_R: u32 = 4u;
+const PART_THIGH_L: u32 = 5u;
+const PART_THIGH_R: u32 = 6u;
+const PART_SHIN_L: u32 = 7u;
+const PART_SHIN_R: u32 = 8u;
+
 fn smoothLimit(value: f32, limit: f32) -> f32 {
   return value * limit / sqrt(limit * limit + value * value);
 }
 fn inverseMass(stiffness: f32) -> f32 { return 1.0 / (0.6 + stiffness * 1.4); }
+
+fn shouldPartsCollide(a: u32, b: u32) -> bool {
+  if (a == b) { return false; }
+  if ((a == 1u && b == 3u) || (a == 3u && b == 1u)) { return false; }
+  if ((a == 2u && b == 4u) || (a == 4u && b == 2u)) { return false; }
+  if ((a == 5u && b == 7u) || (a == 7u && b == 5u)) { return false; }
+  if ((a == 6u && b == 8u) || (a == 8u && b == 6u)) { return false; }
+  if ((a == 0u && (b == 7u || b == 8u)) || (b == 0u && (a == 7u || a == 8u))) { return false; }
+  return true;
+}
 
 @group(0) @binding(0) var<uniform> params: Params;
 @group(0) @binding(1) var<storage, read> voxelData: array<vec4<f32>>;
@@ -42,12 +64,95 @@ fn inverseMass(stiffness: f32) -> f32 { return 1.0 / (0.6 + stiffness * 1.4); }
 @group(0) @binding(5) var<storage, read_write> particles: array<ParticleState>;
 @group(0) @binding(6) var<storage, read_write> constraintLambdas: array<f32>;
 @group(0) @binding(7) var<storage, read_write> renderOutput: array<RenderOutput>;
+@group(0) @binding(8) var<storage, read> skinPullForce: array<vec4<f32>>;
+@group(0) @binding(9) var<uniform> sc: SelfCollisionUniform;
 
 fn getBoneMatrix(b: u32) -> mat4x4<f32> {
   let o = b * 4u;
   return mat4x4<f32>(
     boneMatrices[o], boneMatrices[o + 1u], boneMatrices[o + 2u], boneMatrices[o + 3u]
   );
+}
+
+fn resolveVoxelSelfCollision(
+  disp: ptr<function, vec3<f32>>,
+  velocity: ptr<function, vec3<f32>>,
+  partA: u32,
+  anchorPos: vec3<f32>,
+  worldNormal: vec3<f32>,
+  stiffnessScale: f32,
+) {
+  if (params.hasSelfCollision < 0.5) { return; }
+  let capCount = u32(round(sc.data[0u].x));
+  if (capCount == 0u) { return; }
+
+  let voxelPad: f32 = 0.011;
+  let shL = sc.data[4u].xyz;
+  let shR = sc.data[5u].xyz;
+  let hipL = sc.data[6u].xyz;
+  let hipR = sc.data[7u].xyz;
+  var p = anchorPos + (*disp);
+
+  for (var ci: u32 = 0u; ci < capCount; ci = ci + 1u) {
+    let cb = 8u + ci * 5u;
+    let c0 = sc.data[cb];
+    let c1 = sc.data[cb + 1u];
+    let c2 = sc.data[cb + 2u];
+    let c3 = sc.data[cb + 3u];
+    let c4 = sc.data[cb + 4u];
+    let partId = u32(round(c0.w));
+    if (!shouldPartsCollide(partA, partId)) { continue; }
+    if (p.x < c3.x - voxelPad || p.x > c3.w + voxelPad ||
+        p.y < c3.y - voxelPad || p.y > c4.x + voxelPad ||
+        p.z < c3.z - voxelPad || p.z > c4.y + voxelPad) { continue; }
+
+    let minR = c1.w + voxelPad;
+    let t = clamp(dot(p - c0.xyz, c2.xyz) * c2.w, 0.0, 1.0);
+    let r = p - (c0.xyz + c2.xyz * t);
+    let dSq = dot(r, r);
+    if (dSq >= minR * minR) { continue; }
+
+    var socketFade: f32 = 1.0;
+    let limbFadePad = select(0.0, (c1.w - 0.12) * 0.6, c1.w > 0.12);
+    if (partA == PART_THIGH_L && partId == PART_TORSO) {
+      socketFade = clamp((length(p - hipL) - (0.15 + limbFadePad)) / 0.12, 0.0, 1.0);
+    } else if (partA == PART_THIGH_R && partId == PART_TORSO) {
+      socketFade = clamp((length(p - hipR) - (0.15 + limbFadePad)) / 0.12, 0.0, 1.0);
+    } else if (partA == PART_ARM_L && partId == PART_TORSO) {
+      socketFade = clamp((length(p - shL) - (0.145 + limbFadePad)) / 0.10, 0.0, 1.0);
+    } else if (partA == PART_ARM_R && partId == PART_TORSO) {
+      socketFade = clamp((length(p - shR) - (0.145 + limbFadePad)) / 0.10, 0.0, 1.0);
+    } else if (partA == PART_TORSO) {
+      if (partId == PART_THIGH_L) { socketFade = clamp((length(p - hipL) - 0.16) / 0.14, 0.0, 1.0); }
+      else if (partId == PART_THIGH_R) { socketFade = clamp((length(p - hipR) - 0.16) / 0.14, 0.0, 1.0); }
+      else if (partId == PART_ARM_L) { socketFade = clamp((length(p - shL) - 0.15) / 0.13, 0.0, 1.0); }
+      else if (partId == PART_ARM_R) { socketFade = clamp((length(p - shR) - 0.15) / 0.13, 0.0, 1.0); }
+    }
+    if (socketFade <= 1e-4) { continue; }
+
+    let d = sqrt(dSq);
+    let pen = min(0.026, (minR - d) * stiffnessScale * socketFade);
+    if (pen <= 1e-5) { continue; }
+
+    var n = select(-worldNormal, r / d, d > 1e-5);
+    if (partA == PART_TORSO) {
+      let outDot = dot(n, worldNormal);
+      if (outDot > -0.15) {
+        let cand = n - worldNormal * ((outDot + 0.15) * 1.35);
+        let cLenSq = dot(cand, cand);
+        n = select(-worldNormal, cand / sqrt(cLenSq), cLenSq > 1e-10);
+      }
+    }
+
+    let corr = n * pen;
+    *disp += corr;
+    p += corr;
+
+    let vn = dot(*velocity, n);
+    if (vn < 0.0) {
+      *velocity -= n * (vn * 0.85);
+    }
+  }
 }
 
 @compute @workgroup_size(64)
@@ -58,7 +163,7 @@ fn prepare(@builtin(global_invocation_id) gid: vec3<u32>) {
   let material = voxelData[i * 4u + 1u];
   let bone = voxelData[i * 4u + 2u];
   let coupling = voxelData[i * 4u + 3u];
-  let b1 = u32(bone.x + 0.5);
+  let b1 = u32(bone.x + 0.5) & 255u;
   let b2 = u32(bone.y + 0.5);
   let w1 = bone.z;
   let w2 = 1.0 - w1;
@@ -74,14 +179,16 @@ fn prepare(@builtin(global_invocation_id) gid: vec3<u32>) {
   let mIdx = i32(round(bone.w));
   let mInf = coupling.x;
   let mCount = i32(params.muscleCount + 0.5);
+  var muscleOff = vec3<f32>(0.0);
   if (mIdx >= 0 && mIdx < mCount && mInf > 0.01) {
     let musVec = boneMatrices[u32(params.boneCount + 0.5) * 4u + u32(mIdx)];
-    // Belly envelope sin(pi*t) matches muscleDeformation.ts; t is packed in coupling.w.
     let env = sin(3.14159265 * coupling.w);
-    world += rotatedNormal * (musVec.w * env * mInf) + musVec.xyz * (env * mInf);
+    muscleOff = rotatedNormal * (musVec.w * env * mInf) + musVec.xyz * (env * mInf);
+    world += muscleOff;
   }
   anchors[i].world = vec4<f32>(world, 1.0);
   anchors[i].normal = vec4<f32>(rotatedNormal, 0.0);
+  particles[i].muscleOffset = vec4<f32>(muscleOff, 0.0);
   particles[i].solverOffset = vec4<f32>(0.0);
   if (params.firstFrame > 0.5 || params.running < 0.5) {
     anchors[i].prevPos = vec4<f32>(world, 1.0);
@@ -104,7 +211,7 @@ fn prepare(@builtin(global_invocation_id) gid: vec3<u32>) {
 fn integrate(@builtin(global_invocation_id) gid: vec3<u32>) {
   let i = gid.x;
   if (i >= u32(params.count)) { return; }
-  if (params.softScale <= 1e-4) {
+  if (params.softScale <= 1e-4 || params.jiggleScale <= 1e-4) {
     particles[i].scratchDisp = vec4<f32>(0.0);
     particles[i].scratchVel = vec4<f32>(0.0);
     return;
@@ -115,17 +222,20 @@ fn integrate(@builtin(global_invocation_id) gid: vec3<u32>) {
   let stiff = clamp(baseStiff + max(0.0, fasciaStiff - 0.30) * params.fasciaBiasScale, 0.0, 0.96);
   let acceleration = anchors[i].accel.xyz;
   let compliance = (1.0 - stiff * 0.88) * params.jiggleScale;
-  let omega = ((28.0 + stiff * 48.0) / sqrt(0.55 + 0.45 * params.softScale)) * (1.0 - 0.18 * params.couplingStrength);
+  let thicknessNorm = clamp((vd.w - 0.004) / 0.11, 0.0, 1.0);
+  let thicknessAnchorScale = 1.0 - 0.42 * thicknessNorm;
+  let omega = ((28.0 + stiff * 48.0) / sqrt(0.55 + 0.45 * params.softScale)) *
+    (1.0 - 0.22 * params.couplingStrength) * thicknessAnchorScale;
   let omegaSq = omega * omega;
   let runDampFactor = select(1.0, 0.62, params.running > 0.5);
   let zeta = params.dampRatioBase * (1.13 + clamp(stiff, 0.0, 1.0) * 0.32) * runDampFactor;
   let damping = 2.0 * zeta * omega;
-  let thicknessNorm = clamp((vd.w - 0.004) / 0.11, 0.0, 1.0);
   let depthGain = 0.18 + 1.45 * thicknessNorm;
+  let skinPullGain = omegaSq * (0.65 + 0.95 * params.couplingStrength) * (1.0 - stiff * 0.68);
   var force = vec3<f32>(
     -acceleration.x * compliance * depthGain * 1.65,
     -acceleration.y * compliance * depthGain * 2.15,
-    -acceleration.z * compliance * depthGain * 1.65);
+    -acceleration.z * compliance * depthGain * 1.65) + skinPullForce[i].xyz * skinPullGain;
   var disp = particles[i].disp.xyz;
   var velocity = particles[i].vel.xyz;
   if (params.pokeActive > 0.5) {
@@ -151,6 +261,11 @@ fn integrate(@builtin(global_invocation_id) gid: vec3<u32>) {
 fn couple(@builtin(global_invocation_id) gid: vec3<u32>) {
   let i = gid.x;
   if (i >= u32(params.count)) { return; }
+  if (params.softScale <= 1e-4 || params.jiggleScale <= 1e-4) {
+    particles[i].disp = vec4<f32>(0.0);
+    particles[i].vel = vec4<f32>(0.0);
+    return;
+  }
   var disp = particles[i].scratchDisp.xyz;
   var velocity = particles[i].scratchVel.xyz;
   let normal = anchors[i].normal.xyz;
@@ -164,6 +279,8 @@ fn couple(@builtin(global_invocation_id) gid: vec3<u32>) {
     let vn = dot(velocity, normal);
     if (vn < 0.0) { velocity -= vn * normal * 0.96; }
   }
+  let partA = u32(voxelData[i * 4u + 2u].x + 0.5) >> 8u;
+  resolveVoxelSelfCollision(&disp, &velocity, partA, anchors[i].world.xyz, normal, 0.72);
   particles[i].disp = vec4<f32>(disp, 0.0);
   particles[i].vel = vec4<f32>(velocity, 0.0);
 }
@@ -372,18 +489,22 @@ fn updateConstraintVelocity(@builtin(global_invocation_id) gid: vec3<u32>) {
 fn finish(@builtin(global_invocation_id) gid: vec3<u32>) {
   let i = gid.x;
   if (i >= u32(params.count)) { return; }
-  if (params.softScale <= 1e-4) {
+  let muscleOff = particles[i].muscleOffset.xyz;
+  if (params.softScale <= 1e-4 || params.jiggleScale <= 1e-4) {
     particles[i].disp = vec4<f32>(0.0);
     particles[i].vel = vec4<f32>(0.0);
     let worldPos = anchors[i].world.xyz;
     particles[i].worldPos = vec4<f32>(worldPos, 1.0);
     renderOutput[i].disp = vec4<f32>(0.0);
+    renderOutput[i].skinDisp = vec4<f32>(muscleOff, 0.0);
     renderOutput[i].worldPos = vec4<f32>(worldPos, 1.0);
     return;
   }
   var disp = particles[i].disp.xyz;
   var velocity = particles[i].vel.xyz;
   let normal = anchors[i].normal.xyz;
+  let partA = u32(voxelData[i * 4u + 2u].x + 0.5) >> 8u;
+  resolveVoxelSelfCollision(&disp, &velocity, partA, anchors[i].world.xyz, normal, 0.85);
   let vd = voxelData[i * 4u];
   let coupling = voxelData[i * 4u + 3u];
   let floorClear = min(vd.w, coupling.z + 0.012);
@@ -408,6 +529,7 @@ fn finish(@builtin(global_invocation_id) gid: vec3<u32>) {
   let worldPos = anchors[i].world.xyz + disp;
   particles[i].worldPos = vec4<f32>(worldPos, 1.0);
   renderOutput[i].disp = vec4<f32>(disp, 0.0);
+  renderOutput[i].skinDisp = vec4<f32>(disp + muscleOff, 0.0);
   renderOutput[i].worldPos = vec4<f32>(worldPos, 1.0);
 }
 `;

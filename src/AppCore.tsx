@@ -170,10 +170,10 @@ export default function AppCore({ Viewport }: { Viewport: ViewportComponent }) {
         onChangeFatRounding={s.handleChangeFatRounding}
         muscleMass={s.muscleMass}
         onChangeMuscleMass={s.handleChangeMuscleMass}
+        onApplyBodyPreset={s.handleApplyBodyPreset}
         skeletonScale={s.skeletonScale}
         onChangeSkeletonScale={s.handleChangeSkeletonScale}
         bodyWeight={s.bodyWeight}
-        onApplyBodyPreset={s.handleApplyBodyPreset}
         layers={s.layers}
         onToggleLayer={s.handleToggleLayer}
         onCameraPreset={s.handleCameraPreset}

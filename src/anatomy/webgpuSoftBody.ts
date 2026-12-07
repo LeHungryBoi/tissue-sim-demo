@@ -5,10 +5,7 @@
  * To change the WGSL kernel or packing, edit webgpuSoftBodyShader.ts; not this file.
  */
 import type { MuscleSimBuffers } from './musclePhysics';
-import {
-  resolveFatVoxelSelfCollisions,
-  type SelfCollisionContext,
-} from './selfCollision';
+import type { SelfCollisionContext } from './selfCollision';
 import type { FatPhysicsSettings, FatVoxel } from './types';
 import {
   DEFAULT_FAT_PHYSICS,
@@ -17,6 +14,12 @@ import {
   type ActivePokeInput,
   type FatSimBuffers,
 } from './softBody';
+import {
+  getSharedWebGpuDevice,
+  isSharedWebGpuUnavailable,
+  packSelfCollisionUniform,
+  WEBGPU_SELF_COLLISION_FLOATS,
+} from './webgpuDevice';
 import {
   packConstraintTopology,
   packInitialAnchors,
@@ -34,6 +37,30 @@ const OUTPUT_FLOATS = WEBGPU_FAT_OUTPUT_FLOATS;
 const SHADER = WEBGPU_FAT_SHADER;
 
 export interface WebGpuFatSimulation {
+  readonly outputBuffer: any;
+  readonly voxelCount: number;
+  readonly outputVec4Stride: number;
+  readonly dispVec4Offset: number;
+  readonly skinDispVec4Offset: number;
+  readonly worldPosVec4Offset: number;
+  encodeStep(
+    encoder: any,
+    sim: FatSimBuffers,
+    boneSkinMatrices: Float32Array,
+    dtRaw: number,
+    jiggleScale: number,
+    running: boolean,
+    fatPhysics: FatPhysicsSettings,
+    poke: ActivePokeInput | null,
+    muscleSim?: MuscleSimBuffers | null,
+    selfCollisionUniform?: Float32Array | null,
+    externalSkinPullBuf?: any,
+    externalMuscleCouplingBuf?: any,
+    externalMuscleCount?: number,
+  ): void;
+  updateVoxelData(voxels: FatVoxel[]): void;
+  resetState(): void;
+  markLost(): void;
   step(
     sim: FatSimBuffers, voxels: FatVoxel[], boneSkinMatrices: Float32Array,
     dtRaw: number, jiggleScale: number, running: boolean,
@@ -44,21 +71,59 @@ export interface WebGpuFatSimulation {
   dispose(): void;
 }
 
+function packFatVoxelData(voxels: FatVoxel[], out: Float32Array): void {
+  const count = voxels.length;
+  for (let i = 0; i < count; i++) {
+    const v = voxels[i], o = i * 16;
+    const partA = Math.max(0, Math.min(255, v.compartmentId ?? 0));
+    out[o] = v.x; out[o + 1] = v.y;
+    out[o + 2] = v.z; out[o + 3] = v.muscleDist;
+    out[o + 4] = v.muscleNormal[0];
+    out[o + 5] = v.muscleNormal[1];
+    out[o + 6] = v.muscleNormal[2];
+    out[o + 7] = v.stiffness;
+    out[o + 8] = v.boneIndex + partA * 256;
+    out[o + 9] = v.secondaryBoneIndex;
+    out[o + 10] = v.primaryBoneWeight;
+    out[o + 11] = v.nearestMuscleIndex ?? -1;
+    out[o + 12] = v.muscleInfluence ?? 0;
+    out[o + 13] = v.fasciaStiffness ?? 0.30;
+    out[o + 14] = v.boneDist ?? v.muscleDist;
+    out[o + 15] = v.muscleAxialT ?? 0.5;
+  }
+}
+
 class WebGpuFatSimulationImpl implements WebGpuFatSimulation {
+  readonly outputBuffer: any;
+  readonly voxelCount: number;
+  readonly outputVec4Stride = 3;
+  readonly dispVec4Offset = 0;
+  readonly skinDispVec4Offset = 1;
+  readonly worldPosVec4Offset = 2;
+
   private readonly count: number;
   private readonly paramsBuffer: any;
+  private readonly selfCollisionBuffer: any;
   private readonly voxelBuffer: any;
   private readonly boneMatrixBuffer: any;
   private readonly topologyBuffer: any;
   private readonly anchorBuffer: any;
   private readonly particleBuffer: any;
   private readonly constraintLambdaBuffer: any;
-  private readonly outputBuffer: any;
+  private readonly skinPullBuffer: any;
   private readonly readbackBuffer: any;
-  private readonly bindGroup: any;
+  private readonly bindGroupLayout: any;
   private readonly pipelines: Record<string, any>;
   private readonly boneCount: number;
+  private readonly edgeCount: number;
+  private readonly tetraCount: number;
   private readonly muscleUploadScratch = new Float32Array(256 * 4);
+  private readonly paramsScratch = new Float32Array(28);
+  private readonly selfCollisionScratch = new Float32Array(WEBGPU_SELF_COLLISION_FLOATS);
+  private readonly skinPullScratch: Float32Array;
+  private readonly voxelDataScratch: Float32Array;
+  private bindGroup: any = null;
+  private boundSkinPullRef: any = null;
   private uploadedInitialState = false;
   private disposed = false;
   private lost = false;
@@ -70,41 +135,27 @@ class WebGpuFatSimulationImpl implements WebGpuFatSimulation {
     sim: FatSimBuffers,
   ) {
     this.count = voxels.length;
+    this.voxelCount = voxels.length;
     this.boneCount = boneCount;
     const usage = (globalThis as any).GPUBufferUsage;
     const shaderStage = (globalThis as any).GPUShaderStage;
     const storageCopy = usage.STORAGE | usage.COPY_DST | usage.COPY_SRC;
     const create = (size: number, flags: number) =>
-      device.createBuffer({ size: Math.max(4, size), usage: flags });
+      device.createBuffer({ size: Math.max(16, size), usage: flags });
 
-    // Interleaving voxel, material, bone, and fascia/muscle coupling data keeps
-    // this shader within WebGPU's minimum guaranteed storage-buffer count (8).
-    const voxelData = new Float32Array(this.count * 16);
-    for (let i = 0; i < this.count; i++) {
-      const v = voxels[i], o = i * 16;
-      voxelData[o] = v.x; voxelData[o + 1] = v.y;
-      voxelData[o + 2] = v.z; voxelData[o + 3] = v.muscleDist;
-      voxelData[o + 4] = v.muscleNormal[0];
-      voxelData[o + 5] = v.muscleNormal[1];
-      voxelData[o + 6] = v.muscleNormal[2];
-      voxelData[o + 7] = v.stiffness;
-      voxelData[o + 8] = v.boneIndex;
-      voxelData[o + 9] = v.secondaryBoneIndex;
-      voxelData[o + 10] = v.primaryBoneWeight;
-      voxelData[o + 11] = v.nearestMuscleIndex ?? -1;
-      voxelData[o + 12] = v.muscleInfluence ?? 0;
-      voxelData[o + 13] = v.fasciaStiffness ?? 0.30;
-      voxelData[o + 14] = v.boneDist ?? v.muscleDist;
-      voxelData[o + 15] = v.muscleAxialT ?? 0.5;
-    }
+    this.voxelDataScratch = new Float32Array(this.count * 16);
+    packFatVoxelData(voxels, this.voxelDataScratch);
+    this.skinPullScratch = new Float32Array(Math.max(1, this.count) * 4);
 
     const topology = packConstraintTopology(sim);
-    const edgeCount = sim.constraintEdges.length / 2;
-    const tetraCount = sim.tetrahedra.length / 4;
-    const lambdaCount = edgeCount * 2 + tetraCount * 2;
+    this.edgeCount = sim.constraintEdges.length / 2;
+    this.tetraCount = sim.tetrahedra.length / 4;
+    const lambdaCount = this.edgeCount * 2 + this.tetraCount * 2;
     const initialLambdas = new Float32Array(Math.max(1, lambdaCount));
+
     this.paramsBuffer = create(112, usage.UNIFORM | usage.COPY_DST);
-    this.voxelBuffer = create(voxelData.byteLength, storageCopy);
+    this.selfCollisionBuffer = create(WEBGPU_SELF_COLLISION_FLOATS * 4, usage.UNIFORM | usage.COPY_DST);
+    this.voxelBuffer = create(this.voxelDataScratch.byteLength, storageCopy);
     // Reserve space after bone matrices for up to 256 live muscle coupling vec4s (covers all 219 muscles)
     this.boneMatrixBuffer = create(Math.max(64, boneCount * 64 + 256 * 16), storageCopy);
     this.topologyBuffer = create(topology.byteLength, storageCopy);
@@ -112,14 +163,15 @@ class WebGpuFatSimulationImpl implements WebGpuFatSimulation {
     this.particleBuffer = create(this.count * PARTICLE_FLOATS * 4, storageCopy);
     this.constraintLambdaBuffer = create(initialLambdas.byteLength, storageCopy);
     this.outputBuffer = create(this.count * OUTPUT_FLOATS * 4, storageCopy);
+    this.skinPullBuffer = create(Math.max(1, this.count) * 16, storageCopy);
     this.readbackBuffer = create(this.count * OUTPUT_FLOATS * 4, usage.MAP_READ | usage.COPY_DST);
 
-    device.queue.writeBuffer(this.voxelBuffer, 0, voxelData);
+    device.queue.writeBuffer(this.voxelBuffer, 0, this.voxelDataScratch);
     device.queue.writeBuffer(this.topologyBuffer, 0, topology);
     device.queue.writeBuffer(this.constraintLambdaBuffer, 0, initialLambdas);
 
     const shader = device.createShaderModule({ code: SHADER });
-    const bindGroupLayout = device.createBindGroupLayout({
+    this.bindGroupLayout = device.createBindGroupLayout({
       entries: [
         { binding: 0, visibility: shaderStage.COMPUTE, buffer: { type: 'uniform' } },
         { binding: 1, visibility: shaderStage.COMPUTE, buffer: { type: 'read-only-storage' } },
@@ -129,9 +181,11 @@ class WebGpuFatSimulationImpl implements WebGpuFatSimulation {
         { binding: 5, visibility: shaderStage.COMPUTE, buffer: { type: 'storage' } },
         { binding: 6, visibility: shaderStage.COMPUTE, buffer: { type: 'storage' } },
         { binding: 7, visibility: shaderStage.COMPUTE, buffer: { type: 'storage' } },
+        { binding: 8, visibility: shaderStage.COMPUTE, buffer: { type: 'read-only-storage' } },
+        { binding: 9, visibility: shaderStage.COMPUTE, buffer: { type: 'uniform' } },
       ],
     });
-    const layout = device.createPipelineLayout({ bindGroupLayouts: [bindGroupLayout] });
+    const layout = device.createPipelineLayout({ bindGroupLayouts: [this.bindGroupLayout] });
     const pipeline = (entryPoint: string) => device.createComputePipeline({
       layout, compute: { module: shader, entryPoint },
     });
@@ -147,8 +201,15 @@ class WebGpuFatSimulationImpl implements WebGpuFatSimulation {
       updateConstraintVelocity: pipeline('updateConstraintVelocity'),
       finish: pipeline('finish'),
     };
-    this.bindGroup = device.createBindGroup({
-      layout: bindGroupLayout,
+    this.ensureBindGroup(this.skinPullBuffer);
+  }
+
+  private ensureBindGroup(skinPullBuf: any): void {
+    const target = skinPullBuf ?? this.skinPullBuffer;
+    if (this.bindGroup && this.boundSkinPullRef === target) return;
+    this.boundSkinPullRef = target;
+    this.bindGroup = this.device.createBindGroup({
+      layout: this.bindGroupLayout,
       entries: [
         { binding: 0, resource: { buffer: this.paramsBuffer } },
         { binding: 1, resource: { buffer: this.voxelBuffer } },
@@ -158,25 +219,43 @@ class WebGpuFatSimulationImpl implements WebGpuFatSimulation {
         { binding: 5, resource: { buffer: this.particleBuffer } },
         { binding: 6, resource: { buffer: this.constraintLambdaBuffer } },
         { binding: 7, resource: { buffer: this.outputBuffer } },
+        { binding: 8, resource: { buffer: target } },
+        { binding: 9, resource: { buffer: this.selfCollisionBuffer } },
       ],
     });
   }
 
-  async step(
-    sim: FatSimBuffers, voxels: FatVoxel[], boneSkinMatrices: Float32Array,
-    dtRaw: number, jiggleScale: number, running: boolean,
+  updateVoxelData(voxels: FatVoxel[]): void {
+    if (this.disposed || voxels.length !== this.count) return;
+    packFatVoxelData(voxels, this.voxelDataScratch);
+    this.device.queue.writeBuffer(this.voxelBuffer, 0, this.voxelDataScratch);
+  }
+
+  resetState(): void {
+    this.uploadedInitialState = false;
+  }
+
+  encodeStep(
+    encoder: any,
+    sim: FatSimBuffers,
+    boneSkinMatrices: Float32Array,
+    dtRaw: number,
+    jiggleScale: number,
+    running: boolean,
     fatPhysics: FatPhysicsSettings = DEFAULT_FAT_PHYSICS,
     poke: ActivePokeInput | null = null,
     muscleSim: MuscleSimBuffers | null = null,
-    selfCollision: SelfCollisionContext | null = null,
-  ): Promise<number> {
+    selfCollisionUniform: Float32Array | null = null,
+    externalSkinPullBuf: any = null,
+    externalMuscleCouplingBuf: any = null,
+    externalMuscleCount = 0,
+  ): void {
     if (this.disposed || this.lost) throw new Error('WebGPU tissue simulation lost its device');
-    if (this.count !== voxels.length || this.count !== sim.voxelCount) {
-      throw new Error(`WebGPU voxel count mismatch (${this.count} vs ${voxels.length})`);
+    if (this.count !== sim.voxelCount) {
+      throw new Error(`WebGPU voxel count mismatch (${this.count} vs ${sim.voxelCount})`);
     }
-    // resetFatSimBuffers() clears the CPU-side state and marks hasPrevFrame=false.
-    // Re-upload that reset state to GPU storage; otherwise a stopped/restarted simulation
-    // resumes from stale particle and anchor buffers from the previous run.
+    this.ensureBindGroup(externalSkinPullBuf);
+
     if (!this.uploadedInitialState || !sim.hasPrevFrame) {
       this.device.queue.writeBuffer(this.particleBuffer, 0, packInitialState(sim));
       this.device.queue.writeBuffer(this.anchorBuffer, 0, packInitialAnchors(sim));
@@ -186,8 +265,12 @@ class WebGpuFatSimulationImpl implements WebGpuFatSimulation {
     const dt = Math.min(Math.max(dtRaw, 0.004), 0.04);
     const subSteps = 2;
     const solverIterations = 5;
-    const mCount = muscleSim ? Math.min(256, muscleSim.muscleCount) : 0;
-    const params = new Float32Array(28);
+    const mCount = externalMuscleCouplingBuf
+      ? Math.min(256, externalMuscleCount)
+      : muscleSim
+        ? Math.min(256, muscleSim.muscleCount)
+        : 0;
+    const params = this.paramsScratch;
     params[0] = dt;
     params[1] = 1 / dt;
     params[2] = dt / subSteps;
@@ -204,6 +287,9 @@ class WebGpuFatSimulationImpl implements WebGpuFatSimulation {
     if (poke) {
       params[12] = poke.worldPos[0]; params[13] = poke.worldPos[1]; params[14] = poke.worldPos[2];
       params[16] = poke.dir[0]; params[17] = poke.dir[1]; params[18] = poke.dir[2];
+    } else {
+      params[12] = 0; params[13] = 0; params[14] = 0;
+      params[16] = 0; params[17] = 0; params[18] = 0;
     }
     params[20] = running ? 1 : 0;
     params[21] = sim.hasPrevFrame ? 0 : 1;
@@ -215,9 +301,44 @@ class WebGpuFatSimulationImpl implements WebGpuFatSimulation {
     );
     params[24] = fasciaBiasScale;
     params[25] = fasciaBiasScale * 0.9;
+    params[26] = selfCollisionUniform && selfCollisionUniform[0] > 0.5 ? 1 : 0;
+    params[27] = 0;
+
     this.device.queue.writeBuffer(this.paramsBuffer, 0, params);
-    this.device.queue.writeBuffer(this.boneMatrixBuffer, 0, boneSkinMatrices);
-    if (muscleSim && mCount > 0) {
+    this.device.queue.writeBuffer(
+      this.boneMatrixBuffer,
+      0,
+      boneSkinMatrices.subarray(0, Math.min(boneSkinMatrices.length, this.boneCount * 16)),
+    );
+    if (selfCollisionUniform) {
+      this.device.queue.writeBuffer(this.selfCollisionBuffer, 0, selfCollisionUniform);
+    }
+
+    if (!externalSkinPullBuf) {
+      if (sim.skinPullForce.length >= this.count * 3) {
+        for (let i = 0; i < this.count; i++) {
+          const s = i * 3;
+          const d = i * 4;
+          this.skinPullScratch[d] = sim.skinPullForce[s];
+          this.skinPullScratch[d + 1] = sim.skinPullForce[s + 1];
+          this.skinPullScratch[d + 2] = sim.skinPullForce[s + 2];
+          this.skinPullScratch[d + 3] = 0;
+        }
+      } else {
+        this.skinPullScratch.fill(0);
+      }
+      this.device.queue.writeBuffer(this.skinPullBuffer, 0, this.skinPullScratch);
+    }
+
+    if (externalMuscleCouplingBuf && mCount > 0) {
+      encoder.copyBufferToBuffer(
+        externalMuscleCouplingBuf,
+        0,
+        this.boneMatrixBuffer,
+        this.boneCount * 64,
+        mCount * 16,
+      );
+    } else if (muscleSim && mCount > 0) {
       for (let m = 0; m < mCount; m++) {
         const m3 = m * 3;
         const o4 = m * 4;
@@ -233,14 +354,15 @@ class WebGpuFatSimulationImpl implements WebGpuFatSimulation {
       );
     }
 
-    const encoder = this.device.createCommandEncoder();
     const dispatch = (computePipeline: any, itemCount = this.count) => {
+      if (itemCount <= 0) return;
       const pass = encoder.beginComputePass();
       pass.setPipeline(computePipeline);
       pass.setBindGroup(0, this.bindGroup);
       pass.dispatchWorkgroups(Math.ceil(itemCount / WORKGROUP_SIZE));
       pass.end();
     };
+
     dispatch(this.pipelines.prepare);
     for (let s = 0; s < subSteps; s++) {
       dispatch(this.pipelines.integrate);
@@ -248,8 +370,8 @@ class WebGpuFatSimulationImpl implements WebGpuFatSimulation {
       if (params[6] > 1e-4) {
         dispatch(this.pipelines.resetConstraintLambdas);
         for (let iteration = 0; iteration < solverIterations; iteration++) {
-          dispatch(this.pipelines.solveEdges, sim.constraintEdges.length / 2);
-          dispatch(this.pipelines.solveTetrahedra, sim.tetrahedra.length / 4);
+          dispatch(this.pipelines.solveEdges, this.edgeCount);
+          dispatch(this.pipelines.solveTetrahedra, this.tetraCount);
           dispatch(this.pipelines.solveConstraints);
           dispatch(this.pipelines.applyConstraintCorrection);
         }
@@ -257,6 +379,35 @@ class WebGpuFatSimulationImpl implements WebGpuFatSimulation {
       }
     }
     dispatch(this.pipelines.finish);
+  }
+
+  async step(
+    sim: FatSimBuffers, voxels: FatVoxel[], boneSkinMatrices: Float32Array,
+    dtRaw: number, jiggleScale: number, running: boolean,
+    fatPhysics: FatPhysicsSettings = DEFAULT_FAT_PHYSICS,
+    poke: ActivePokeInput | null = null,
+    muscleSim: MuscleSimBuffers | null = null,
+    selfCollision: SelfCollisionContext | null = null,
+  ): Promise<number> {
+    if (this.count !== voxels.length || this.count !== sim.voxelCount) {
+      throw new Error(`WebGPU voxel count mismatch (${this.count} vs ${voxels.length})`);
+    }
+    const scUniform = selfCollision
+      ? packSelfCollisionUniform(selfCollision, this.selfCollisionScratch)
+      : null;
+    const encoder = this.device.createCommandEncoder();
+    this.encodeStep(
+      encoder,
+      sim,
+      boneSkinMatrices,
+      dtRaw,
+      jiggleScale,
+      running,
+      fatPhysics,
+      poke,
+      muscleSim,
+      scUniform,
+    );
     encoder.copyBufferToBuffer(this.outputBuffer, 0, this.readbackBuffer, 0, this.count * OUTPUT_FLOATS * 4);
     this.device.queue.submit([encoder.finish()]);
 
@@ -266,62 +417,27 @@ class WebGpuFatSimulationImpl implements WebGpuFatSimulation {
     for (let i = 0; i < this.count; i++) {
       const source = i * OUTPUT_FLOATS, destination = i * 3;
       const dx = mapped[source], dy = mapped[source + 1], dz = mapped[source + 2];
+      const sdx = mapped[source + 4], sdy = mapped[source + 5], sdz = mapped[source + 6];
+      const wx = mapped[source + 8], wy = mapped[source + 9], wz = mapped[source + 10];
       sim.voxelDisp[destination] = dx;
       sim.voxelDisp[destination + 1] = dy;
       sim.voxelDisp[destination + 2] = dz;
-      const fv = voxels[i];
-      const mIdx = fv.nearestMuscleIndex ?? -1;
-      const mInf = fv.muscleInfluence ?? 0;
-      let mox = 0, moy = 0, moz = 0;
-      if (muscleSim && mIdx >= 0 && mIdx < mCount && mInf > 0.01) {
-        const b1Off = fv.boneIndex * 16;
-        const mnx = fv.muscleNormal[0], mny = fv.muscleNormal[1], mnz = fv.muscleNormal[2];
-        const wnx = boneSkinMatrices[b1Off + 0] * mnx + boneSkinMatrices[b1Off + 4] * mny + boneSkinMatrices[b1Off + 8] * mnz;
-        const wny = boneSkinMatrices[b1Off + 1] * mnx + boneSkinMatrices[b1Off + 5] * mny + boneSkinMatrices[b1Off + 9] * mnz;
-        const wnz = boneSkinMatrices[b1Off + 2] * mnx + boneSkinMatrices[b1Off + 6] * mny + boneSkinMatrices[b1Off + 10] * mnz;
-        const nInv = 1 / (Math.hypot(wnx, wny, wnz) || 1);
-        const o4 = mIdx * 4;
-        const env = Math.sin(Math.PI * (fv.muscleAxialT ?? 0.5));
-        const bulgeOut = this.muscleUploadScratch[o4 + 3] * env * mInf;
-        const lagScale = env * mInf;
-        mox = wnx * nInv * bulgeOut + this.muscleUploadScratch[o4] * lagScale;
-        moy = wny * nInv * bulgeOut + this.muscleUploadScratch[o4 + 1] * lagScale;
-        moz = wnz * nInv * bulgeOut + this.muscleUploadScratch[o4 + 2] * lagScale;
-      }
-      sim.muscleOffset[destination] = mox;
-      sim.muscleOffset[destination + 1] = moy;
-      sim.muscleOffset[destination + 2] = moz;
-      sim.anchorWorldPos[destination] = mapped[source + 4] - dx;
-      sim.anchorWorldPos[destination + 1] = mapped[source + 5] - dy;
-      sim.anchorWorldPos[destination + 2] = mapped[source + 6] - dz;
+      sim.skinDisp[destination] = sdx;
+      sim.skinDisp[destination + 1] = sdy;
+      sim.skinDisp[destination + 2] = sdz;
+      sim.muscleOffset[destination] = sdx - dx;
+      sim.muscleOffset[destination + 1] = sdy - dy;
+      sim.muscleOffset[destination + 2] = sdz - dz;
+      sim.anchorWorldPos[destination] = wx - dx;
+      sim.anchorWorldPos[destination + 1] = wy - dy;
+      sim.anchorWorldPos[destination + 2] = wz - dz;
+      sim.voxelWorldPos[destination] = wx;
+      sim.voxelWorldPos[destination + 1] = wy;
+      sim.voxelWorldPos[destination + 2] = wz;
+      const d = Math.hypot(dx, dy, dz);
+      if (d > maxDisp) maxDisp = d;
     }
     this.readbackBuffer.unmap();
-    const pullGain = Math.max(0, Math.min(1, fatPhysics.coupling)) * 0.64;
-    if (pullGain > 1e-4 && sim.skinPullForce.length >= this.count * 3) {
-      for (let i = 0; i < this.count; i++) {
-        const dst = i * 3;
-        const blend = pullGain * (1.0 - voxels[i].stiffness * 0.72);
-        sim.voxelDisp[dst] += sim.skinPullForce[dst] * blend;
-        sim.voxelDisp[dst + 1] += sim.skinPullForce[dst + 1] * blend;
-        sim.voxelDisp[dst + 2] += sim.skinPullForce[dst + 2] * blend;
-      }
-    }
-    if (selfCollision) {
-      resolveFatVoxelSelfCollisions(selfCollision, sim, voxels, 0.85);
-    }
-    for (let i = 0; i < this.count; i++) {
-      const destination = i * 3;
-      const dx = sim.voxelDisp[destination];
-      const dy = sim.voxelDisp[destination + 1];
-      const dz = sim.voxelDisp[destination + 2];
-      sim.skinDisp[destination] = dx + sim.muscleOffset[destination];
-      sim.skinDisp[destination + 1] = dy + sim.muscleOffset[destination + 1];
-      sim.skinDisp[destination + 2] = dz + sim.muscleOffset[destination + 2];
-      sim.voxelWorldPos[destination] = sim.anchorWorldPos[destination] + dx;
-      sim.voxelWorldPos[destination + 1] = sim.anchorWorldPos[destination + 1] + dy;
-      sim.voxelWorldPos[destination + 2] = sim.anchorWorldPos[destination + 2] + dz;
-      maxDisp = Math.max(maxDisp, Math.hypot(dx, dy, dz));
-    }
     sim.hasPrevFrame = true;
     return maxDisp;
   }
@@ -330,9 +446,9 @@ class WebGpuFatSimulationImpl implements WebGpuFatSimulation {
     if (this.disposed) return;
     this.disposed = true;
     for (const buffer of [
-      this.paramsBuffer, this.voxelBuffer, this.boneMatrixBuffer, this.topologyBuffer,
-      this.anchorBuffer, this.particleBuffer, this.constraintLambdaBuffer,
-      this.outputBuffer, this.readbackBuffer,
+      this.paramsBuffer, this.selfCollisionBuffer, this.voxelBuffer, this.boneMatrixBuffer,
+      this.topologyBuffer, this.anchorBuffer, this.particleBuffer, this.constraintLambdaBuffer,
+      this.outputBuffer, this.skinPullBuffer, this.readbackBuffer,
     ]) {
       try { buffer.destroy(); } catch { /* Device may already be lost. */ }
     }
@@ -341,21 +457,14 @@ class WebGpuFatSimulationImpl implements WebGpuFatSimulation {
   markLost(): void { this.lost = true; }
 }
 
-let _webGpuAdapterUnavailable = false;
-
 export async function createWebGpuFatSimulation(
   voxels: FatVoxel[], boneCount: number, sim: FatSimBuffers,
+  existingDevice?: any,
 ): Promise<WebGpuFatSimulation | null> {
-  if (_webGpuAdapterUnavailable) return null;
+  if (isSharedWebGpuUnavailable() || voxels.length === 0) return null;
   try {
-    const gpu = (navigator as Navigator & { gpu?: any }).gpu;
-    if (!gpu || voxels.length === 0) return null;
-    const adapter = await gpu.requestAdapter({ powerPreference: 'high-performance' });
-    if (!adapter) {
-      _webGpuAdapterUnavailable = true;
-      return null;
-    }
-    const device = await adapter.requestDevice();
+    const device = existingDevice ?? await getSharedWebGpuDevice();
+    if (!device) return null;
     device.pushErrorScope('validation');
     const simulation = new WebGpuFatSimulationImpl(device, voxels, boneCount, sim);
     const validationError = await device.popErrorScope();
@@ -363,7 +472,7 @@ export async function createWebGpuFatSimulation(
       simulation.dispose();
       throw validationError;
     }
-    device.lost.then(() => simulation.markLost());
+    device.lost?.then?.(() => simulation.markLost());
     return simulation;
   } catch (error) {
     console.info('WebGPU tissue simulation unavailable; using CPU fallback.', error);

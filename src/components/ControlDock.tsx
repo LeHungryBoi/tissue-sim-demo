@@ -66,10 +66,10 @@ export interface ControlDockProps {
   onChangeFatRounding: (v: number) => void;
   muscleMass: number;
   onChangeMuscleMass: (v: number) => void;
+  onApplyBodyPreset: (bodyFat: number, muscleMass: number) => void;
   skeletonScale: number;
   onChangeSkeletonScale: (v: number) => void;
   bodyWeight: BodyWeightBreakdown;
-  onApplyBodyPreset: (bodyFat: number, muscleMass: number) => void;
   layers: LayerVisibility;
   onToggleLayer: (key: keyof LayerVisibility) => void;
   onCameraPreset: (preset: CameraPreset) => void;

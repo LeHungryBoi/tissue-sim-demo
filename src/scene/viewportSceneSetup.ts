@@ -11,8 +11,7 @@ import { createRunRigCache } from '../anatomy/runCycle';
 import { createOsteologyProxies } from '../anatomy/skeleton';
 import { createFatSimBuffers, createSelfCollisionContext } from '../anatomy/softBody';
 import { createLegacyFatSimBuffers } from '../anatomy/legacySoftBody';
-import { createLegacyWebGpuFatSimulation, type LegacyWebGpuFatSimulation } from '../anatomy/legacyWebGpuSoftBody';
-import { createWebGpuFatSimulation, type WebGpuFatSimulation } from '../anatomy/webgpuSoftBody';
+import { createWebGpuAnatomyPipeline } from '../anatomy/webgpuFramePipeline';
 import type { SkeletonBone } from '../anatomy/types';
 import {
   buildAllOsteologyMeshes,
@@ -374,14 +373,7 @@ export function createAnatomyViewportScene({
   const selfCollisionContext = createSelfCollisionContext();
   const simBuffers = createFatSimBuffers(voxels, bones);
   const initialFatSolver = initialProps.fatSolver;
-  const initialWebGpuSimulation: Promise<WebGpuFatSimulation | null> =
-    initialFatSolver === 'xpbd'
-      ? createWebGpuFatSimulation(voxels, bones.length, simBuffers)
-      : Promise.resolve(null);
-  const initialLegacyWebGpuSimulation: Promise<LegacyWebGpuFatSimulation | null> =
-    initialFatSolver === 'legacy'
-      ? createLegacyWebGpuFatSimulation(voxels, bones.length)
-      : Promise.resolve(null);
+  const initialGpuPipeline = createWebGpuAnatomyPipeline();
 
   const controls = (
     isRunner
@@ -435,8 +427,11 @@ export function createAnatomyViewportScene({
     selfCollisionContext,
     simBuffers,
     legacySimBuffers: initialFatSolver === 'legacy' ? createLegacyFatSimBuffers(voxels) : null,
-    webGpuSimulation: initialWebGpuSimulation,
-    legacyWebGpuSimulation: initialLegacyWebGpuSimulation,
+    gpuPipeline: initialGpuPipeline,
+    gpuPipelineFailed: false,
+    voxelStiffnessDirty: false,
+    webGpuSimulation: Promise.resolve(null),
+    legacyWebGpuSimulation: Promise.resolve(null),
     webGpuFailed: false,
     legacyWebGpuFailed: false,
     activeFatSolver: initialFatSolver,
