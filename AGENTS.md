@@ -4,12 +4,13 @@ Instructions and engineering guidelines for coding agents working in this reposi
 
 ## Tissue Sim
 - Reference in `/research/`.
-- Image Reference doesn't scale up beyond 80%, artistic generalization still required.
+- [Image Reference](research/ImageReference/) doesn't scale up beyond 80%, artistic generalization still required.
 
 ## Curent strategy
 - 
 
 ### Debug Tool
+- Tool should be friendly to both human AND AGENTS.
 - Agent Should have tool that can quickly inspect the sim with specified state. (Meaning for example run a tool with 90% skin opacity, hidden skin mesh in one tool call, and have the result returned. It should have granular cli control. For example zoom in to inspect shoulder and or surrounding chest area in one tool call)
 
 ### Workflow
