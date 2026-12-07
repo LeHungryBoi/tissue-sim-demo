@@ -5,6 +5,7 @@
  * To change fat voxel generation, edit voxelizer.ts; this file only assembles the parts.
  */
 import { applyStarBindPose } from './bindPose';
+import { calculateBodyWeightFromGeometry } from './bodyWeight';
 import { buildUnifiedFasciaMesh } from './fascia';
 import { clamp } from './math';
 import { createDefaultMuscles } from './muscles';
@@ -13,6 +14,7 @@ import { createDefaultSkinBranches } from './skin';
 import { buildEnvelopedSkinSurface } from './skinEnvelope';
 import { buildUnifiedHumanSkinMesh, type UnifiedSkinBuildOptions } from './skinMesh';
 import type {
+  BodyWeightBreakdown,
   FasciaMeshData,
   FatVoxel,
   MuscleDef,
@@ -43,6 +45,7 @@ export interface AnatomySnapshot {
   effectivePitch: number;
   unifiedSkin: UnifiedSkinMeshData;
   unifiedFascia: FasciaMeshData;
+  bodyWeight: BodyWeightBreakdown;
 }
 
 export function computeEffectiveVoxelPitch(
@@ -113,12 +116,22 @@ export function buildAnatomySnapshot(input: AnatomyBuildInput): AnatomySnapshot 
       precomputedSkin: envelopedSkin,
     },
   );
+  const bodyWeight = calculateBodyWeightFromGeometry({
+    bodyFat: input.bodyFat,
+    muscleMass: input.muscleMass,
+    muscles: input.muscles,
+    voxels: voxelRes.voxels,
+    voxelPitch: effectivePitch,
+    joints: input.joints,
+    bones: input.bones,
+  });
   return {
     voxels: voxelRes.voxels,
     voxelStats: voxelRes.stats,
     effectivePitch,
     unifiedSkin,
     unifiedFascia,
+    bodyWeight,
   };
 }
 

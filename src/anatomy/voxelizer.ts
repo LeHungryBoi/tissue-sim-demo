@@ -193,14 +193,14 @@ export function generateFatVoxels(
           if (bestBranchId === 'skin_arm_L') {
             if (
               !armLBones.has(bid) &&
-              !(uArmL < 0.115 && (bid === 'b_clavL' || bid === 'b_scapL' || bid === 'b_thorax'))
+              !(uArmL < 0.085 && (bid === 'b_clavL' || bid === 'b_scapL' || (bid === 'b_thorax' && uArmL < 0.03)))
             ) {
               continue;
             }
           } else if (bestBranchId === 'skin_arm_R') {
             if (
               !armRBones.has(bid) &&
-              !(uArmR < 0.115 && (bid === 'b_clavR' || bid === 'b_scapR' || bid === 'b_thorax'))
+              !(uArmR < 0.085 && (bid === 'b_clavR' || bid === 'b_scapR' || (bid === 'b_thorax' && uArmR < 0.03)))
             ) {
               continue;
             }
@@ -218,17 +218,20 @@ export function generateFatVoxels(
             if (legRBones.has(bid) && (x > -0.02 || uLegR < 0.0 || (z < hipRPos[2] - 0.03 && y > hipRPos[1] - 0.03))) continue;
             if (
               (bid === 'b_clavL' || bid === 'b_clavR' || bid === 'b_scapL' || bid === 'b_scapR') &&
-              (y < thoraxY + 0.02 || Math.abs(x) < 0.07 || ((bid === 'b_scapL' || bid === 'b_scapR') && z > thoraxZ + 0.05) || ((bid === 'b_clavL' || bid === 'b_clavR') && z < thoraxZ - 0.02))
+              (y < thoraxY || Math.abs(x) < 0.05 || ((bid === 'b_scapL' || bid === 'b_scapR') && z > thoraxZ + 0.09) || ((bid === 'b_clavL' || bid === 'b_clavR') && z < thoraxZ - 0.06))
             ) {
               continue;
             }
           }
           allowedSet.add(bid);
           const { distSq, point } = closestPointOnSegment(p, seg.a, seg.b);
-          const metricSq =
-            bestBranchId === 'skin_torso' && torsoBones.has(bid)
-              ? (y - point[1]) * (y - point[1]) + 0.25 * (x - point[0]) * (x - point[0]) + 0.14 * (z - point[2]) * (z - point[2])
-              : distSq;
+          const useTorsoMetric =
+            bestBranchId === 'skin_torso' &&
+            torsoBones.has(bid) &&
+            (y < thoraxY + 0.04 || Math.abs(x) < 0.09);
+          const metricSq = useTorsoMetric
+            ? (y - point[1]) * (y - point[1]) + 0.25 * (x - point[0]) * (x - point[0]) + 0.14 * (z - point[2]) * (z - point[2])
+            : distSq;
           if (metricSq < bestDistSq) {
             secondDistSq = bestDistSq;
             secondBone = bestBone;

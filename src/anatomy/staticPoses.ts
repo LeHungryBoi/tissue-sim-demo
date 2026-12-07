@@ -1,10 +1,10 @@
 /*
- * Purpose: Pure biomechanical evaluator for static extreme-pose stress tests (Arm Up/Back, Stride Extremes, Forward Reach).
- * Inputs: RunRigCache and StaticPoseSettings (preset id and manual cycle phase).
+ * Purpose: Pure biomechanical evaluator for static extreme-pose stress tests (Arm Up/Back, Legs Down, Arm Sweep 0..180, Stride Extremes).
+ * Inputs: RunRigCache and StaticPoseSettings (preset id, manual cycle phase, and arm elevation angle).
  * Outputs: RigPoseResult with jointPositions and bone skinning transforms.
  * To add dynamic gait timing, edit runCycle.ts; this file strictly evaluates static check poses.
  */
-import { add3, normalize3, scale3, sub3 } from './math';
+import { add3, clamp, normalize3, scale3, sub3 } from './math';
 import {
   evaluateRunPose,
   makeBasisMatrix4,
@@ -30,6 +30,16 @@ export const STATIC_POSE_PRESETS: readonly StaticPosePresetInfo[] = [
     description: 'Left arm raised overhead, right arm pulled back, extreme walk stride',
   },
   {
+    id: 'legsDown',
+    label: 'Legs Straight',
+    description: 'Both legs straight down with upper-body arm-up / arm-back rigging check',
+  },
+  {
+    id: 'armSweep',
+    label: 'Arm Sweep (0°–180°)',
+    description: 'Legs straight down while left arm sweeps from straight down (0°) to overhead (180°)',
+  },
+  {
     id: 'strideLeft',
     label: 'Stride Extreme L (0)',
     description: 'Walk/run extreme left-leg forward strike (phase 0)',
@@ -52,6 +62,7 @@ export const STATIC_POSE_PRESETS: readonly StaticPosePresetInfo[] = [
 ];
 
 interface AsymmetricPoseParams {
+  legsStraight?: boolean;
   legPhase: number;
   shoulderPitchL: number;
   elbowFlexL: number;
@@ -63,124 +74,21 @@ interface AsymmetricPoseParams {
   torsoForwardPitch: number;
 }
 
-function evaluateAsymmetricExtremePose(
+function finalizeBoneMatrices(
   cache: RunRigCache,
-  cfg: AsymmetricPoseParams,
+  outJoints: Map<string, Vec3>,
+  armFrontHints: Map<string, Vec3>,
+  legFrontHints: Map<string, Vec3>,
+  thoraxYaw: number,
+  pelvisYaw: number,
 ): RigPoseResult {
-  const { bones, restJointMap, restInvMatrices } = cache;
-  const outJoints = new Map<string, Vec3>();
-  const pPelvis = restJointMap.get('pelvis')!;
-
-  const cLeg = Math.cos(cfg.legPhase);
-  const sLeg = Math.sin(cfg.legPhase);
-  const pelvisYaw = -0.15 * cLeg;
-  const pelvisRoll = 0.055 * sLeg;
-  const bounceY = -0.028;
-
-  const pelvisPos: Vec3 = [pPelvis[0] + 0.012 * cLeg, pPelvis[1] + bounceY, pPelvis[2]];
-  outJoints.set('pelvis', pelvisPos);
-
-  const transformTorso = (id: string, extraYawScale: number): Vec3 => {
-    const rel = sub3(restJointMap.get(id)!, pPelvis);
-    let v = rotateX(rel, cfg.torsoForwardPitch * (0.4 + 0.6 * extraYawScale));
-    v = rotateY(v, pelvisYaw + (cfg.thoraxYaw - pelvisYaw) * extraYawScale);
-    v = rotateZ(v, pelvisRoll * (1 - extraYawScale));
-    return add3(pelvisPos, v);
-  };
-
-  outJoints.set('lumbar', transformTorso('lumbar', 0.38));
-  outJoints.set('thorax', transformTorso('thorax', 0.85));
-  const sternumTop = transformTorso('sternumTop', 0.96);
-  outJoints.set('sternumTop', sternumTop);
-  outJoints.set('neckBase', transformTorso('neckBase', 0.90));
-  outJoints.set('neckCut', transformTorso('neckCut', 0.70));
-
-  for (const side of ['L', 'R'] as const) {
-    const sign = side === 'L' ? 1 : -1;
-    const pitch = side === 'L' ? cfg.shoulderPitchL : cfg.shoulderPitchR;
-    // Flexion upward/forward (-pitch) drives scapulohumeral elevation & upward rotation
-    const elevRad = Math.max(0, -pitch);
-    const extRad = Math.max(0, pitch);
-
-    const clavBase = transformTorso(`clavicle${side}`, 1.0);
-    const clavLift = 0.022 * Math.min(1.5, elevRad / 1.5) - 0.008 * Math.min(1, extRad);
-    const clavProtract = 0.018 * Math.sin(Math.min(Math.PI * 0.5, elevRad)) - 0.022 * Math.min(1, extRad);
-    const clavRotZ = sign * (0.28 * Math.min(1.3, elevRad / 1.8) - 0.10 * Math.min(1, extRad));
-    const relClav = sub3(clavBase, sternumTop);
-    const clavSteered = add3(sternumTop, rotateZ(relClav, clavRotZ));
-    const claviclePos: Vec3 = [
-      clavSteered[0],
-      clavSteered[1] + clavLift,
-      clavSteered[2] + clavProtract,
-    ];
-    outJoints.set(`clavicle${side}`, claviclePos);
-
-    const shRestTransformed = transformTorso(`shoulder${side}`, 1.0);
-    const relScap = rotateZ(sub3(shRestTransformed, clavBase), clavRotZ * 0.65);
-    const shoulderPos: Vec3 = [
-      claviclePos[0] + relScap[0],
-      claviclePos[1] + relScap[1] + 0.016 * Math.min(1.4, elevRad / 1.6),
-      claviclePos[2] + relScap[2] + 0.014 * Math.sin(Math.min(Math.PI * 0.5, elevRad)) - 0.014 * Math.min(1, extRad),
-    ];
-    outJoints.set(`shoulder${side}`, shoulderPos);
-
-    const hipRel = sub3(restJointMap.get(`hip${side}`)!, pPelvis);
-    let h = rotateY(hipRel, pelvisYaw);
-    h = rotateZ(h, pelvisRoll);
-    outJoints.set(`hip${side}`, add3(pelvisPos, h));
-  }
-
-  const legFrontHints = new Map<string, Vec3>();
-  const solveLeg = (side: 'L' | 'R', pLeg: number) => {
-    const hip = outJoints.get(`hip${side}`)!;
-    const c = Math.cos(pLeg);
-    const s = Math.sin(pLeg);
-    const hipPitch = -(0.12 + 0.60 * c);
-    const swingTuck = Math.max(0, -s);
-    const stanceCushion = Math.max(0, s) * 0.25;
-    const kneeBend = 0.22 + 1.05 * swingTuck + stanceCushion;
-    const legYaw = pelvisYaw * 0.45;
-
-    const thighDir = normalize3(rotateY(rotateX([0, -1, 0], hipPitch), legYaw));
-    const knee = add3(hip, scale3(thighDir, cache.thighLen));
-    const shinDir = normalize3(rotateY(rotateX([0, -1, 0], hipPitch + kneeBend), legYaw));
-    const ankle = add3(knee, scale3(shinDir, cache.shinLen));
-
-    legFrontHints.set(`b_thigh${side}`, normalize3(rotateY(rotateX([0, 0, 1], hipPitch), legYaw)));
-    legFrontHints.set(`b_shin${side}`, normalize3(rotateY(rotateX([0, 0, 1], hipPitch + kneeBend), legYaw)));
-    outJoints.set(`knee${side}`, knee);
-    outJoints.set(`ankleCut${side}`, ankle);
-  };
-  solveLeg('L', cfg.legPhase);
-  solveLeg('R', cfg.legPhase + Math.PI);
-
-  const armFrontHints = new Map<string, Vec3>();
-  const solveArm = (side: 'L' | 'R', shoulderPitch: number, elbowFlex: number, abduct: number) => {
-    const shoulder = outJoints.get(`shoulder${side}`)!;
-    const sign = side === 'L' ? 1 : -1;
-    let upperDir: Vec3 = [sign * 0.258, -0.966, 0];
-    upperDir = normalize3(rotateY(rotateZ(rotateX(upperDir, shoulderPitch), sign * abduct), cfg.thoraxYaw));
-    const elbow = add3(shoulder, scale3(upperDir, cache.upperArmLen));
-
-    let foreDir: Vec3 = [sign * 0.14, -0.990, 0];
-    foreDir = normalize3(rotateY(rotateZ(rotateX(foreDir, shoulderPitch + elbowFlex), sign * abduct), cfg.thoraxYaw));
-    const wrist = add3(elbow, scale3(foreDir, cache.forearmLen));
-
-    armFrontHints.set(`b_upperArm${side}`, normalize3(rotateY(rotateX([0, 0, 1], shoulderPitch), cfg.thoraxYaw)));
-    armFrontHints.set(`b_forearm${side}`, normalize3(rotateY(rotateX([0, 0, 1], shoulderPitch + elbowFlex), cfg.thoraxYaw)));
-    outJoints.set(`elbow${side}`, elbow);
-    outJoints.set(`wristCut${side}`, wrist);
-  };
-
-  solveArm('L', cfg.shoulderPitchL, cfg.elbowFlexL, cfg.shoulderAbductL);
-  solveArm('R', cfg.shoulderPitchR, cfg.elbowFlexR, cfg.shoulderAbductR);
-
+  const { bones, restInvMatrices } = cache;
   const boneSkinMatrices = new Float32Array(bones.length * 16);
   const boneCenters = new Float32Array(bones.length * 3);
   const boneUpDirs = new Float32Array(bones.length * 3);
   const animMat = new Float32Array(16);
 
-  const thoraxHint: Vec3 = [Math.sin(cfg.thoraxYaw), 0, Math.cos(cfg.thoraxYaw)];
+  const thoraxHint: Vec3 = [Math.sin(thoraxYaw), 0, Math.cos(thoraxYaw)];
   const pelvisHint: Vec3 = [Math.sin(pelvisYaw), 0, Math.cos(pelvisYaw)];
 
   for (let i = 0; i < bones.length; i++) {
@@ -218,6 +126,216 @@ function evaluateAsymmetricExtremePose(
   return { jointPositions: outJoints, boneSkinMatrices, boneCenters, boneUpDirs };
 }
 
+function solveStraightLegs(
+  cache: RunRigCache,
+  outJoints: Map<string, Vec3>,
+  legFrontHints: Map<string, Vec3>,
+): void {
+  for (const side of ['L', 'R'] as const) {
+    const hip = outJoints.get(`hip${side}`)!;
+    const knee = add3(hip, [0, -cache.thighLen, 0]);
+    const ankle = add3(knee, [0, -cache.shinLen, 0]);
+    legFrontHints.set(`b_thigh${side}`, [0, 0, 1]);
+    legFrontHints.set(`b_shin${side}`, [0, 0, 1]);
+    outJoints.set(`knee${side}`, knee);
+    outJoints.set(`ankleCut${side}`, ankle);
+  }
+}
+
+function evaluateAsymmetricExtremePose(
+  cache: RunRigCache,
+  cfg: AsymmetricPoseParams,
+): RigPoseResult {
+  const { restJointMap } = cache;
+  const outJoints = new Map<string, Vec3>();
+  const pPelvis = restJointMap.get('pelvis')!;
+
+  const straightLegs = Boolean(cfg.legsStraight);
+  const cLeg = straightLegs ? 0 : Math.cos(cfg.legPhase);
+  const sLeg = straightLegs ? 0 : Math.sin(cfg.legPhase);
+  const pelvisYaw = straightLegs ? 0 : -0.15 * cLeg;
+  const pelvisRoll = straightLegs ? 0 : 0.055 * sLeg;
+  const bounceY = straightLegs ? 0 : -0.028;
+
+  const pelvisPos: Vec3 = [pPelvis[0] + 0.012 * cLeg, pPelvis[1] + bounceY, pPelvis[2]];
+  outJoints.set('pelvis', pelvisPos);
+
+  const transformTorso = (id: string, extraYawScale: number): Vec3 => {
+    const rel = sub3(restJointMap.get(id)!, pPelvis);
+    let v = rotateX(rel, cfg.torsoForwardPitch * (0.4 + 0.6 * extraYawScale));
+    v = rotateY(v, pelvisYaw + (cfg.thoraxYaw - pelvisYaw) * extraYawScale);
+    v = rotateZ(v, pelvisRoll * (1 - extraYawScale));
+    return add3(pelvisPos, v);
+  };
+
+  outJoints.set('lumbar', transformTorso('lumbar', 0.38));
+  outJoints.set('thorax', transformTorso('thorax', 0.85));
+  const sternumTop = transformTorso('sternumTop', 0.96);
+  outJoints.set('sternumTop', sternumTop);
+  outJoints.set('neckBase', transformTorso('neckBase', 0.90));
+  outJoints.set('neckCut', transformTorso('neckCut', 0.70));
+
+  for (const side of ['L', 'R'] as const) {
+    const sign = side === 'L' ? 1 : -1;
+    const pitch = side === 'L' ? cfg.shoulderPitchL : cfg.shoulderPitchR;
+    const elevRad = Math.max(0, -pitch);
+    const extRad = Math.max(0, pitch);
+
+    const clavBase = transformTorso(`clavicle${side}`, 1.0);
+    const clavSpanRef = Math.max(0.185, Math.abs(restJointMap.get(`shoulder${side}`)![0] - restJointMap.get('sternumTop')![0]));
+    const clavWidthNorm = clamp(0.185 / clavSpanRef, 0.50, 1.0);
+    const clavLift = (0.007 * Math.min(1.1, elevRad / 1.8) - 0.007 * Math.min(1, extRad)) * clavWidthNorm;
+    const clavProtract = 0.012 * Math.sin(Math.min(Math.PI * 0.5, elevRad)) - 0.020 * Math.min(1, extRad);
+    const clavRotZ = sign * (0.33 * clavWidthNorm * Math.min(1.0, elevRad / 2.1) - 0.10 * Math.min(1, extRad));
+    const relClav = sub3(clavBase, sternumTop);
+    const clavSteered = add3(sternumTop, rotateZ(relClav, clavRotZ));
+    const clavInward = -sign * 0.012 * Math.min(1.0, elevRad / 2.2);
+    const claviclePos: Vec3 = [
+      clavSteered[0] + clavInward,
+      clavSteered[1] + clavLift,
+      clavSteered[2] + clavProtract,
+    ];
+    outJoints.set(`clavicle${side}`, claviclePos);
+
+    const shRestTransformed = transformTorso(`shoulder${side}`, 1.0);
+    const relScap = rotateZ(sub3(shRestTransformed, clavBase), clavRotZ * 1.15);
+    const shoulderPos: Vec3 = [
+      claviclePos[0] + relScap[0],
+      claviclePos[1] + relScap[1] + 0.006 * clavWidthNorm * Math.min(1.3, elevRad / 1.6),
+      claviclePos[2] + relScap[2] + 0.009 * Math.sin(Math.min(Math.PI * 0.5, elevRad)) - 0.014 * Math.min(1, extRad),
+    ];
+    outJoints.set(`shoulder${side}`, shoulderPos);
+
+    const hipRel = sub3(restJointMap.get(`hip${side}`)!, pPelvis);
+    let h = rotateY(hipRel, pelvisYaw);
+    h = rotateZ(h, pelvisRoll);
+    outJoints.set(`hip${side}`, add3(pelvisPos, h));
+  }
+
+  const legFrontHints = new Map<string, Vec3>();
+  if (straightLegs) {
+    solveStraightLegs(cache, outJoints, legFrontHints);
+  } else {
+    const solveLeg = (side: 'L' | 'R', pLeg: number) => {
+      const hip = outJoints.get(`hip${side}`)!;
+      const c = Math.cos(pLeg);
+      const s = Math.sin(pLeg);
+      const hipPitch = -(0.12 + 0.60 * c);
+      const swingTuck = Math.max(0, -s);
+      const stanceCushion = Math.max(0, s) * 0.25;
+      const kneeBend = 0.22 + 1.05 * swingTuck + stanceCushion;
+      const legYaw = pelvisYaw * 0.45;
+
+      const thighDir = normalize3(rotateY(rotateX([0, -1, 0], hipPitch), legYaw));
+      const knee = add3(hip, scale3(thighDir, cache.thighLen));
+      const shinDir = normalize3(rotateY(rotateX([0, -1, 0], hipPitch + kneeBend), legYaw));
+      const ankle = add3(knee, scale3(shinDir, cache.shinLen));
+
+      legFrontHints.set(`b_thigh${side}`, normalize3(rotateY(rotateX([0, 0, 1], hipPitch), legYaw)));
+      legFrontHints.set(`b_shin${side}`, normalize3(rotateY(rotateX([0, 0, 1], hipPitch + kneeBend), legYaw)));
+      outJoints.set(`knee${side}`, knee);
+      outJoints.set(`ankleCut${side}`, ankle);
+    };
+    solveLeg('L', cfg.legPhase);
+    solveLeg('R', cfg.legPhase + Math.PI);
+  }
+
+  const armFrontHints = new Map<string, Vec3>();
+  const solveArm = (side: 'L' | 'R', shoulderPitch: number, elbowFlex: number, abduct: number) => {
+    const shoulder = outJoints.get(`shoulder${side}`)!;
+    const sign = side === 'L' ? 1 : -1;
+    let upperDir: Vec3 = [sign * 0.258, -0.966, 0];
+    upperDir = normalize3(rotateY(rotateZ(rotateX(upperDir, shoulderPitch), sign * abduct), cfg.thoraxYaw));
+    const elbow = add3(shoulder, scale3(upperDir, cache.upperArmLen));
+
+    let foreDir: Vec3 = [sign * 0.14, -0.990, 0];
+    foreDir = normalize3(rotateY(rotateZ(rotateX(foreDir, shoulderPitch + elbowFlex), sign * abduct), cfg.thoraxYaw));
+    const wrist = add3(elbow, scale3(foreDir, cache.forearmLen));
+
+    armFrontHints.set(`b_upperArm${side}`, normalize3(rotateY(rotateX([0, 0, 1], shoulderPitch), cfg.thoraxYaw)));
+    armFrontHints.set(`b_forearm${side}`, normalize3(rotateY(rotateX([0, 0, 1], shoulderPitch + elbowFlex), cfg.thoraxYaw)));
+    outJoints.set(`elbow${side}`, elbow);
+    outJoints.set(`wristCut${side}`, wrist);
+  };
+
+  solveArm('L', cfg.shoulderPitchL, cfg.elbowFlexL, cfg.shoulderAbductL);
+  solveArm('R', cfg.shoulderPitchR, cfg.elbowFlexR, cfg.shoulderAbductR);
+
+  return finalizeBoneMatrices(cache, outJoints, armFrontHints, legFrontHints, cfg.thoraxYaw, pelvisYaw);
+}
+
+/**
+ * Evaluates straight-leg standing pose with left arm swept laterally from 0° (straight down)
+ * through 45°, 90°, 135°, up to 180° (straight up overhead) with scapulohumeral rhythm.
+ */
+function evaluateArmSweepPose(cache: RunRigCache, armDeg: number): RigPoseResult {
+  const { restJointMap } = cache;
+  const deg = clamp(armDeg, 0, 180);
+  const rad = (deg * Math.PI) / 180;
+  const outJoints = new Map<string, Vec3>();
+
+  for (const id of ['pelvis', 'lumbar', 'thorax', 'sternumTop', 'neckBase', 'neckCut', 'hipL', 'hipR']) {
+    const p = restJointMap.get(id)!;
+    outJoints.set(id, [p[0], p[1], p[2]]);
+  }
+
+  const sternumTop = outJoints.get('sternumTop')!;
+  // Scapulohumeral rhythm engages smoothly above ~25° of arm elevation
+  const scapT = clamp((deg - 25) / 155, 0, 1);
+  const scapSmooth = scapT * scapT * (3 - 2 * scapT);
+
+  // Left arm (active elevation sweep 0..180 deg) with breadth-normalized clavicular elevation & medial scapular glide
+  const clavBaseL = restJointMap.get('clavicleL')!;
+  const shBaseL = restJointMap.get('shoulderL')!;
+  const clavSpanRefL = Math.max(0.185, shBaseL[0] - sternumTop[0]);
+  const clavWidthNormL = clamp(0.185 / clavSpanRefL, 0.50, 1.0);
+  const clavRotZL = 0.34 * clavWidthNormL * scapSmooth;
+  const relClavL = sub3(clavBaseL, sternumTop);
+  const clavSteeredL = add3(sternumTop, rotateZ(relClavL, clavRotZL));
+  const medGlide = 0.014 * scapSmooth;
+  const clavicleL: Vec3 = [
+    clavSteeredL[0] - medGlide * 0.65,
+    clavSteeredL[1] + 0.005 * clavWidthNormL * scapSmooth,
+    clavSteeredL[2] + 0.006 * Math.sin(rad),
+  ];
+  outJoints.set('clavicleL', clavicleL);
+
+  const relScapL = rotateZ(sub3(shBaseL, clavBaseL), clavRotZL * 1.12);
+  const shoulderL: Vec3 = [
+    clavicleL[0] + relScapL[0] - medGlide * 0.35,
+    clavicleL[1] + relScapL[1] + 0.004 * clavWidthNormL * scapSmooth,
+    clavicleL[2] + relScapL[2] + 0.005 * Math.sin(rad),
+  ];
+  outJoints.set('shoulderL', shoulderL);
+
+  // Right arm (neutral straight down 0 deg reference)
+  outJoints.set('clavicleR', [...restJointMap.get('clavicleR')!] as Vec3);
+  outJoints.set('shoulderR', [...restJointMap.get('shoulderR')!] as Vec3);
+
+  const legFrontHints = new Map<string, Vec3>();
+  solveStraightLegs(cache, outJoints, legFrontHints);
+
+  const armFrontHints = new Map<string, Vec3>();
+  const upperDirL: Vec3 = [Math.sin(rad), -Math.cos(rad), 0];
+  const elbowL = add3(shoulderL, scale3(upperDirL, cache.upperArmLen));
+  const wristL = add3(elbowL, scale3(upperDirL, cache.forearmLen));
+  outJoints.set('elbowL', elbowL);
+  outJoints.set('wristCutL', wristL);
+  armFrontHints.set('b_upperArmL', [0, 0, 1]);
+  armFrontHints.set('b_forearmL', [0, 0, 1]);
+
+  const shoulderR = outJoints.get('shoulderR')!;
+  const downDir: Vec3 = [0, -1, 0];
+  const elbowR = add3(shoulderR, scale3(downDir, cache.upperArmLen));
+  const wristR = add3(elbowR, scale3(downDir, cache.forearmLen));
+  outJoints.set('elbowR', elbowR);
+  outJoints.set('wristCutR', wristR);
+  armFrontHints.set('b_upperArmR', [0, 0, 1]);
+  armFrontHints.set('b_forearmR', [0, 0, 1]);
+
+  return finalizeBoneMatrices(cache, outJoints, armFrontHints, legFrontHints, 0, 0);
+}
+
 /**
  * Evaluates a static extreme pose preset or custom walk/run cycle phase for rigging inspection.
  */
@@ -238,6 +356,21 @@ export function evaluateStaticPose(
         thoraxYaw: -0.18,
         torsoForwardPitch: 0.14,
       });
+    case 'legsDown':
+      return evaluateAsymmetricExtremePose(cache, {
+        legsStraight: true,
+        legPhase: 0,
+        shoulderPitchL: -2.42,
+        elbowFlexL: -0.35,
+        shoulderAbductL: 0.04,
+        shoulderPitchR: 0.92,
+        elbowFlexR: -0.30,
+        shoulderAbductR: 0.08,
+        thoraxYaw: -0.10,
+        torsoForwardPitch: 0.0,
+      });
+    case 'armSweep':
+      return evaluateArmSweepPose(cache, settings.armDeg ?? 90);
     case 'armReachBack':
       return evaluateAsymmetricExtremePose(cache, {
         legPhase: Math.PI,

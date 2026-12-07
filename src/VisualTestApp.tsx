@@ -87,6 +87,7 @@ export default function VisualTestApp() {
         stats: snap.voxelStats,
         mesh: snap.unifiedSkin,
         fascia: snap.unifiedFascia,
+        bodyWeight: snap.bodyWeight,
       };
     },
     [initial.fatRounding],
@@ -114,6 +115,7 @@ export default function VisualTestApp() {
     stats: initialBuilt.stats,
     mesh: initialBuilt.mesh,
     fascia: initialBuilt.fascia,
+    bodyWeight: initialBuilt.bodyWeight,
   });
 
   const rebuildWith = useCallback(
@@ -130,7 +132,13 @@ export default function VisualTestApp() {
       setSkeleton(built.nextSkeleton);
       setMuscles(built.nextMuscles);
       setSkin(built.nextSkin);
-      setData({ voxels: built.voxels, stats: built.stats, mesh: built.mesh, fascia: built.fascia });
+      setData({
+        voxels: built.voxels,
+        stats: built.stats,
+        mesh: built.mesh,
+        fascia: built.fascia,
+        bodyWeight: built.bodyWeight,
+      });
       setStatus('Rebuilt');
     },
     [buildSceneData, fatRounding],
@@ -162,6 +170,7 @@ export default function VisualTestApp() {
       vertices: data.mesh.restPositions.length / 3,
       triangles: data.mesh.indices.length / 3,
       voxels: data.voxels.length,
+      bodyWeight: data.bodyWeight,
       status,
     },
     actions: {
@@ -231,6 +240,7 @@ export default function VisualTestApp() {
     data-phase={phase.toFixed(2)}
     data-status={status}
     data-vertices={data.mesh.restPositions.length / 3}
+    data-weight-kg={data.bodyWeight.totalBodyWeightKg.toFixed(1)}
     style={{display:'grid',gridTemplateColumns:'minmax(0,1fr) 320px',height:'100dvh',background:'#111722',color:'#eef2f7',font:'13px system-ui'}}
   >
     <div style={{minWidth:0,minHeight:0}}><Viewport3D
@@ -278,12 +288,16 @@ export default function VisualTestApp() {
         <button onClick={()=>{const f=(Math.round((phase/(Math.PI*2))*VISUAL_GAIT_FRAMES)+1)%VISUAL_GAIT_FRAMES;const p=(f/VISUAL_GAIT_FRAMES)*Math.PI*2;setPhase(p);setPose(true);viewport.current?.setRunPhase?.(p);}}>Frame ▶</button>
       </div>
       <label>Phase: {phase.toFixed(2)} rad<input type="range" min="0" max="6.283" step="0.01" value={phase} onChange={e=>{const p=Number(e.target.value);setPhase(p);setPose(true);viewport.current?.setRunPhase?.(p);}}/></label>
-      <h3>Mesh statistics</h3>
+      <h3>Mesh &amp; Body Weight</h3>
       <p>Muscles: {muscles.length}</p>
       <p>Vertices: {(data.mesh.restPositions.length/3).toLocaleString()}</p>
       <p>Triangles: {(data.mesh.indices.length/3).toLocaleString()}</p>
       <p>Fat voxels: {data.voxels.length.toLocaleString()}</p>
       <p>Voxelizer: {data.stats.buildMs.toFixed(1)} ms</p>
+      <p>Bone (1.85 g/cm³): {data.bodyWeight.boneMassKg.toFixed(1)} kg</p>
+      <p>Muscle (1.06 g/cm³): {data.bodyWeight.muscleMassKg.toFixed(1)} kg</p>
+      <p>Fat (0.916 g/cm³): {data.bodyWeight.fatMassKg.toFixed(1)} kg</p>
+      <p><strong>Total Weight: {data.bodyWeight.totalBodyWeightKg.toFixed(1)} kg</strong></p>
       <p style={{color:'#91baf0'}}>{status}</p>
     </aside>
   </div>;

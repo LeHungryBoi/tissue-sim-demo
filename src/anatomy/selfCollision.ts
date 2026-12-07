@@ -58,6 +58,8 @@ export interface SelfCollisionContext {
 
 let _creaseNeighborAccum = new Float32Array(0);
 let _creaseNeighborCount = new Uint16Array(0);
+let _creaseMinEdgeRatio = new Float32Array(0);
+let _creaseGainBuf = new Float32Array(0);
 
 export function createSelfCollisionContext(): SelfCollisionContext {
   const capsules: SelfCollisionCapsule[] = Array.from({ length: 12 }, () => ({
@@ -246,11 +248,11 @@ export function updateSelfCollisionContext(
     0.120 + fatExtra * 0.020 + musExtra * 0.014,
   );
 
-  // 3..6: Upper arms (starting 32% below shoulder socket) & forearms (with distal wrist/hand reach)
+  // 3..6: Upper arms (starting 20% below shoulder socket) & forearms (with distal wrist/hand reach)
   const addArm = (partArm: number, partFore: number, sh: Vec3, el: Vec3, wr: Vec3) => {
-    const uax = sh[0] + (el[0] - sh[0]) * 0.32;
-    const uay = sh[1] + (el[1] - sh[1]) * 0.32;
-    const uaz = sh[2] + (el[2] - sh[2]) * 0.32;
+    const uax = sh[0] + (el[0] - sh[0]) * 0.20;
+    const uay = sh[1] + (el[1] - sh[1]) * 0.20;
+    const uaz = sh[2] + (el[2] - sh[2]) * 0.20;
     setCapsule(
       ctx.capsules[idx++],
       partArm,
@@ -260,7 +262,7 @@ export function updateSelfCollisionContext(
       el[0],
       el[1],
       el[2],
-      0.039 + fatExtra * 0.010 + musExtra * 0.008,
+      0.042 + fatExtra * 0.011 + musExtra * 0.008,
     );
     const fx = wr[0] - el[0];
     const fy = wr[1] - el[1];
@@ -365,7 +367,16 @@ export function resolveFatVoxelSelfCollisions(
       if (dSq >= minR * minR) continue;
 
       let socketFade = 1.0;
-      if (partA === COLLISION_PART_TORSO) {
+      const limbFadePad = Math.max(0, cap.radius - 0.12) * 0.6;
+      if (partA === COLLISION_PART_THIGH_L && cap.partId === COLLISION_PART_TORSO) {
+        socketFade = clamp((Math.hypot(px - ctx.hipL[0], py - ctx.hipL[1], pz - ctx.hipL[2]) - (0.15 + limbFadePad)) / 0.12, 0, 1);
+      } else if (partA === COLLISION_PART_THIGH_R && cap.partId === COLLISION_PART_TORSO) {
+        socketFade = clamp((Math.hypot(px - ctx.hipR[0], py - ctx.hipR[1], pz - ctx.hipR[2]) - (0.15 + limbFadePad)) / 0.12, 0, 1);
+      } else if (partA === COLLISION_PART_ARM_L && cap.partId === COLLISION_PART_TORSO) {
+        socketFade = clamp((Math.hypot(px - ctx.shoulderL[0], py - ctx.shoulderL[1], pz - ctx.shoulderL[2]) - (0.145 + limbFadePad)) / 0.10, 0, 1);
+      } else if (partA === COLLISION_PART_ARM_R && cap.partId === COLLISION_PART_TORSO) {
+        socketFade = clamp((Math.hypot(px - ctx.shoulderR[0], py - ctx.shoulderR[1], pz - ctx.shoulderR[2]) - (0.145 + limbFadePad)) / 0.10, 0, 1);
+      } else if (partA === COLLISION_PART_TORSO) {
         if (cap.partId === COLLISION_PART_THIGH_L) {
           socketFade = clamp((Math.hypot(px - ctx.hipL[0], py - ctx.hipL[1], pz - ctx.hipL[2]) - 0.16) / 0.14, 0, 1);
         } else if (cap.partId === COLLISION_PART_THIGH_R) {
@@ -457,36 +468,60 @@ export function applySurfaceCreaseAndSelfCollision(
   const vCount = skinZones.length;
   if (vCount === 0 || positions.length < vCount * 3) return;
 
-  // 1. Zone-masked tangential crease relaxation prevents sharp DQS fold-in at axilla & inner thigh
+  // 1. Zone-masked, compression-gated tangential crease relaxation softens sharp DQS fold-in at axilla & inner thigh
   if (_creaseNeighborAccum.length < vCount * 3) {
     _creaseNeighborAccum = new Float32Array(vCount * 3);
     _creaseNeighborCount = new Uint16Array(vCount);
+    _creaseMinEdgeRatio = new Float32Array(vCount);
+    _creaseGainBuf = new Float32Array(vCount);
   }
-  _creaseNeighborAccum.fill(0, 0, vCount * 3);
-  _creaseNeighborCount.fill(0, 0, vCount);
+  _creaseMinEdgeRatio.fill(1, 0, vCount);
+  const hasRest = Boolean(restPositions && restPositions.length >= vCount * 3);
+  if (hasRest && restPositions) {
+    for (let t = 0; t < indices.length; t += 3) {
+      const a = indices[t];
+      const b = indices[t + 1];
+      const c = indices[t + 2];
+      const za = skinZones[a], zb = skinZones[b], zc = skinZones[c];
+      const relevantA =
+        za === SKIN_ZONE_SHOULDER_L || za === SKIN_ZONE_SHOULDER_R ||
+        za === SKIN_ZONE_TRAPS_NECK || za === SKIN_ZONE_UPPER_ARM_L || za === SKIN_ZONE_UPPER_ARM_R ||
+        za === SKIN_ZONE_HIP_CREASE_L || za === SKIN_ZONE_HIP_CREASE_R;
+      const relevantB =
+        zb === SKIN_ZONE_SHOULDER_L || zb === SKIN_ZONE_SHOULDER_R ||
+        zb === SKIN_ZONE_TRAPS_NECK || zb === SKIN_ZONE_UPPER_ARM_L || zb === SKIN_ZONE_UPPER_ARM_R ||
+        zb === SKIN_ZONE_HIP_CREASE_L || zb === SKIN_ZONE_HIP_CREASE_R;
+      const relevantC =
+        zc === SKIN_ZONE_SHOULDER_L || zc === SKIN_ZONE_SHOULDER_R ||
+        zc === SKIN_ZONE_TRAPS_NECK || zc === SKIN_ZONE_UPPER_ARM_L || zc === SKIN_ZONE_UPPER_ARM_R ||
+        zc === SKIN_ZONE_HIP_CREASE_L || zc === SKIN_ZONE_HIP_CREASE_R;
+      if (!relevantA && !relevantB && !relevantC) continue;
 
-  for (let t = 0; t < indices.length; t += 3) {
-    const a = indices[t];
-    const b = indices[t + 1];
-    const c = indices[t + 2];
-    const a3 = a * 3, b3 = b * 3, c3 = c * 3;
-    _creaseNeighborAccum[a3] += positions[b3] + positions[c3];
-    _creaseNeighborAccum[a3 + 1] += positions[b3 + 1] + positions[c3 + 1];
-    _creaseNeighborAccum[a3 + 2] += positions[b3 + 2] + positions[c3 + 2];
-    _creaseNeighborCount[a] += 2;
-
-    _creaseNeighborAccum[b3] += positions[a3] + positions[c3];
-    _creaseNeighborAccum[b3 + 1] += positions[a3 + 1] + positions[c3 + 1];
-    _creaseNeighborAccum[b3 + 2] += positions[a3 + 2] + positions[c3 + 2];
-    _creaseNeighborCount[b] += 2;
-
-    _creaseNeighborAccum[c3] += positions[a3] + positions[b3];
-    _creaseNeighborAccum[c3 + 1] += positions[a3 + 1] + positions[b3 + 1];
-    _creaseNeighborAccum[c3 + 2] += positions[a3 + 2] + positions[b3 + 2];
-    _creaseNeighborCount[c] += 2;
+      const checkEdge = (u: number, w: number) => {
+        const u3 = u * 3, w3 = w * 3;
+        const rLen = Math.hypot(
+          restPositions[w3] - restPositions[u3],
+          restPositions[w3 + 1] - restPositions[u3 + 1],
+          restPositions[w3 + 2] - restPositions[u3 + 2],
+        );
+        if (rLen <= 1e-5) return;
+        const pLen = Math.hypot(
+          positions[w3] - positions[u3],
+          positions[w3 + 1] - positions[u3 + 1],
+          positions[w3 + 2] - positions[u3 + 2],
+        );
+        const ratio = pLen / rLen;
+        if (ratio < _creaseMinEdgeRatio[u]) _creaseMinEdgeRatio[u] = ratio;
+        if (ratio < _creaseMinEdgeRatio[w]) _creaseMinEdgeRatio[w] = ratio;
+      };
+      checkEdge(a, b);
+      checkEdge(b, c);
+      checkEdge(c, a);
+    }
   }
 
-  const relaxGain = isFascia ? 0.24 : 0.36;
+  const baseRelaxGain = isFascia ? 0.24 : 0.36;
+  let maxCreaseGain = 0;
   for (let v = 0; v < vCount; v++) {
     const z = skinZones[v];
     const isCreaseZone =
@@ -494,14 +529,70 @@ export function applySurfaceCreaseAndSelfCollision(
       z === SKIN_ZONE_SHOULDER_R ||
       z === SKIN_ZONE_HIP_CREASE_L ||
       z === SKIN_ZONE_HIP_CREASE_R;
-    if (!isCreaseZone) continue;
-    const cnt = _creaseNeighborCount[v];
-    if (cnt === 0) continue;
-    const v3 = v * 3;
-    const inv = 1 / cnt;
-    positions[v3] += (_creaseNeighborAccum[v3] * inv - positions[v3]) * relaxGain;
-    positions[v3 + 1] += (_creaseNeighborAccum[v3 + 1] * inv - positions[v3 + 1]) * relaxGain;
-    positions[v3 + 2] += (_creaseNeighborAccum[v3 + 2] * inv - positions[v3 + 2]) * relaxGain;
+    let localGain = isCreaseZone ? baseRelaxGain : 0;
+    const isShoulderFoldZone =
+      isCreaseZone ||
+      z === SKIN_ZONE_TRAPS_NECK ||
+      z === SKIN_ZONE_UPPER_ARM_L ||
+      z === SKIN_ZONE_UPPER_ARM_R;
+    if (hasRest && isShoulderFoldZone && ctx) {
+      const comp = clamp((0.68 - _creaseMinEdgeRatio[v]) / 0.32, 0, 1);
+      if (comp > 0.01) {
+        const v3 = v * 3;
+        const px = positions[v3], py = positions[v3 + 1], pz = positions[v3 + 2];
+        const dShL = Math.hypot(px - ctx.shoulderL[0], py - ctx.shoulderL[1], pz - ctx.shoulderL[2]);
+        const dShR = Math.hypot(px - ctx.shoulderR[0], py - ctx.shoulderR[1], pz - ctx.shoulderR[2]);
+        const dSh = dShL < dShR ? dShL : dShR;
+        const prox = clamp((0.25 - dSh) / 0.09, 0, 1);
+        const foldGain = (isFascia ? 0.36 : 0.64) * comp * prox;
+        if (foldGain > localGain) localGain = foldGain;
+      }
+    }
+    _creaseGainBuf[v] = localGain;
+    if (localGain > maxCreaseGain) maxCreaseGain = localGain;
+  }
+
+  const relaxPasses = maxCreaseGain > baseRelaxGain + 0.02 ? 8 : 1;
+  for (let pass = 0; pass < relaxPasses; pass++) {
+    _creaseNeighborAccum.fill(0, 0, vCount * 3);
+    _creaseNeighborCount.fill(0, 0, vCount);
+
+    for (let t = 0; t < indices.length; t += 3) {
+      const a = indices[t];
+      const b = indices[t + 1];
+      const c = indices[t + 2];
+      const a3 = a * 3, b3 = b * 3, c3 = c * 3;
+      _creaseNeighborAccum[a3] += positions[b3] + positions[c3];
+      _creaseNeighborAccum[a3 + 1] += positions[b3 + 1] + positions[c3 + 1];
+      _creaseNeighborAccum[a3 + 2] += positions[b3 + 2] + positions[c3 + 2];
+      _creaseNeighborCount[a] += 2;
+
+      _creaseNeighborAccum[b3] += positions[a3] + positions[c3];
+      _creaseNeighborAccum[b3 + 1] += positions[a3 + 1] + positions[c3 + 1];
+      _creaseNeighborAccum[b3 + 2] += positions[a3 + 2] + positions[c3 + 2];
+      _creaseNeighborCount[b] += 2;
+
+      _creaseNeighborAccum[c3] += positions[a3] + positions[b3];
+      _creaseNeighborAccum[c3 + 1] += positions[a3 + 1] + positions[b3 + 1];
+      _creaseNeighborAccum[c3 + 2] += positions[a3 + 2] + positions[b3 + 2];
+      _creaseNeighborCount[c] += 2;
+    }
+
+    for (let v = 0; v < vCount; v++) {
+      const cnt = _creaseNeighborCount[v];
+      if (cnt === 0) continue;
+      let gain = _creaseGainBuf[v];
+      if (pass > 0) {
+        if (gain <= baseRelaxGain + 0.02) continue;
+        gain = (gain - baseRelaxGain * 0.45) * 0.72;
+      }
+      if (gain <= 0.005) continue;
+      const v3 = v * 3;
+      const inv = 1 / cnt;
+      positions[v3] += (_creaseNeighborAccum[v3] * inv - positions[v3]) * gain;
+      positions[v3 + 1] += (_creaseNeighborAccum[v3 + 1] * inv - positions[v3 + 1]) * gain;
+      positions[v3 + 2] += (_creaseNeighborAccum[v3 + 2] * inv - positions[v3 + 2]) * gain;
+    }
   }
 
   // 2. Capsule self-collision pushout / torso contact indentation
@@ -569,10 +660,10 @@ export function applySurfaceCreaseAndSelfCollision(
         socketFade = clamp((dH - 0.15) / 0.12, 0, 1);
       } else if (partA === COLLISION_PART_ARM_L && cap.partId === COLLISION_PART_TORSO) {
         const dS = Math.hypot(px - ctx.shoulderL[0], py - ctx.shoulderL[1], pz - ctx.shoulderL[2]);
-        socketFade = clamp((dS - 0.14) / 0.11, 0, 1);
+        socketFade = clamp((dS - 0.135) / 0.10, 0, 1);
       } else if (partA === COLLISION_PART_ARM_R && cap.partId === COLLISION_PART_TORSO) {
         const dS = Math.hypot(px - ctx.shoulderR[0], py - ctx.shoulderR[1], pz - ctx.shoulderR[2]);
-        socketFade = clamp((dS - 0.14) / 0.11, 0, 1);
+        socketFade = clamp((dS - 0.135) / 0.10, 0, 1);
       } else if (partA === COLLISION_PART_TORSO) {
         if (cap.partId === COLLISION_PART_THIGH_L) {
           const dH = Math.hypot(px - ctx.hipL[0], py - ctx.hipL[1], pz - ctx.hipL[2]);
@@ -582,16 +673,24 @@ export function applySurfaceCreaseAndSelfCollision(
           socketFade = clamp((dH - 0.18) / 0.15, 0, 1);
         } else if (cap.partId === COLLISION_PART_ARM_L) {
           const dS = Math.hypot(px - ctx.shoulderL[0], py - ctx.shoulderL[1], pz - ctx.shoulderL[2]);
-          socketFade = clamp((dS - 0.17) / 0.14, 0, 1);
+          socketFade = clamp((dS - 0.13) / 0.10, 0, 1);
         } else if (cap.partId === COLLISION_PART_ARM_R) {
           const dS = Math.hypot(px - ctx.shoulderR[0], py - ctx.shoulderR[1], pz - ctx.shoulderR[2]);
-          socketFade = clamp((dS - 0.17) / 0.14, 0, 1);
+          socketFade = clamp((dS - 0.13) / 0.10, 0, 1);
         }
       }
       if (socketFade <= 1e-4) continue;
 
       const d = Math.sqrt(dSq);
-      const maxPush = partA === COLLISION_PART_TORSO ? 0.016 : 0.024;
+      const isArmTorsoPair =
+        ((partA === COLLISION_PART_ARM_L || partA === COLLISION_PART_ARM_R) &&
+          cap.partId === COLLISION_PART_TORSO) ||
+        (partA === COLLISION_PART_TORSO &&
+          (cap.partId === COLLISION_PART_ARM_L || cap.partId === COLLISION_PART_ARM_R));
+      const maxPush =
+        partA === COLLISION_PART_TORSO
+          ? (isArmTorsoPair ? 0.032 : 0.018)
+          : (isArmTorsoPair ? 0.042 : 0.026);
       const push = clamp(minR - d, 0, maxPush) * socketFade;
       if (partA === COLLISION_PART_TORSO) {
         // Compute local outward direction from posed spine centerline so limb presses torso inward

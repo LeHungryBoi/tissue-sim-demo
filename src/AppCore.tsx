@@ -21,6 +21,7 @@ export default function AppCore({ Viewport }: { Viewport: ViewportComponent }) {
 
   useEditorTestBridge({
     initialCamera: s.urlDefaults.camera,
+    initialView: s.urlDefaults,
     viewportRef: s.viewportRef,
     state: {
       mode: s.mode,
@@ -31,8 +32,10 @@ export default function AppCore({ Viewport }: { Viewport: ViewportComponent }) {
       skeletonScale: s.skeletonScale,
       fatOpacity: s.fatOpacity,
       skinOpacity: s.skinOpacity,
+      layers: s.layers,
       voxelCount: s.voxelStats.count,
       vertexCount: s.unifiedSkin.restPositions.length / 3,
+      bodyWeight: s.bodyWeight,
       skinBranches: s.skinBranches,
     },
     handlers: {
@@ -47,6 +50,7 @@ export default function AppCore({ Viewport }: { Viewport: ViewportComponent }) {
       onSetGreySkin: s.setGreySkin,
       onSetSkinWireframe: s.setSkinWireframe,
       onSetSkinOpacity: s.setSkinOpacity,
+      onSetLayers: s.handleSetLayers,
       onSetInspectBoneId: s.setInspectBoneId,
       onSelectSkinRing: (bId, rIdx) => {
         s.setSelectedSkinBranchId(bId);
@@ -70,6 +74,7 @@ export default function AppCore({ Viewport }: { Viewport: ViewportComponent }) {
       data-wireframe={s.skinWireframe ? 'true' : 'false'}
       data-poke-preset={s.poke.preset}
       data-voxel-count={s.voxelStats.count}
+      data-weight-kg={s.bodyWeight.totalBodyWeightKg.toFixed(1)}
       className="relative w-screen h-screen overflow-hidden bg-[#14171d]"
     >
       <TopBar
@@ -77,6 +82,7 @@ export default function AppCore({ Viewport }: { Viewport: ViewportComponent }) {
         onToggleLayer={s.handleToggleLayer}
         onRebuildVoxels={() => s.rebuildVoxels()}
         voxelCount={s.voxelStats.count}
+        bodyWeight={s.bodyWeight}
       />
 
       <Viewport
@@ -159,6 +165,7 @@ export default function AppCore({ Viewport }: { Viewport: ViewportComponent }) {
         onChangeMuscleMass={s.handleChangeMuscleMass}
         skeletonScale={s.skeletonScale}
         onChangeSkeletonScale={s.handleChangeSkeletonScale}
+        bodyWeight={s.bodyWeight}
         onApplyBodyPreset={s.handleApplyBodyPreset}
         layers={s.layers}
         onToggleLayer={s.handleToggleLayer}

@@ -15,6 +15,8 @@ const QUICK_PHASES: readonly { label: string; phase: number }[] = [
   { label: '3π/2', phase: Math.PI * 1.5 },
 ];
 
+const QUICK_ARM_ANGLES: readonly number[] = [0, 45, 90, 135, 180];
+
 const LAYER_KEYS: readonly { key: keyof LayerVisibility; label: string }[] = [
   { key: 'skeleton', label: 'Armature' },
   { key: 'muscles', label: 'Muscles' },
@@ -36,6 +38,7 @@ type PoseCheckDockProps = Pick<
   | 'onChangeMuscleMass'
   | 'skeletonScale'
   | 'onChangeSkeletonScale'
+  | 'bodyWeight'
   | 'onApplyBodyPreset'
   | 'onResetAll'
   | 'fatPhysics'
@@ -63,6 +66,7 @@ export function ControlDockPoseCheck(props: PoseCheckDockProps) {
     onChangeMuscleMass,
     skeletonScale,
     onChangeSkeletonScale,
+    bodyWeight,
     onApplyBodyPreset,
     onResetAll,
     fatPhysics,
@@ -78,10 +82,11 @@ export function ControlDockPoseCheck(props: PoseCheckDockProps) {
   } = props;
 
   const setPose = (patch: Partial<StaticPoseSettings>) => onUpdateStaticPose(patch);
+  const armDeg = staticPose.armDeg ?? 90;
 
   return (
     <div className="space-y-2.5 text-xs text-slate-300">
-      {/* Row 1: Static Extreme Pose Presets & Manual Phase Scrub */}
+      {/* Row 1: Static Extreme Pose Presets, Arm Elevation Sweep & Manual Phase Scrub */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="text-slate-400 mr-1 whitespace-nowrap">Pose</span>
@@ -108,6 +113,46 @@ export function ControlDockPoseCheck(props: PoseCheckDockProps) {
 
         <div className="flex flex-wrap items-center gap-2">
           <label className="flex items-center gap-1.5 text-slate-200 whitespace-nowrap">
+            <span>Arm</span>
+            <input
+              type="range"
+              aria-label="Arm Elevation Angle"
+              min={0}
+              max={180}
+              step={1}
+              value={armDeg}
+              onChange={(e) =>
+                setPose({ poseId: 'armSweep', armDeg: parseFloat(e.target.value) })
+              }
+              className="studio-slider w-16"
+            />
+            <span className="font-mono-num text-slate-400 w-9 text-right">
+              {Math.round(armDeg)}°
+            </span>
+          </label>
+
+          <div className="flex items-center gap-1">
+            {QUICK_ARM_ANGLES.map((deg) => {
+              const active = staticPose.poseId === 'armSweep' && Math.round(armDeg) === deg;
+              return (
+                <button
+                  key={deg}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setPose({ poseId: 'armSweep', armDeg: deg })}
+                  className={`px-1.5 py-1 rounded border font-mono-num transition-colors ${
+                    active
+                      ? 'bg-[#e58a3c]/20 border-[#e58a3c] text-[#f5b47a]'
+                      : 'bg-[#13161c] border-white/10 text-slate-300 hover:text-white hover:border-white/25'
+                  }`}
+                >
+                  {deg}°
+                </button>
+              );
+            })}
+          </div>
+
+          <label className="flex items-center gap-1.5 text-slate-200 whitespace-nowrap">
             <span>Phase</span>
             <input
               type="range"
@@ -119,9 +164,9 @@ export function ControlDockPoseCheck(props: PoseCheckDockProps) {
               onChange={(e) =>
                 setPose({ poseId: 'customPhase', phase: parseFloat(e.target.value) })
               }
-              className="studio-slider w-20"
+              className="studio-slider w-16"
             />
-            <span className="font-mono-num text-slate-400 w-10 text-right">
+            <span className="font-mono-num text-slate-400 w-9 text-right">
               {Math.round((staticPose.phase * 180) / Math.PI)}°
             </span>
           </label>
@@ -244,14 +289,34 @@ export function ControlDockPoseCheck(props: PoseCheckDockProps) {
           </label>
         </div>
 
-        <button
-          type="button"
-          onClick={onResetAll}
-          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-white/8 hover:bg-white/14 text-slate-200 transition-colors whitespace-nowrap shrink-0"
-        >
-          <RotateCcw className="w-3 h-3" />
-          <span>Reset Body</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-3">
+          <div
+            data-testid="posecheck-weight-breakdown"
+            className="flex flex-wrap items-center gap-2.5 font-mono-num text-slate-300 whitespace-nowrap"
+          >
+            <span title="Skeleton mass at 1.85 g/cm³">
+              Bone <span className="text-slate-100">{bodyWeight.boneMassKg.toFixed(1)}kg</span>
+            </span>
+            <span title="Muscle mass at 1.06 g/cm³">
+              Muscle <span className="text-slate-100">{bodyWeight.muscleMassKg.toFixed(1)}kg</span>
+            </span>
+            <span title="Adipose fat mass at 0.916 g/cm³">
+              Fat <span className="text-slate-100">{bodyWeight.fatMassKg.toFixed(1)}kg</span>
+            </span>
+            <span className="text-[#f5b47a] font-semibold">
+              {bodyWeight.totalBodyWeightKg.toFixed(1)} kg
+            </span>
+          </div>
+
+          <button
+            type="button"
+            onClick={onResetAll}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-white/8 hover:bg-white/14 text-slate-200 transition-colors whitespace-nowrap shrink-0"
+          >
+            <RotateCcw className="w-3 h-3" />
+            <span>Reset Body</span>
+          </button>
+        </div>
       </div>
 
       {/* Row 3: Physics Solver, Layer Toggles & Interactive Poke Force */}

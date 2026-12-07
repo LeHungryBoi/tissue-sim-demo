@@ -1,0 +1,428 @@
+#!/usr/bin/env node
+/**
+ * Granular CLI simulation & pose inspection tool driven via playwright-cli.
+ * Allows inspecting any body proportion, layer opacity/visibility, camera region/orbit,
+ * static pose, or multi-angle arm sweep (e.g. 0,45,90,135,180) in a single command.
+ */
+import { execFileSync, spawn } from 'node:child_process';
+import { mkdir, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+
+function parseArgs(argv) {
+  const opts = {
+    url: process.env.SIM_URL || 'http://127.0.0.1:3000',
+    boot: false,
+    bootPort: 4174,
+    page: 'main',
+    session: `inspect-${process.pid}`,
+    out: '.playwright-cli/inspect-sim',
+    name: 'inspect',
+    mode: null,
+    pose: null,
+    armDeg: null,
+    armAngles: null,
+    phase: null,
+    fat: null,
+    muscle: null,
+    skeleton: null,
+    fatRounding: null,
+    skinOpacity: null,
+    fatOpacity: null,
+    hide: null,
+    show: null,
+    grey: false,
+    wireframe: false,
+    running: null,
+    camera: null,
+    region: null,
+    target: null,
+    radius: null,
+    polar: null,
+    azimuth: null,
+    hideUi: false,
+    settleMs: 900,
+    width: 1440,
+    height: 960,
+    view: null,
+    frame: null,
+    help: false,
+  };
+
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    const next = () => {
+      if (i + 1 >= argv.length) throw new Error(`Missing value for ${a}`);
+      return argv[++i];
+    };
+    switch (a) {
+      case '-h':
+      case '--help':
+        opts.help = true;
+        break;
+      case '--url':
+        opts.url = next();
+        break;
+      case '--boot':
+        opts.boot = true;
+        break;
+      case '--boot-port':
+        opts.bootPort = Number(next());
+        break;
+      case '--page':
+        opts.page = next();
+        break;
+      case '--session':
+        opts.session = next();
+        break;
+      case '--out':
+        opts.out = next();
+        break;
+      case '--name':
+        opts.name = next();
+        break;
+      case '--mode':
+        opts.mode = next();
+        break;
+      case '--pose':
+        opts.pose = next();
+        break;
+      case '--arm-deg':
+        opts.armDeg = Number(next());
+        break;
+      case '--arm-angles':
+        opts.armAngles = next()
+          .split(',')
+          .map((s) => Number(s.trim()))
+          .filter((n) => Number.isFinite(n));
+        break;
+      case '--phase':
+        opts.phase = Number(next());
+        break;
+      case '--fat':
+        opts.fat = Number(next());
+        break;
+      case '--muscle':
+        opts.muscle = Number(next());
+        break;
+      case '--skeleton':
+        opts.skeleton = Number(next());
+        break;
+      case '--fat-rounding':
+        opts.fatRounding = Number(next());
+        break;
+      case '--skin-opacity':
+        opts.skinOpacity = Number(next());
+        break;
+      case '--fat-opacity':
+        opts.fatOpacity = Number(next());
+        break;
+      case '--hide':
+        opts.hide = next()
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean);
+        break;
+      case '--show':
+        opts.show = next()
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean);
+        break;
+      case '--grey':
+        opts.grey = true;
+        break;
+      case '--wireframe':
+        opts.wireframe = true;
+        break;
+      case '--running':
+        opts.running = true;
+        break;
+      case '--no-running':
+        opts.running = false;
+        break;
+      case '--camera':
+        opts.camera = next();
+        break;
+      case '--region':
+        opts.region = next();
+        break;
+      case '--target':
+        opts.target = next();
+        break;
+      case '--radius':
+        opts.radius = Number(next());
+        break;
+      case '--polar':
+        opts.polar = Number(next());
+        break;
+      case '--azimuth':
+        opts.azimuth = Number(next());
+        break;
+      case '--hide-ui':
+        opts.hideUi = true;
+        break;
+      case '--settle-ms':
+        opts.settleMs = Number(next());
+        break;
+      case '--width':
+        opts.width = Number(next());
+        break;
+      case '--height':
+        opts.height = Number(next());
+        break;
+      case '--view':
+        opts.view = next();
+        break;
+      case '--frame':
+        opts.frame = Number(next());
+        break;
+      default:
+        throw new Error(`Unknown flag: ${a}`);
+    }
+  }
+  return opts;
+}
+
+function printHelp() {
+  console.log(`Usage: node tools/inspect-sim.mjs [options]
+
+Options:
+  --url <url>             Running app URL (default http://127.0.0.1:3000)
+  --boot                  Spawn Vite dev server on --boot-port if not using --url
+  --page main|visual      Target page (default main)
+  --mode <mode>           preview|poseCheck|armature|muscle|skin|paint|inspect
+  --pose <poseId>         armUpBack|legsDown|armSweep|strideLeft|strideRight|armReachBack|customPhase
+  --arm-deg <0..180>      Single arm elevation angle (armSweep)
+  --arm-angles <list>     Comma-separated sweep angles, e.g. 0,45,90,135,180
+  --phase <rad>           Gait cycle phase in radians
+  --fat <0..2>            Body fat scale (e.g. 1.9 = 190%)
+  --muscle <0..2>         Muscle mass scale (e.g. 0.8 = 80%)
+  --skeleton <0.8..1.35>  Skeleton scale
+  --fat-rounding <0..1>   Subcutaneous fat rounding
+  --skin-opacity <0..1>   Skin mesh opacity (0.08..1)
+  --fat-opacity <0..1>    Fat voxel opacity (0..1)
+  --hide <layers>         Hide layers: skin,fat,muscles,fascia,skeleton
+  --show <layers>         Force-show layers: skin,fat,muscles,fascia,skeleton
+  --grey                  Enable clay/grey skin shading
+  --wireframe             Enable wireframe overlay
+  --running / --no-running Toggle animation
+  --camera <preset>       front|threeQuarter|right|top
+  --region <preset>       bellyFront|bellySide|armShoulderL|armOverheadL|shoulderAxilla|torsoFront|...
+  --target x,y,z          Custom orbit target
+  --radius <m>            Custom camera orbit distance
+  --polar <deg>           Custom camera polar angle (8..172)
+  --azimuth <deg>         Custom camera azimuth (-360..360)
+  --hide-ui               Hide HUD controls during capture
+  --settle-ms <ms>        Wait time for geometry/physics settle (default 900)
+  --out <dir>             Output directory (default .playwright-cli/inspect-sim)
+  --name <prefix>         Screenshot prefix (default inspect)
+`);
+}
+
+function runPw(session, args) {
+  return execFileSync('playwright-cli', [`-s=${session}`, ...args], {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+}
+
+function parseEvalResult(raw) {
+  const m = raw.match(/### Result\s*\n([\s\S]*?)(?:\n### |\n*$)/);
+  if (!m) return raw.trim();
+  const body = m[1].trim();
+  try {
+    return JSON.parse(body);
+  } catch {
+    return body;
+  }
+}
+
+async function isReachable(url) {
+  try {
+    const res = await fetch(url);
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+async function startBootServer(port) {
+  const proc = spawn(
+    'npx',
+    ['vite', '--host=127.0.0.1', `--port=${port}`, '--strictPort'],
+    { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, CI: '1' } },
+  );
+  const url = `http://127.0.0.1:${port}`;
+  const deadline = Date.now() + 45_000;
+  while (Date.now() < deadline) {
+    if (proc.exitCode !== null) {
+      throw new Error(`Vite exited early with code ${proc.exitCode}`);
+    }
+    if (await isReachable(url)) return { proc, url };
+    await delay(300);
+  }
+  proc.kill('SIGTERM');
+  throw new Error(`Timed out waiting for Vite on ${url}`);
+}
+
+function buildInitialUrl(baseUrl, opts) {
+  const u = new URL(opts.page === 'visual' ? '/visual.html' : '/', baseUrl);
+  const q = u.searchParams;
+  if (opts.page === 'main') {
+    if (opts.mode) q.set('mode', opts.mode);
+    if (opts.pose) q.set('pose', opts.pose);
+    if (opts.armDeg !== null) q.set('armDeg', String(opts.armDeg));
+    else if (opts.armAngles?.length) q.set('armDeg', String(opts.armAngles[0]));
+    if (opts.phase !== null) q.set('phase', String(opts.phase));
+    if (opts.running !== null) q.set('running', opts.running ? '1' : '0');
+    if (opts.skinOpacity !== null) q.set('skinOpacity', String(opts.skinOpacity));
+    if (opts.hide?.length) q.set('hide', opts.hide.join(','));
+  } else {
+    if (opts.view) q.set('view', opts.view);
+    if (opts.frame !== null) q.set('frame', String(opts.frame));
+    if (opts.skinOpacity !== null) q.set('opacity', String(opts.skinOpacity));
+  }
+  if (opts.fat !== null) q.set('fat', String(opts.fat));
+  if (opts.muscle !== null) q.set('muscle', String(opts.muscle));
+  if (opts.skeleton !== null) q.set('skeletonScale', String(opts.skeleton));
+  if (opts.fatRounding !== null) q.set('fatRounding', String(opts.fatRounding));
+  if (opts.fatOpacity !== null) q.set('fatOpacity', String(opts.fatOpacity));
+  if (opts.grey) q.set('grey', '1');
+  if (opts.wireframe) q.set('wireframe', '1');
+  if (opts.camera) q.set('camera', opts.camera);
+  if (opts.region) q.set('region', opts.region);
+  if (opts.target) q.set('target', opts.target);
+  if (opts.radius !== null) q.set('radius', String(opts.radius));
+  if (opts.polar !== null) q.set('polar', String(opts.polar));
+  if (opts.azimuth !== null) q.set('azimuth', String(opts.azimuth));
+  return u.toString();
+}
+
+async function main() {
+  const opts = parseArgs(process.argv.slice(2));
+  if (opts.help) {
+    printHelp();
+    return;
+  }
+
+  let server = null;
+  let targetUrl = opts.url;
+  if (opts.boot) {
+    server = await startBootServer(opts.bootPort);
+    targetUrl = server.url;
+  }
+
+  const outDir = path.resolve(opts.out);
+  await mkdir(outDir, { recursive: true });
+  const initialUrl = buildInitialUrl(targetUrl, opts);
+
+  const report = {
+    url: initialUrl,
+    page: opts.page,
+    screenshots: [],
+    samples: [],
+    errors: [],
+  };
+
+  let opened = false;
+  try {
+    runPw(opts.session, ['open', initialUrl]);
+    opened = true;
+    runPw(opts.session, ['resize', String(opts.width), String(opts.height)]);
+
+    // Wait for bridge + canvas render readiness
+    const bridgeName = opts.page === 'visual' ? '__somaVisual' : '__somaEditor';
+    const readyDeadline = Date.now() + 25_000;
+    while (Date.now() < readyDeadline) {
+      const ready = parseEvalResult(
+        runPw(opts.session, [
+          'eval',
+          `() => { const c = document.querySelector('canvas'); return Boolean(window['${bridgeName}'] && c && c.width > 0); }`,
+        ]),
+      );
+      if (ready === true) break;
+      await delay(250);
+    }
+
+    if (opts.page === 'main' && opts.show?.length) {
+      const patch = Object.fromEntries(opts.show.map((k) => [k, true]));
+      runPw(opts.session, [
+        'eval',
+        `() => window.__somaEditor.setParams({ layers: ${JSON.stringify(patch)} })`,
+      ]);
+    }
+
+    if (opts.hideUi && opts.page === 'main') {
+      runPw(opts.session, [
+        'eval',
+        `() => {
+          document.querySelectorAll('header, [aria-label="Anatomy editor controls"]').forEach(el => {
+            el.style.display = 'none';
+          });
+          return true;
+        }`,
+      ]);
+    }
+
+    const captureStep = async (suffix, waitMs) => {
+      await delay(waitMs);
+      const state = parseEvalResult(
+        runPw(opts.session, [
+          'eval',
+          `() => window['${bridgeName}'].${opts.page === 'visual' ? 'getStats' : 'getState'}()`,
+        ]),
+      );
+      const file = path.join(outDir, `${opts.name}${suffix}.png`);
+      runPw(opts.session, ['screenshot', `--filename=${file}`]);
+      report.screenshots.push(file);
+      report.samples.push({ suffix: suffix || 'default', state, screenshot: file });
+    };
+
+    if (opts.armAngles?.length && opts.page === 'main') {
+      for (let idx = 0; idx < opts.armAngles.length; idx++) {
+        const deg = opts.armAngles[idx];
+        if (idx > 0) {
+          runPw(opts.session, [
+            'eval',
+            `() => window.__somaEditor.setParams({ mode: 'poseCheck', poseId: 'armSweep', armDeg: ${deg} })`,
+          ]);
+        }
+        await captureStep(`-arm${deg}`, idx === 0 ? opts.settleMs : Math.min(opts.settleMs, 600));
+      }
+    } else {
+      await captureStep('', opts.settleMs);
+    }
+
+    const consoleOut = runPw(opts.session, ['console', 'error']).trim();
+    const errorLines = consoleOut
+      .split('\n')
+      .map((l) => l.trim())
+      .filter(
+        (l) =>
+          l &&
+          !l.startsWith('###') &&
+          !l.startsWith('No console') &&
+          !l.startsWith('Total messages:') &&
+          !l.startsWith('Returning '),
+      );
+    report.errors = errorLines;
+
+    await writeFile(path.join(outDir, `${opts.name}-report.json`), JSON.stringify(report, null, 2));
+    console.log(JSON.stringify(report, null, 2));
+  } finally {
+    if (opened) {
+      try {
+        runPw(opts.session, ['close']);
+      } catch {
+        // ignore close failure on cleanup
+      }
+    }
+    if (server) server.proc.kill('SIGTERM');
+  }
+}
+
+main().catch((err) => {
+  console.error(err?.stack || String(err));
+  process.exit(1);
+});

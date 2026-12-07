@@ -13,6 +13,7 @@ import { ControlDockInspect } from './ControlDockInspect';
 import { ControlDockPoseCheck } from './ControlDockPoseCheck';
 import type {
   ActiveSelection,
+  BodyWeightBreakdown,
   BrushSettings,
   CameraPreset,
   EditMode,
@@ -67,6 +68,7 @@ export interface ControlDockProps {
   onChangeMuscleMass: (v: number) => void;
   skeletonScale: number;
   onChangeSkeletonScale: (v: number) => void;
+  bodyWeight: BodyWeightBreakdown;
   onApplyBodyPreset: (bodyFat: number, muscleMass: number) => void;
   layers: LayerVisibility;
   onToggleLayer: (key: keyof LayerVisibility) => void;

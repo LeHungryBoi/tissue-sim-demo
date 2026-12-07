@@ -8,7 +8,7 @@ const BODY_PRESETS: readonly { label: string; fat: number; muscle: number }[] = 
   { label: '190% Fat / 80% Muscle', fat: 1.9, muscle: 0.8 },
 ];
 
-export function ControlDockPreview({ ...props }: Pick<ControlDockProps, 'runSettings' | 'onUpdateRunSettings' | 'bodyFat' | 'onChangeBodyFat' | 'fatRounding' | 'onChangeFatRounding' | 'muscleMass' | 'onChangeMuscleMass' | 'skeletonScale' | 'onChangeSkeletonScale' | 'onApplyBodyPreset' | 'poke' | 'onUpdatePoke' | 'onResetAll' | 'fatPhysics' | 'onUpdateFatPhysics' | 'fatSolver' | 'onChangeFatSolver' | 'legacyBulge' | 'onChangeLegacyBulge'>) {
+export function ControlDockPreview({ ...props }: Pick<ControlDockProps, 'runSettings' | 'onUpdateRunSettings' | 'bodyFat' | 'onChangeBodyFat' | 'fatRounding' | 'onChangeFatRounding' | 'muscleMass' | 'onChangeMuscleMass' | 'skeletonScale' | 'onChangeSkeletonScale' | 'bodyWeight' | 'onApplyBodyPreset' | 'poke' | 'onUpdatePoke' | 'onResetAll' | 'fatPhysics' | 'onUpdateFatPhysics' | 'fatSolver' | 'onChangeFatSolver' | 'legacyBulge' | 'onChangeLegacyBulge'>) {
   const {
     runSettings,
     onUpdateRunSettings,
@@ -20,6 +20,7 @@ export function ControlDockPreview({ ...props }: Pick<ControlDockProps, 'runSett
     onChangeMuscleMass,
     skeletonScale,
     onChangeSkeletonScale,
+    bodyWeight,
     onApplyBodyPreset,
     poke,
     onUpdatePoke,
@@ -285,7 +286,7 @@ export function ControlDockPreview({ ...props }: Pick<ControlDockProps, 'runSett
               </span>
             </div>
 
-            {/* Body Type Presets Row */}
+            {/* Body Type Presets & Tissue Weight Breakdown Row */}
             <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/8">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-slate-400 whitespace-nowrap">Presets</span>
@@ -309,6 +310,24 @@ export function ControlDockPreview({ ...props }: Pick<ControlDockProps, 'runSett
                     </button>
                   );
                 })}
+              </div>
+
+              <div
+                data-testid="preview-weight-breakdown"
+                className="flex flex-wrap items-center gap-3 font-mono-num text-slate-300 whitespace-nowrap"
+              >
+                <span title="Skeleton mass at 1.85 g/cm³">
+                  Bone <span className="text-slate-100">{bodyWeight.boneMassKg.toFixed(1)} kg</span>
+                </span>
+                <span title="Muscle mass at 1.06 g/cm³">
+                  Muscle <span className="text-slate-100">{bodyWeight.muscleMassKg.toFixed(1)} kg</span>
+                </span>
+                <span title="Adipose fat mass at 0.916 g/cm³">
+                  Fat <span className="text-slate-100">{bodyWeight.fatMassKg.toFixed(1)} kg</span>
+                </span>
+                <span className="text-[#f5b47a] font-semibold">
+                  Total {bodyWeight.totalBodyWeightKg.toFixed(1)} kg
+                </span>
               </div>
             </div>
           </div>

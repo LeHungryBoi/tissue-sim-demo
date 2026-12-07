@@ -15,6 +15,7 @@ import {
   updateMuscleStationRadius,
   updateSkinRingRadius,
   type ActiveSelection,
+  type BodyWeightBreakdown,
   type BrushSettings,
   type CameraPreset,
   type EditMode,
@@ -96,20 +97,21 @@ export function useAnatomyEditorState() {
   const [staticPose, setStaticPose] = useState<StaticPoseSettings>({
     poseId: urlDefaults.poseId,
     phase: urlDefaults.phase,
+    armDeg: urlDefaults.armDeg,
   });
   const [fatPhysics, setFatPhysics] = useState<FatPhysicsSettings>({ ...DEFAULT_FAT_PHYSICS });
   const [fatSolver, setFatSolver] = useState<FatSolverMode>('xpbd');
   const [legacyBulge, setLegacyBulge] = useState(DEFAULT_LEGACY_FAT_PHYSICS.bulge);
   const [poke, setPoke] = useState<PokeSettings>({ preset: 'none', force: 0.058 });
 
-  const [layers, setLayers] = useState<LayerVisibility>({
-    skeleton: true,
-    muscles: true,
-    fascia: true,
-    skin: true,
-    fat: true,
+  const [layers, setLayers] = useState<LayerVisibility>(() => ({
+    skeleton: !urlDefaults.hiddenLayers.includes('skeleton'),
+    muscles: !urlDefaults.hiddenLayers.includes('muscles'),
+    fascia: !urlDefaults.hiddenLayers.includes('fascia'),
+    skin: !urlDefaults.hiddenLayers.includes('skin'),
+    fat: !urlDefaults.hiddenLayers.includes('fat'),
     showAllLattices: false,
-  });
+  }));
 
   const [selectedMuscleId, setSelectedMuscleId] = useState('pec_L');
   const [selectedSkinBranchId, setSelectedSkinBranchId] = useState('skin_torso');
@@ -164,6 +166,7 @@ export function useAnatomyEditorState() {
   const [voxelStats, setVoxelStats] = useState<VoxelStats>(initialSnapshot.voxelStats);
   const [unifiedSkin, setUnifiedSkin] = useState<UnifiedSkinMeshData>(initialSnapshot.unifiedSkin);
   const [unifiedFascia, setUnifiedFascia] = useState<FasciaMeshData>(initialSnapshot.unifiedFascia);
+  const [bodyWeight, setBodyWeight] = useState<BodyWeightBreakdown>(initialSnapshot.bodyWeight);
 
   const viewportRef = useRef<ViewportHandle | null>(null);
   const bodyFatTimerRef = useRef<number | null>(null);
@@ -238,6 +241,7 @@ export function useAnatomyEditorState() {
       setVoxelStats(snap.voxelStats);
       setUnifiedSkin(snap.unifiedSkin);
       setUnifiedFascia(snap.unifiedFascia);
+      setBodyWeight(snap.bodyWeight);
       setInspectedVertexIdx(null);
     },
     [],
@@ -352,6 +356,9 @@ export function useAnatomyEditorState() {
 
   const handleToggleLayer = useCallback((key: keyof LayerVisibility) => {
     setLayers((prev) => ({ ...prev, [key]: !prev[key] }));
+  }, []);
+  const handleSetLayers = useCallback((patch: Partial<LayerVisibility>) => {
+    setLayers((prev) => ({ ...prev, ...patch }));
   }, []);
 
   const handleMuscleNodeDrag = useCallback(
@@ -498,6 +505,7 @@ export function useAnatomyEditorState() {
     voxels,
     unifiedSkin,
     unifiedFascia,
+    bodyWeight,
     brush,
     setBrush,
     wheelTarget,
@@ -522,6 +530,7 @@ export function useAnatomyEditorState() {
     handleChangeFatOpacity,
     handleChangeMode,
     handleToggleLayer,
+    handleSetLayers,
     handleMuscleNodeDrag,
     handleSkinNodeDrag,
     handleUpdateMuscleRadius,

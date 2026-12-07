@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { clamp, type CameraPreset, type MuscleDef } from '../anatomy';
+import { clamp, type BodyWeightBreakdown, type CameraPreset, type MuscleDef } from '../anatomy';
 import type { Viewport3DHandle } from '../components/Viewport3D';
 
 export const VALID_VISUAL_VIEWS = new Set([
@@ -25,7 +25,11 @@ export const ANATOMY_CAMERA_VIEWS: Record<
   torsoFront: { target: [0, 1.18, 0.02], radius: 1.05, polarDeg: 84, azimuthDeg: 14 },
   chestFront: { target: [0, 1.24, 0.08], radius: 0.68, polarDeg: 82, azimuthDeg: 18 },
   torsoBack: { target: [0, 1.18, -0.04], radius: 1.05, polarDeg: 84, azimuthDeg: 166 },
+  bellyFront: { target: [0, 0.98, 0.08], radius: 0.92, polarDeg: 86, azimuthDeg: 14 },
+  bellySide: { target: [0, 0.98, 0.04], radius: 1.10, polarDeg: 88, azimuthDeg: 88 },
   shoulderAxilla: { target: [0.18, 1.30, -0.02], radius: 0.68, polarDeg: 94, azimuthDeg: 54 },
+  armShoulderL: { target: [0.24, 1.34, 0.0], radius: 0.85, polarDeg: 86, azimuthDeg: 22 },
+  armOverheadL: { target: [0.16, 1.44, 0.0], radius: 1.15, polarDeg: 84, azimuthDeg: 22 },
   armLeft: { target: [0.42, 1.12, -0.01], radius: 0.80, polarDeg: 85, azimuthDeg: 46 },
   pelvisFront: { target: [0, 0.82, 0.01], radius: 1.02, polarDeg: 85, azimuthDeg: 16 },
   pelvisBack: { target: [0, 0.82, -0.04], radius: 1.02, polarDeg: 85, azimuthDeg: 164 },
@@ -165,6 +169,7 @@ export interface VisualBridgeApi {
     vertices: number;
     triangles: number;
     voxels: number;
+    bodyWeight: BodyWeightBreakdown;
     status: string;
   };
 }
@@ -189,6 +194,7 @@ export function useVisualTestBridge(params: {
     vertices: number;
     triangles: number;
     voxels: number;
+    bodyWeight: BodyWeightBreakdown;
     status: string;
   };
   actions: {
@@ -358,6 +364,7 @@ export function useVisualTestBridge(params: {
           vertices: cur.vertices,
           triangles: cur.triangles,
           voxels: cur.voxels,
+          bodyWeight: cur.bodyWeight,
           status: cur.status,
         };
       },

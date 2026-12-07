@@ -93,7 +93,15 @@ export {
 } from './legacyWebGpuSoftBody';
 export type { RunRigCache } from './runCycle';
 export {
+  BONE_DENSITY_KG_M3,
+  calculateBodyWeightFromGeometry,
+  FAT_DENSITY_KG_M3,
+  MUSCLE_DENSITY_KG_M3,
+  type BodyWeightBreakdown,
+} from './bodyWeight';
+export {
   evaluateStaticPose,
   STATIC_POSE_PRESETS,
   type StaticPosePresetInfo,
 } from './staticPoses';
+

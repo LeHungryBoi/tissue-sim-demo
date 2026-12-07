@@ -1,10 +1,11 @@
-import type { LayerVisibility } from '../anatomy';
+import type { BodyWeightBreakdown, LayerVisibility } from '../anatomy';
 
 interface TopBarProps {
   layers: LayerVisibility;
   onToggleLayer: (key: keyof LayerVisibility) => void;
   onRebuildVoxels: () => void;
   voxelCount: number;
+  bodyWeight: BodyWeightBreakdown;
 }
 
 export function TopBar({
@@ -12,6 +13,7 @@ export function TopBar({
   onToggleLayer,
   onRebuildVoxels,
   voxelCount,
+  bodyWeight,
 }: TopBarProps) {
   const navItems: { key: keyof LayerVisibility; label: string }[] = [
     { key: 'skeleton', label: 'Armature' },
@@ -20,6 +22,8 @@ export function TopBar({
     { key: 'skin', label: 'Skin' },
     { key: 'fat', label: 'Fat Voxels' },
   ];
+
+  const weightTitle = `Bone ${bodyWeight.boneMassKg.toFixed(1)} kg (1.85 g/cm³) · Muscle ${bodyWeight.muscleMassKg.toFixed(1)} kg (1.06 g/cm³) · Fat ${bodyWeight.fatMassKg.toFixed(1)} kg (0.916 g/cm³)`;
 
   return (
     <header className="pointer-events-auto absolute top-0 left-0 right-0 z-20 flex items-center justify-between gap-8 px-6 h-12 bg-[#181c24]/92 border-b border-white/10">
@@ -50,8 +54,15 @@ export function TopBar({
         })}
       </nav>
 
-      {/* Zone 3: 1 Primary Action */}
+      {/* Zone 3: Readout & Primary Action */}
       <div className="flex items-center gap-4 shrink-0">
+        <span
+          title={weightTitle}
+          data-testid="topbar-weight"
+          className="hidden sm:inline text-xs text-slate-200 font-mono-num whitespace-nowrap"
+        >
+          {bodyWeight.totalBodyWeightKg.toFixed(1)} kg
+        </span>
         <span className="hidden sm:inline text-xs text-slate-400 font-mono-num whitespace-nowrap">
           {voxelCount.toLocaleString()} voxels
         </span>

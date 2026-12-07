@@ -858,7 +858,7 @@ export function buildEnvelopedSkinSurface(
   };
 
   // Smooth neutral pelvic floor / mons pubis -> perineum arch (no organ/slit, no hard Y cutoff)
-  const monsPubis: Vec3 = [0, hipY - 0.028, 0.036 + 0.016 * f + fatExtra * 0.016];
+  const monsPubis: Vec3 = [0, hipY - 0.028, 0.036 + 0.016 * f + fatExtra * 0.021];
   const perineumMid: Vec3 = [0, hipY - 0.052, -0.002 + fatExtra * 0.004];
   const perineumR = 0.034 * sf.pelvisScaleX + Math.min(fatExtra, 2.4) * 0.007;
 
@@ -906,47 +906,47 @@ export function buildEnvelopedSkinSurface(
     ]) +
     musShift * 0.005;
   const chestY =
-    1.242 -
+    1.244 -
     evalProgressBlend(bodyFat, [
       [0.0, 0.0],
       [0.10, 0.0],
-      [1.0, 0.008],
-      [1.50, 0.018],
-      [2.0, 0.028],
+      [1.0, 0.007],
+      [1.50, 0.013],
+      [2.0, 0.018],
     ]);
-  const chestRx = 0.050 * sf.ribScaleX + chestFatWeight * 0.033 + chestMusWeight * 0.016;
-  const chestRy = 0.048 + chestFatWeight * 0.026 + chestMusWeight * 0.014;
-  const chestRz = 0.034 + chestFatWeight * 0.046 + chestMusWeight * 0.022;
+  const chestRx = 0.050 * sf.ribScaleX + chestFatWeight * 0.034 + chestMusWeight * 0.016;
+  const chestRy = 0.048 + chestFatWeight * 0.028 + chestMusWeight * 0.014;
+  const chestRz = 0.034 + chestFatWeight * 0.036 + chestMusWeight * 0.022;
   const chestCenterZ =
     (torsoSlices ? evalTorsoSliceCenterZ(chestY, torsoSlices) : -0.004) +
     0.044 * sf.ribScaleZ +
-    chestFatWeight * 0.028 +
+    chestFatWeight * 0.021 +
     chestMusWeight * 0.014;
-  const kChestTorso = 0.018 + Math.min(fatExtra, 2.0) * 0.006;
+  const kChestTorso = 0.020 + Math.min(fatExtra, 2.0) * 0.013;
 
-  // Broad, soft anterior sternal / intermammary valley + smooth infrapectoral under-fold
-  const sternalHalfW = 0.032 + Math.min(fatExtra, 2.2) * 0.009;
+  // Broad, soft anterior sternal / intermammary valley + subtle infrapectoral fold that softens on heavy torso shapes
+  const sternalHalfW = 0.032 + Math.min(fatExtra, 2.2) * 0.010;
   const sternalDepth =
     evalProgressBlend(bodyFat, [
       [0.0, 0.002],
       [0.10, 0.004],
-      [1.0, 0.011],
-      [1.50, 0.014],
-      [2.0, 0.017],
+      [1.0, 0.009],
+      [1.50, 0.008],
+      [2.0, 0.007],
     ]) +
     chestMusWeight * 0.004;
   const infraPecY = chestY - chestRy * 0.78;
-  const infraPecHalfH = 0.026 + Math.min(fatExtra, 2.2) * 0.008;
+  const infraPecHalfH = 0.026 + Math.min(fatExtra, 2.2) * 0.010;
   const infraPecDepth =
     evalProgressBlend(bodyFat, [
       [0.0, 0.0],
       [0.10, 0.002],
-      [1.0, 0.008],
-      [1.50, 0.011],
-      [2.0, 0.014],
+      [1.0, 0.0065],
+      [1.50, 0.0045],
+      [2.0, 0.0030],
     ]);
 
-  // Soft gravitational anterior lower-belly adipose mound at high bodyFat (100% -> 200%)
+  // Tall, broad anterior abdominal barrel bridging ribcage seamlessly into pelvis at high bodyFat (100% -> 200%)
   const highBellyWeight = evalProgressBlend(bodyFat, [
     [0.0, 0.0],
     [0.80, 0.0],
@@ -954,14 +954,14 @@ export function buildEnvelopedSkinSurface(
     [1.50, 0.72],
     [2.0, 1.0],
   ]);
-  const bellyY = 1.006 - highBellyWeight * 0.010;
-  const bellyRx = 0.145 * sf.pelvisScaleX + highBellyWeight * 0.068;
-  const bellyRy = 0.106 + highBellyWeight * 0.056;
-  const bellyRz = 0.066 + highBellyWeight * 0.040;
+  const bellyY = 1.050;
+  const bellyRx = 0.148 * sf.pelvisScaleX + highBellyWeight * 0.062;
+  const bellyRy = 0.138 + highBellyWeight * 0.070;
+  const bellyRz = 0.056 + highBellyWeight * 0.022;
   const bellyCenterZ =
     (torsoSlices ? evalTorsoSliceCenterZ(bellyY, torsoSlices) : 0.006) +
-    0.046 +
-    highBellyWeight * 0.030;
+    0.036 +
+    highBellyWeight * 0.018;
 
   let _torsoExactMuscle = Infinity;
   const evalTorso = (p: Vec3): number => {
@@ -983,17 +983,17 @@ export function buildEnvelopedSkinSurface(
       const dCheek = Math.min(dCheekL, dCheekR);
       dEnv = smoothMin(dEnv, dCheek, kGluteTorso);
 
-      // Bilateral chest / pectoral mounds (full bilateral volume, separated across the sternum)
+      // Bilateral chest / pectoral mounds (full bilateral volume, smoothly integrated across sternum & upper belly)
       if (py > 1.06 && py < 1.42 && pz > sliceCz - 0.02) {
-        const dChestL = evalTeardropCheekSDF(px, py, pz, chestX, chestY, chestCenterZ, chestRx, chestRy, chestRz, 0.22);
-        const dChestR = evalTeardropCheekSDF(px, py, pz, -chestX, chestY, chestCenterZ, chestRx, chestRy, chestRz, 0.22);
+        const dChestL = evalTeardropCheekSDF(px, py, pz, chestX, chestY, chestCenterZ, chestRx, chestRy, chestRz, 0.16);
+        const dChestR = evalTeardropCheekSDF(px, py, pz, -chestX, chestY, chestCenterZ, chestRx, chestRy, chestRz, 0.16);
         dEnv = smoothMin(dEnv, Math.min(dChestL, dChestR), kChestTorso);
       }
 
-      // Soft rounded abdominal drape for high fat presets (continuous convexity from upper belly to pelvis)
-      if (highBellyWeight > 0.01 && py > 0.78 && py < 1.22 && pz > sliceCz - 0.01) {
+      // Broad tall abdominal barrel for high fat presets (continuous convexity from lower sternum to pelvis)
+      if (highBellyWeight > 0.01 && py > 0.78 && py < 1.28 && pz > sliceCz - 0.015) {
         const dBelly = evalTeardropCheekSDF(px, py, pz, 0, bellyY, bellyCenterZ, bellyRx, bellyRy, bellyRz, 0.0);
-        dEnv = smoothMin(dEnv, dBelly, 0.068 + highBellyWeight * 0.026);
+        dEnv = smoothMin(dEnv, dBelly, 0.086 + highBellyWeight * 0.038);
       }
     } else {
       const dOsteo = evalCompiledOsteoSDF(p, torsoCaps, torsoEllipsoids);
@@ -1070,7 +1070,7 @@ export function buildEnvelopedSkinSurface(
 
     const crease = evalAdhesionCreaseDepth(px, py, pz, adhesions, 'torso');
     if (crease > 0 && pz >= sliceCz) {
-      d += crease * 0.55 * (1.0 - roundWeight * 0.65);
+      d += crease * 0.50 * (1.0 - roundWeight * 0.88);
     }
 
     if (mExact < Infinity) d = Math.min(d, mExact - minClearance);
@@ -1108,7 +1108,7 @@ export function buildEnvelopedSkinSurface(
       if (py < hipY + 0.10 && py > hipY - 0.14 && xAbs <= torsoMaxX) {
         const crossCrease = evalAdhesionCreaseDepth(px, py, pz, adhesions);
         if (crossCrease > 0) {
-          dBody += crossCrease * 0.42 * (1.0 - roundWeight * 0.55);
+          dBody += crossCrease * 0.36 * (1.0 - roundWeight * 0.88);
           if (_torsoExactMuscle < Infinity) {
             dBody = Math.min(dBody, _torsoExactMuscle - minClearance);
           }
@@ -1130,7 +1130,7 @@ export function buildEnvelopedSkinSurface(
         const ud = armIsL ? upperDirL : upperDirR;
         const uArm = (px - sh[0]) * ud[0] + (py - sh[1]) * ud[1] + (pz - sh[2]) * ud[2];
         const tArm = 1 - clamp((uArm - 0.008) / 0.125, 0, 1);
-        const yArmT = clamp((py - (sh[1] - 0.125 - Math.min(fatExtra, 1.8) * 0.018)) / 0.110, 0, 1);
+        const yArmT = clamp((py - (sh[1] - 0.145 - Math.min(fatExtra, 1.8) * 0.022)) / 0.120, 0, 1);
         const kArm =
           kArmMax *
           (tArm * tArm * (3 - 2 * tArm)) *
@@ -1259,12 +1259,13 @@ export function buildEnvelopedSkinSurface(
 
     const isHighGluteMound = z < hip[2] - 0.028 && y > hip[1] - 0.025;
     const isMedialGluteBack = z < hip[2] - 0.015 && Math.abs(x) < 0.056 && y > hip[1] - 0.115;
-    const shoulderCollarSpan = 0.125 + Math.min(fatExtra, 2.0) * 0.032;
+    const shoulderCollarSpan = 0.100 + Math.min(fatExtra, 2.0) * 0.018;
     const hipCollarSpan = 0.110 + Math.min(fatExtra, 2.0) * 0.042;
+    const armMinAxial = -0.058;
     if (
       dArmB < dTorsoB &&
       dArmB < dLegB &&
-      uArm > -0.055 &&
+      uArm > armMinAxial &&
       dArmAxis < 0.16 + fatExtra * 0.065 + musShift * 0.03
     ) {
       if (uFore > 0.008) {

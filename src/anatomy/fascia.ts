@@ -26,6 +26,7 @@ import {
   SKIN_ZONE_FOREARM_R,
   SKIN_ZONE_TRAPS_NECK,
 } from './skinMeshVertexBindings';
+import { applySkinMembraneStretchCoupling } from './skinStretchCoupling';
 import { computeVertexNormalsFast } from './surfaceNets';
 import type {
   FasciaMeshData,
@@ -403,6 +404,7 @@ export function buildUnifiedFasciaMesh(
     tractStrength,
     colors,
     skinZones: vertexZones,
+    fatMobility: bindings.fatMobility,
   };
 }
 
@@ -486,6 +488,7 @@ export function deformFasciaMesh(
     voxelIndices,
     voxelWeights,
     tractStrength,
+    fatMobility,
   } = fasciaData;
   const vCount = restPositions.length / 3;
 
@@ -561,7 +564,8 @@ export function deformFasciaMesh(
         fy += voxelDisp[vi3 + 1] * vw;
         fz += voxelDisp[vi3 + 2] * vw;
       }
-      const fasciaFlex = 0.92 * (1.0 - tractStrength[v] * 0.08);
+      const mob = fatMobility ? fatMobility[v] : 1.0;
+      const fasciaFlex = 0.94 * mob * (1.0 - tractStrength[v] * 0.06);
       wx += fx * fasciaFlex;
       wy += fy * fasciaFlex;
       wz += fz * fasciaFlex;
@@ -572,6 +576,8 @@ export function deformFasciaMesh(
     outPositions[v3 + 2] = wz;
   }
 
+  applySkinMembraneStretchCoupling(fasciaData, outPositions, 22);
+
   if (fasciaData.skinZones) {
     applySurfaceCreaseAndSelfCollision(
       selfCollision,
@@ -579,8 +585,11 @@ export function deformFasciaMesh(
       outPositions,
       indices,
       true,
+      fasciaData.restPositions,
     );
   }
+
+  applySkinMembraneStretchCoupling(fasciaData, outPositions, 14);
 
   computeVertexNormalsFast(outPositions, indices, outNormals);
 }

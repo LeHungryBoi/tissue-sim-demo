@@ -23,11 +23,17 @@ interface SkinEdgeCache {
   activeEdges: Uint32Array;
 }
 
-const _skinEdgeCache = new WeakMap<UnifiedSkinMeshData, SkinEdgeCache>();
+export interface StretchCouplableMesh {
+  restPositions: Float32Array;
+  indices: Uint32Array;
+  fatMobility?: Float32Array;
+}
+
+const _skinEdgeCache = new WeakMap<StretchCouplableMesh, SkinEdgeCache>();
 const _dqBones = new Float32Array(32 * 8);
 let _voxelWeightAccum = new Float32Array(0);
 
-function getSkinEdgeCache(skinData: UnifiedSkinMeshData): SkinEdgeCache {
+function getSkinEdgeCache(skinData: StretchCouplableMesh): SkinEdgeCache {
   const existing = _skinEdgeCache.get(skinData);
   const vCount = skinData.restPositions.length / 3;
   if (existing && existing.vertexCount === vCount) return existing;
@@ -335,7 +341,7 @@ export function computeSkinToFatCoupling(
  * weighted by subcutaneous fat mobility so bony anchors hold while soft adipose skin slides naturally.
  */
 export function applySkinMembraneStretchCoupling(
-  skinData: UnifiedSkinMeshData,
+  skinData: StretchCouplableMesh,
   outPositions: Float32Array,
   iterations = 20,
 ): void {
@@ -440,8 +446,10 @@ export function applySkinMembraneStretchCoupling(
       }
 
       const corr = ((curLen - targetLen) / curLen) * stiff;
-      const wa = 0.12 + 0.88 * fatMobility[a];
-      const wb = 0.12 + 0.88 * fatMobility[b];
+      const mobA = fatMobility ? fatMobility[a] : 1.0;
+      const mobB = fatMobility ? fatMobility[b] : 1.0;
+      const wa = 0.12 + 0.88 * mobA;
+      const wb = 0.12 + 0.88 * mobB;
       const wSum = wa + wb || 1;
       const fa = wa / wSum;
       const fb = wb / wSum;
@@ -481,7 +489,7 @@ export function applySkinMembraneStretchCoupling(
       if (!activeVertA[v]) continue;
       const cnt = weightSum[v];
       if (cnt === 0) continue;
-      const mob = fatMobility[v];
+      const mob = fatMobility ? fatMobility[v] : 1.0;
       if (mob < 0.05) continue;
       const v3 = v * 3;
       const inv = 1 / cnt;

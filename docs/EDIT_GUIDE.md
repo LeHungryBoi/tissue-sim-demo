@@ -33,11 +33,14 @@ header banner that repeats this routing.
 | Skin 5-region compartment rules (torso/arms/legs) | `src/anatomy/skinZoneRules.ts` | `skinMeshVertexBindings.ts` |
 | Skin binding smoothing | `src/anatomy/skinBindingSmoothing.ts` | `skinMeshVertexBindings.ts` |
 | Skin <-> fat stretch coupling | `src/anatomy/skinStretchCoupling.ts` | `skinDeformation.ts` |
+| Self-collision proxies & joint-crease relaxation | `src/anatomy/selfCollision.ts` | `xpbdFatSolver.ts` |
 | Skin deformation per frame | `src/anatomy/skinDeformation.ts` | `skinMesh.ts` |
 | Skin SDF proxies | `src/anatomy/skinSdf.ts` | `meshSdf.ts` |
 | Run cycle / gait timing | `src/anatomy/runCycle.ts` | `skeleton.ts` |
+| Static extreme poses (`legsDown`, `armSweep`, `armUpBack`) | `src/anatomy/staticPoses.ts` | `runCycle.ts` |
 | Poke probe and fat physics defaults | `src/anatomy/pokeProbe.ts` | `softBody.ts` |
 | Surface Nets extraction | `src/anatomy/surfaceNets.ts` | `meshSdf.ts` |
+| Granular CLI simulation & pose visual inspector | `tools/inspect-sim.mjs` | `useEditorTestBridge.ts` |
 | Osteology & knee cartilage 3D meshes | `src/scene/armatureGeometry.ts` | `osteologyBuilders.ts` |
 | Viewport scene construction | `src/scene/viewportSceneSetup.ts` | `viewportFrameStep.ts` |
 | Per-frame viewport update | `src/scene/viewportFrameStep.ts` | `viewportSceneSetup.ts` |

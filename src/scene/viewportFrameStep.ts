@@ -135,7 +135,7 @@ export async function stepAnatomyViewportFrame({
   }
 
   if (poseCheckActive) {
-    const poseKey = `${p.staticPose?.poseId ?? 'armUpBack'}:${(p.staticPose?.phase ?? 0).toFixed(4)}`;
+    const poseKey = `${p.staticPose?.poseId ?? 'armUpBack'}:${(p.staticPose?.phase ?? 0).toFixed(4)}:${(p.staticPose?.armDeg ?? 90).toFixed(2)}`;
     if (sr.lastPoseCheckKey !== poseKey) {
       sr.lastPoseCheckKey = poseKey;
       resetFatSimBuffers(sr.simBuffers);

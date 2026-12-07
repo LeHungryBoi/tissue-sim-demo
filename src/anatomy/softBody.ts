@@ -170,9 +170,78 @@ export function resetFatSimBuffers(sim: FatSimBuffers): void {
   sim.hasPrevFrame = false;
 }
 
+const _fatDqBones = new Float32Array(32 * 8);
+
+function updateFatDqBones(boneSkinMatrices: Float32Array): number {
+  const boneCount = Math.min(32, (boneSkinMatrices.length / 16) | 0);
+  for (let b = 0; b < boneCount; b++) {
+    const mOff = b * 16;
+    const dOff = b * 8;
+    const m0 = boneSkinMatrices[mOff + 0],
+      m1 = boneSkinMatrices[mOff + 1],
+      m2 = boneSkinMatrices[mOff + 2];
+    const m4 = boneSkinMatrices[mOff + 4],
+      m5 = boneSkinMatrices[mOff + 5],
+      m6 = boneSkinMatrices[mOff + 6];
+    const m8 = boneSkinMatrices[mOff + 8],
+      m9 = boneSkinMatrices[mOff + 9],
+      m10 = boneSkinMatrices[mOff + 10];
+    const tx = boneSkinMatrices[mOff + 12],
+      ty = boneSkinMatrices[mOff + 13],
+      tz = boneSkinMatrices[mOff + 14];
+
+    const trace = m0 + m5 + m10;
+    let qx = 0,
+      qy = 0,
+      qz = 0,
+      qw = 1;
+    if (trace > 0) {
+      const s = 0.5 / Math.sqrt(trace + 1.0);
+      qw = 0.25 / s;
+      qx = (m6 - m9) * s;
+      qy = (m8 - m2) * s;
+      qz = (m1 - m4) * s;
+    } else if (m0 > m5 && m0 > m10) {
+      const s = 2.0 * Math.sqrt(Math.max(1e-8, 1.0 + m0 - m5 - m10));
+      qw = (m6 - m9) / s;
+      qx = 0.25 * s;
+      qy = (m4 + m1) / s;
+      qz = (m8 + m2) / s;
+    } else if (m5 > m10) {
+      const s = 2.0 * Math.sqrt(Math.max(1e-8, 1.0 + m5 - m0 - m10));
+      qw = (m8 - m2) / s;
+      qx = (m4 + m1) / s;
+      qy = 0.25 * s;
+      qz = (m9 + m6) / s;
+    } else {
+      const s = 2.0 * Math.sqrt(Math.max(1e-8, 1.0 + m10 - m0 - m5));
+      qw = (m1 - m4) / s;
+      qx = (m8 + m2) / s;
+      qy = (m9 + m6) / s;
+      qz = 0.25 * s;
+    }
+
+    const qInvLen = 1.0 / (Math.hypot(qx, qy, qz, qw) || 1);
+    qx *= qInvLen;
+    qy *= qInvLen;
+    qz *= qInvLen;
+    qw *= qInvLen;
+
+    _fatDqBones[dOff + 0] = qx;
+    _fatDqBones[dOff + 1] = qy;
+    _fatDqBones[dOff + 2] = qz;
+    _fatDqBones[dOff + 3] = qw;
+    _fatDqBones[dOff + 4] = 0.5 * (tx * qw + ty * qz - tz * qy);
+    _fatDqBones[dOff + 5] = 0.5 * (-tx * qz + ty * qw + tz * qx);
+    _fatDqBones[dOff + 6] = 0.5 * (tx * qy - ty * qx + tz * qw);
+    _fatDqBones[dOff + 7] = -0.5 * (tx * qx + ty * qy + tz * qz);
+  }
+  return boneCount;
+}
+
 /**
  * Biomechanical Bone -> Muscle -> Fat viscoelastic soft-body simulation:
- * 1. Nearest muscle/bone chain drives each voxel's animated anchor & outward muscle normal.
+ * 1. Nearest muscle/bone chain drives each voxel's animated anchor & outward muscle normal (via DQS).
  * 2. Viscoelastic tissue response + XPBD stretch/shear and tetrahedral volume constraints.
  * 3. Hard muscle-wall contact prevents fat from collapsing through underlying muscle.
  */
@@ -201,6 +270,7 @@ export function stepFatSimulation(
   const couplingStrength = clamp(fatPhysics.coupling, 0, 1);
   const jScale = Math.max(0, jiggleScale) * softScale;
   const firstFrame = !sim.hasPrevFrame;
+  const dqBoneCount = updateFatDqBones(boneSkinMatrices);
 
   const accelX = sim.accelX;
   const accelY = sim.accelY;
@@ -209,32 +279,77 @@ export function stepFatSimulation(
   accelY.fill(0);
   accelZ.fill(0);
 
-  // Stage 1: Bone -> Muscle -> Fat anchor positions, rotated muscle normals & inertial forces
+  // Stage 1: Bone -> Muscle -> Fat anchor positions (DQS-synchronized), rotated muscle normals & inertial forces
   for (let i = 0; i < n; i++) {
     const fv = voxels[i];
     const i3 = i * 3;
-    const b1Off = fv.boneIndex * 16;
-    const b2Off = fv.secondaryBoneIndex * 16;
     const w1 = fv.primaryBoneWeight;
     const w2 = 1.0 - w1;
     const rx = fv.x, ry = fv.y, rz = fv.z;
+    const b1Idx = Math.min(dqBoneCount - 1, Math.max(0, fv.boneIndex));
+    const b2Idx = Math.min(dqBoneCount - 1, Math.max(0, fv.secondaryBoneIndex));
+    const d1Off = b1Idx * 8;
 
-    let bx = boneSkinMatrices[b1Off + 0] * rx + boneSkinMatrices[b1Off + 4] * ry + boneSkinMatrices[b1Off + 8] * rz + boneSkinMatrices[b1Off + 12];
-    let by = boneSkinMatrices[b1Off + 1] * rx + boneSkinMatrices[b1Off + 5] * ry + boneSkinMatrices[b1Off + 9] * rz + boneSkinMatrices[b1Off + 13];
-    let bz = boneSkinMatrices[b1Off + 2] * rx + boneSkinMatrices[b1Off + 6] * ry + boneSkinMatrices[b1Off + 10] * rz + boneSkinMatrices[b1Off + 14];
-    if (w2 > 0.001 && fv.secondaryBoneIndex !== fv.boneIndex) {
-      const x2 = boneSkinMatrices[b2Off + 0] * rx + boneSkinMatrices[b2Off + 4] * ry + boneSkinMatrices[b2Off + 8] * rz + boneSkinMatrices[b2Off + 12];
-      const y2 = boneSkinMatrices[b2Off + 1] * rx + boneSkinMatrices[b2Off + 5] * ry + boneSkinMatrices[b2Off + 9] * rz + boneSkinMatrices[b2Off + 13];
-      const z2 = boneSkinMatrices[b2Off + 2] * rx + boneSkinMatrices[b2Off + 6] * ry + boneSkinMatrices[b2Off + 10] * rz + boneSkinMatrices[b2Off + 14];
-      bx = bx * w1 + x2 * w2;
-      by = by * w1 + y2 * w2;
-      bz = bz * w1 + z2 * w2;
+    let brx = _fatDqBones[d1Off + 0] * w1;
+    let bry = _fatDqBones[d1Off + 1] * w1;
+    let brz = _fatDqBones[d1Off + 2] * w1;
+    let brw = _fatDqBones[d1Off + 3] * w1;
+    let bdx = _fatDqBones[d1Off + 4] * w1;
+    let bdy = _fatDqBones[d1Off + 5] * w1;
+    let bdz = _fatDqBones[d1Off + 6] * w1;
+    let bdw = _fatDqBones[d1Off + 7] * w1;
+
+    if (w2 > 0.001 && b2Idx !== b1Idx) {
+      const d2Off = b2Idx * 8;
+      const q2x = _fatDqBones[d2Off + 0],
+        q2y = _fatDqBones[d2Off + 1],
+        q2z = _fatDqBones[d2Off + 2],
+        q2w = _fatDqBones[d2Off + 3];
+      const dot =
+        _fatDqBones[d1Off + 0] * q2x +
+        _fatDqBones[d1Off + 1] * q2y +
+        _fatDqBones[d1Off + 2] * q2z +
+        _fatDqBones[d1Off + 3] * q2w;
+      const s2 = dot < 0 ? -w2 : w2;
+      brx += q2x * s2;
+      bry += q2y * s2;
+      brz += q2z * s2;
+      brw += q2w * s2;
+      bdx += _fatDqBones[d2Off + 4] * s2;
+      bdy += _fatDqBones[d2Off + 5] * s2;
+      bdz += _fatDqBones[d2Off + 6] * s2;
+      bdw += _fatDqBones[d2Off + 7] * s2;
     }
 
+    const normR = 1.0 / (Math.hypot(brx, bry, brz, brw) || 1);
+    brx *= normR;
+    bry *= normR;
+    brz *= normR;
+    brw *= normR;
+    bdx *= normR;
+    bdy *= normR;
+    bdz *= normR;
+    bdw *= normR;
+
+    const tx = 2.0 * (-bdw * brx + bdx * brw - bdy * brz + bdz * bry);
+    const ty = 2.0 * (-bdw * bry + bdx * brz + bdy * brw - bdz * brx);
+    const tz = 2.0 * (-bdw * brz - bdx * bry + bdy * brx + bdz * brw);
+
+    const ux = bry * rz - brz * ry + brw * rx;
+    const uy = brz * rx - brx * rz + brw * ry;
+    const uz = brx * ry - bry * rx + brw * rz;
+
+    let bx = rx + 2.0 * (bry * uz - brz * uy) + tx;
+    let by = ry + 2.0 * (brz * ux - brx * uz) + ty;
+    let bz = rz + 2.0 * (brx * uy - bry * ux) + tz;
+
     const mnx = fv.muscleNormal[0], mny = fv.muscleNormal[1], mnz = fv.muscleNormal[2];
-    const wnxRaw = boneSkinMatrices[b1Off + 0] * mnx + boneSkinMatrices[b1Off + 4] * mny + boneSkinMatrices[b1Off + 8] * mnz;
-    const wnyRaw = boneSkinMatrices[b1Off + 1] * mnx + boneSkinMatrices[b1Off + 5] * mny + boneSkinMatrices[b1Off + 9] * mnz;
-    const wnzRaw = boneSkinMatrices[b1Off + 2] * mnx + boneSkinMatrices[b1Off + 6] * mny + boneSkinMatrices[b1Off + 10] * mnz;
+    const nux = bry * mnz - brz * mny + brw * mnx;
+    const nuy = brz * mnx - brx * mnz + brw * mny;
+    const nuz = brx * mny - bry * mnx + brw * mnz;
+    const wnxRaw = mnx + 2.0 * (bry * nuz - brz * nuy);
+    const wnyRaw = mny + 2.0 * (brz * nux - brx * nuz);
+    const wnzRaw = mnz + 2.0 * (brx * nuy - bry * nux);
     const nLen = Math.hypot(wnxRaw, wnyRaw, wnzRaw) || 1;
     const wnx = wnxRaw / nLen, wny = wnyRaw / nLen, wnz = wnzRaw / nLen;
     sim.worldNormal[i3] = wnx;

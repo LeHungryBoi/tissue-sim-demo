@@ -17,6 +17,8 @@ export type EditMode =
 
 export type StaticPoseId =
   | 'armUpBack'
+  | 'legsDown'
+  | 'armSweep'
   | 'strideLeft'
   | 'strideRight'
   | 'armReachBack'
@@ -25,6 +27,8 @@ export type StaticPoseId =
 export interface StaticPoseSettings {
   poseId: StaticPoseId;
   phase: number;
+  /** Arm elevation angle in degrees (0 = straight down .. 180 = straight up overhead) for armSweep */
+  armDeg?: number;
 }
 
 export type WheelTarget = 'depth' | 'radius' | 'falloff' | 'stiffness' | 'strength';
@@ -207,6 +211,8 @@ export interface FasciaMeshData {
   colors: Float32Array;
   /** Optional anatomical skinning zone ID per vertex matching outer skin topology */
   skinZones?: Uint8Array;
+  /** Optional smoothed soft-tissue mobility scalar per vertex matching outer skin topology */
+  fatMobility?: Float32Array;
 }
 
 export interface BrushSettings {
@@ -267,3 +273,16 @@ export interface PokeSettings {
   /** Indentation depth/force in meters (0.02 .. 0.085) */
   force: number;
 }
+
+export interface BodyWeightBreakdown {
+  bodyFat: number;
+  muscleMass: number;
+  muscleVolumeM3: number;
+  fatVolumeM3: number;
+  boneVolumeM3: number;
+  muscleMassKg: number;
+  fatMassKg: number;
+  boneMassKg: number;
+  totalBodyWeightKg: number;
+}
+
