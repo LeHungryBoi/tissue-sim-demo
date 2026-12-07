@@ -3,6 +3,8 @@
 Instructions and engineering guidelines for coding agents working in this repository.
 
 ## Tissue Sim
+- Reference in `/research/`.
+- Image Reference doesn't scale up beyond 80%, artistic generalization still required.
 
 ## Curent strategy
 - 
