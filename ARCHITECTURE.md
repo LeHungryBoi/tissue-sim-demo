@@ -1,42 +1,182 @@
-# 当前架构
+# 当前系统架构 (System Architecture)
 
-## 应用入口
+本项目为基于 WebGL / WebGPU 与 Three.js 的纯前端解剖与软组织仿真系统（SomaForge 3D），无 HTTP 后端服务。系统遵循清晰的单向依赖与黑盒边界原则：UI 与视口层仅通过两个公共门面（`src/anatomy/index.ts` 与 `src/scene/index.ts`）与底层通信，杜绝穿透内部私有子模块。
 
-- `index.html` → `src/main.tsx` → `src/App.tsx` → `src/AppCore.tsx`：解剖编辑器。
-- `run.html` → `src/run.tsx` → `src/RunnerApp.tsx` → `src/AppCore.tsx`：运行场景，共用编辑器状态与控制面板，注入不同视口变体（`RunnerViewport3D`）。
-- `visual.html` → `src/visual.tsx` → `src/VisualTestApp.tsx`：单视口渲染与几何诊断页（支持 `skin` / `cage` / `muscles` / `anatomy` / `fascia` / `skeleton` / `combined` 视图、13 组局部特写预设 `region`、60 帧步态步进 `frame`、自定义相机、体脂/肌量/骨架比例、皮肤与脂肪透明度、`fatVoxels` 开关及 `window.__somaVisual` 桥接）。
-- `compare.html` → `src/compare.tsx` → `src/ComparisonTestApp.tsx`：双视口对照页；左右两侧共享静态解剖模型并独立配置求解器（XPBD / Legacy）、软组织参数与皮肤网格构建选项，同步方位角旋转相机。
+---
 
-## 分层与黑盒边界
+## 一、应用入口 (Application Entry Points)
 
-UI 展示与交互层只通过公共门面（`src/anatomy/index.ts` 与 `src/scene/index.ts`）调用底层引擎，不直接引用内部实现子模块：
+系统提供 4 个独立的 HTML 页面入口，面向不同交互与诊断场景：
 
-1. **应用外壳与状态层（`src/` 根组件、`src/hooks/`）**
-   - `AppCore.tsx`：纯 UI 组合壳，串联 `useAnatomyEditorState`、`useGlobalEditorHotkeys`、`useEditorTestBridge` 与 `TopBar` / `Viewport` / `ControlDock`。
-   - `VisualTestApp.tsx` 与 `ComparisonTestApp.tsx`：通过 `src/anatomy` 公共门面构建静态模型并驱动 `Viewport3D`。
-   - `src/hooks/`：`useAnatomyEditorState.ts`（编辑状态、体型预设原子切换与防抖重建、静态极限姿检查状态 `staticPose` 与组织稳定触发）、`useEditorTestBridge.ts`、`useVisualTestBridge.ts`（含 `chestFront`、`kneeLeft` 等 15 组区域镜头）、`useGlobalEditorHotkeys.ts`。
-2. **薄 UI 组件层（`src/components/`）**
-   - `TopBar.tsx`、`ControlDock.tsx` 及其子面板（`ControlDockPreview.tsx`、`ControlDockPoseCheck.tsx`、`ControlDockArmature.tsx`、`ControlDockMuscle.tsx`、`ControlDockSkin.tsx`、`ControlDockPaint.tsx`、`ControlDockInspect.tsx`）：控制面板与图层交互；`ControlDockPreview.tsx` 提供快速体型预设按钮（`0% Fat / 0% Muscle`、`150% Fat / 180% Muscle`、`190% Fat / 80% Muscle`）；`ControlDockPoseCheck.tsx` 在独立标签页内集中提供极限静态姿势（举臂后伸、前伸后摆、步态左右极值、手动相位）、组织稳定、体型比例、软体参数、按压设定与图层显示控制。
-   - `Viewport3D.tsx`、`RunnerViewport3D.tsx`、`useViewportSceneMount.ts`、`useViewportSyncEffects.ts`、`viewportRuntimeTypes.ts`、`viewportTypes.ts`、`viewportSimLifecycle.ts`、`viewportInspectHelpers.ts`、`viewportInteractionHelpers.ts`：共享的 React 视口包装，通过 `variant: 'editor' | 'runner'` 与 `src/scene` 公共门面交互。
-3. **Three.js 场景引擎（公共门面 `src/scene/index.ts`）**
-   - `viewportSceneSetup.ts` + `viewportGizmos.ts`：渲染器、阴影、光照、舞台、材质（含透明软骨材质 `cartilageMat`）、gizmo、骨架与初始 GPU/CPU 模拟资源。
-   - `viewportFrameStep.ts`：单帧零堆分配步进主循环（奔跑椭圆轨迹、`runCycle`、`staticPoses` 静态极值检查、18 帧组织稳定步进、按压探针、肌肉物理、XPBD/Legacy 软体求解与缓冲更新）。
-   - `viewportPointerController.ts`：指针拾取、画笔喷涂、节点/骨关节拖拽与触控检视。
-   - `viewportLayerSync.ts`、`viewportHandles.ts`、`armatureGeometry.ts`、`osteologyBuilders.ts`、`syncArmatureRuntime.ts`、`blenderControls.ts`、`RunnerViewportControls.ts`、`touchNavigation.ts`、`textures.ts`、`frameRateTracker.ts`：图层重建、拖拽手柄、完整骨科网格构建（包含股骨内外侧髁、胫骨平台/隆突/粗隆、盾形髌骨以及半透明透明软骨帽与 C 形半月板软骨垫）及相机控制。
-4. **纯领域与物理计算引擎（公共门面 `src/anatomy/index.ts`）**
-   - `math.ts`、`anatomyBuilder.ts`、`bindPose.ts`：`evalProgressBlend` 分段 C1 平滑进度混合插值曲线、`buildProportionalAnatomy`、`buildAnatomySnapshot`、`computeEffectiveVoxelPitch` 与不可变半径编辑/重置，静态生成时统一将解剖预设转换为 45° A-pose 绑定姿势，先生成包络外皮流形并在脂肪体素化、外皮网格与筋膜之间复用。
-   - **骨骼与骨科体积**（`skeleton.ts`、`osteologySdf.ts`）：20 关节 / 19 骨骼生成（基于进度曲线的肩宽/髋宽/胸廓/骨盆/骨径尺度混合）与胸廓/骨盆/肩胛/髌骨/股骨髁/胫骨平台骨科 SDF、胸腹内脏空腔排空。
-   - **肌肉系统与动力学**（`muscles.ts`、`musclePresets*.ts`、`musclePresetHelpers.ts`、`muscleGeometry.ts`、`muscleSdf.ts`、`musclePhysics.ts`、`muscleDeformation.ts`、`pokeProbe.ts`）：219 块肌肉定义与基于进度曲线（`0% -> 10% -> 100% -> 150% -> 200%`）的比例缩放及高体脂内在姿势支撑肌群联动放大（确保高体型下内部肌肉支撑比例相称）、晶格体素清除、DQS 形变、主动向心收缩发力及多点活体胸廓骨科滑移推斥。
-   - **皮下筋膜**（`fascia.ts`、`fasciaTracts.ts`）：基于包络外皮流形平滑内缩偏移的水密珠光筋膜鞘与骨筋膜室刚度场，并在肌肉间隙与外皮边界之间双向钳制以保持 `肌肉 < 筋膜 < 皮肤` 层级顺序，同步执行折痕舒缓与表面自碰撞隔离。
-   - **皮肤、参数化脂肪场与体素**（`fatDistribution.ts`、`skinEnvelope.ts`、`surfaceNets.ts`、`skin.ts`、`skinPresets.ts`、`skinSdf.ts`、`meshSdf.ts`、`skinMesh.ts`、`skinMeshVertexBindings.ts`、`skinZoneRules.ts`、`skinVoxelBinding.ts`、`skinBindingSmoothing.ts`、`skinWeightInspect.ts`、`voxelizer.ts`、`bodyWeight.ts`）：连续包络 + 解剖细节混合生成式外皮——采用进度曲线塑造高体脂（`100%..200%`）下自然圆润下垂的腹部脂垫（pannus）、立体的肱三头肌后外侧脂肪悬垂与远端前臂收束、以及相互独立隆起且保留饱满体量的双侧胸部乳房体积（通过胸骨中线凹槽与胸下皱襞粘连避免胸前中央突起成块）；躯干采用按 Y 轴单调重采样的水平切片表，低脂时融合肌肉浮雕并随 `fatRounding` 平滑轮廓；骨骼权重与体素绑定基于分支外皮 SDF 在 **5 个独立解剖区隔**内隔离并在关节环带做宽过渡羽化（含腋下胸壁支撑衰减与颈/锁骨严格门控），经 48 轮区隔内 Laplacian 扩散后采用 C0 软阈值（扣减第 5 权重）修剪前 4 骨骼，彻底消除高体型跨边缘权重跳变。
-   - **脂肪求解、自碰撞、双向拉伸耦合与步态**（`softBody.ts`、`xpbdFatSolver.ts`、`softBodyTopology.ts`、`skinStretchCoupling.ts`、`selfCollision.ts`、`webgpuSoftBody*.ts`、`legacySoftBody.ts`、`legacyFatSolver.ts`、`legacyWebGpuSoftBody*.ts`、`runCycle.ts`、`staticPoses.ts`、`skinDeformation.ts`）：XPBD（默认耦合强度 `0.80`、5 次约束迭代）与 Legacy 独立 CPU/WebGPU 求解路径；`skinStretchCoupling.ts` 基于 2 环活跃应变邻域提取执行交替前/后向 Gauss-Seidel 真皮膜 PBD 拉伸约束（J 型胶原锁定阈值 + 高脂滑动迁移率加权），联合皮肤应变对脂肪体素的牵引力将跨关节剧烈形变分散为自然的软组织滑移；`runCycle.ts` 引入肩肱节律，`staticPoses.ts` 提供独立静态极限检查姿势（`armUpBack`、`strideLeft`、`strideRight`、`armReachBack`、`customPhase`）；`selfCollision.ts` 提供实时胶囊体碰撞代理、脂肪凹陷形变、关节窝边界渐入防突跃平滑及姿态臀沟防张开钳制。
+1. **主解剖工作室 (`index.html` → `src/main.tsx` → `src/App.tsx` → `src/AppCore.tsx`)**
+   - 完整的交互式人体解剖与软组织塑形编辑器。
+   - 包含骨架装配、肌肉拓扑、皮肤截面环编辑、皮下脂肪球形画笔刚度喷涂、蒙皮权重检视及 7 组独立控制面板。
+   - 支持实时动画步态及 `poseCheck` 静态极限姿势检查，集成 `window.__somaEditor` 全局测试桥。
 
-## 模型构建与每帧数据流
+2. **动态奔跑测试场景 (`run.html` → `src/run.tsx` → `src/RunnerApp.tsx` → `src/AppCore.tsx`)**
+   - 奔跑动力学模拟场景，复用主编辑器状态与控制面板，注入 `RunnerViewport3D` 视口变体。
+   - 驱动角色沿椭圆跑道奔跑，实时模拟 XPBD 脂肪软组织惯性晃动、肩肱节律与地面阴影。
 
-1. **静态构建**：UI hooks / app 仅通过 `src/anatomy` 门面调用 `buildProportionalAnatomy` 与 `buildAnatomySnapshot`，内部依次完成骨架 → 219 块肌肉 → 45° A-pose 绑定姿势变换 → 筋膜沾黏折线与 `fatRounding` 平滑生成式外皮流形 → 脂肪体素 → 5 区隔隔离与 C0 软阈值外皮绑定 → 皮下筋膜的生成。
-2. **帧级物理步进**：React 挂载层通过 `src/scene` 门面调用 `stepAnatomyViewportFrame`，在奔跑或 `poseCheck` 静态极值检查下驱动骨骼姿态与肩肱节律、更新自碰撞胶囊体、步进肌肉主动发力收缩与骨科推斥、计算皮肤应变对脂肪体素的牵引力、步进 XPBD/Legacy 软体求解（WebGPU 优先 + CPU 回退）及各图层就地零堆分配更新（含活跃邻域 Gauss-Seidel 真皮膜耦合与折痕舒缓），并以 `simGeneration` 校验隔离异步重建竞争。
+3. **视觉与几何诊断台 (`visual.html` → `src/visual.tsx` → `src/VisualTestApp.tsx`)**
+   - 高性能单视口几何检视与渲染诊断台，解剖渲染速度相比完整编辑器提升显著。
+   - 支持图层隔离（`skin` / `cage` / `muscles` / `anatomy` / `fascia` / `skeleton` / `combined`）。
+   - 内置 15 组解剖局部特写镜头（`chestFront`、`kneeLeft`、`shoulderRight` 等）、60 帧步态相位冻结、双层透明度（皮肤/脂肪）控制及 `window.__somaVisual` 桥接。
 
-## 研究资料与约定
+4. **双视口对比测试台 (`compare.html` → `src/compare.tsx` → `src/ComparisonTestApp.tsx`)**
+   - 双视口 A/B 对照工作台，左右两侧共享底层解剖几何配置（体脂/肌量/骨架比例）。
+   - 左右视口可独立选择物理求解器（XPBD vs. Legacy）、软组织物理参数（柔软度、阻尼、耦合度）及外皮重建网格分辨率，相机方位角与俯仰角保持实时双向同步。
 
-- `research/anatomy/`：保存人体测量与 Z-Anatomy 基准指标；Z-Anatomy 仅用于 `0%` 基准。
-- 当前项目为纯客户端多入口 Vite 应用，无 HTTP 后端路由；前端可直接消费的公共接口契约见 `docs/simulation-api.md`。
+---
+
+## 二、系统分层与黑盒边界 (Layering & Black-Box Boundaries)
+
+```
+┌────────────────────────────────────────────────────────────────────────┐
+│ 1. 应用入口与外壳层 (App Shell & Page Apps)                             │
+│    AppCore.tsx, VisualTestApp.tsx, ComparisonTestApp.tsx               │
+└───────────────────┬────────────────────────────────────────────────────┘
+                    │ 消费状态与门面
+┌───────────────────▼────────────────────────────────────────────────────┐
+│ 2. 状态管理与测试桥 (Hooks & Bridges)                                   │
+│    useAnatomyEditorState, useEditorTestBridge, useVisualTestBridge     │
+└─────────┬───────────────────────────────────────────────────┬──────────┘
+          │ 驱动 UI 组件                                       │ 驱动视口
+┌─────────▼──────────────────────────────────┐ ┌──────────────▼───────────┐
+│ 3. 薄 UI 组件层 (Thin UI Components)       │ │ 4. React 视口包装器        │
+│    TopBar, ControlDock (7 个专用子面板)      │ │    Viewport3D,          │
+│    (Armature/Muscle/Skin/Paint/            │ │    RunnerViewport3D,    │
+│     Preview/PoseCheck/Inspect)             │ │    useViewportSceneMount│
+└────────────────────────────────────────────┘ └──────────────┬─────────────┘
+                                                              │ 仅通过门面通信
+┌─────────────────────────────────────────────────────────────▼──────────┐
+│ 5. Three.js 场景引擎公共门面 (src/scene/index.ts)                       │
+│    createAnatomyViewportScene, stepAnatomyViewportFrame,               │
+│    attachViewportPointerController, rebuild*Meshes, syncArmatureRuntime│
+└─────────────────────────────┬──────────────────────────────────────────┘
+                              │ 仅通过门面消费领域几何与物理模型
+┌─────────────────────────────▼──────────────────────────────────────────┐
+│ 6. 纯领域与物理计算引擎公共门面 (src/anatomy/index.ts)                   │
+│    buildProportionalAnatomy, buildAnatomySnapshot, clamp,              │
+│    calculateBodyWeightFromGeometry, resetFatSimBuffers, ...            │
+└────────────────────────────────────────────────────────────────────────┘
+```
+
+### 1. 应用外壳与状态层 (`src/AppCore.tsx`, `src/hooks/`)
+- `AppCore.tsx`：纯 UI 组合壳，组装编辑器核心工作流，串联 `useAnatomyEditorState`、`useGlobalEditorHotkeys` 与视口及控制坞。
+- `useAnatomyEditorState.ts`：编辑器状态中枢，负责比例平滑插值参数、分支拓扑、体型预设原子切换与防抖异步重建、静态姿势检查（`staticPose`）及组织稳定步进触发。
+- `useEditorTestBridge.ts` / `useVisualTestBridge.ts`：将状态与相机挂载至 `window.__somaEditor` / `window.__somaVisual`，提供给 CLI 工具和自动化脚本进行零刷新控制。
+
+### 2. 薄 UI 组件层 (`src/components/`)
+- 控制坞主容器 (`ControlDock.tsx`) 及 7 个领域专用子面板：
+  - `ControlDockPreview.tsx`：快速体型组合（瘦削、强壮、超重）与动画播放控制。
+  - `ControlDockPoseCheck.tsx`：静态极值姿势检查（举臂后伸、步态左右极值、前伸后摆等）、组织稳定步进与多图层显隐。
+  - `ControlDockArmature.tsx`：骨骼尺度与关节位置控制。
+  - `ControlDockMuscle.tsx`：肌肉形貌、截面半径调节与肌肉重置。
+  - `ControlDockSkin.tsx`：外皮截面环与对角半径调节。
+  - `ControlDockPaint.tsx`：脂肪体素球形刚度笔刷设置（半径、刚度增减、极性）。
+  - `ControlDockInspect.tsx`：蒙皮骨骼权重热力图与顶点着色检视。
+- 视口挂载辅助：`useViewportSceneMount.ts`（Three.js 上下文与生命周期）、`useViewportSyncEffects.ts`（图层参数同步）、`viewportSimLifecycle.ts`、`viewportInteractionHelpers.ts`、`viewportInspectHelpers.ts`。
+
+### 3. Three.js 场景引擎 (`src/scene/`)
+通过公共门面 `src/scene/index.ts` 对外输出，内部隔离渲染与交互逻辑：
+- **场景构建与材质** (`viewportSceneSetup.ts`, `viewportGizmos.ts`, `textures.ts`)：渲染器初始化、阴影、光照、地台、半透明软骨材质（`cartilageMat`）、gizmo 与相机。
+- **单帧物理步进主循环** (`viewportFrameStep.ts`, `frameRateTracker.ts`)：零堆分配的单帧步进主循环，统一调度奔跑轨迹计算、肩肱节律、静态姿势步进、组织稳定迭代、肌肉动力学收缩、XPBD/Legacy 软体求解及网格缓冲回写。
+- **用户交互与射线拾取** (`viewportPointerController.ts`, `viewportHandles.ts`, `blenderControls.ts`, `RunnerViewportControls.ts`, `touchNavigation.ts`)：支持 Blender 风格相机平移/旋转/缩放、移动端触控手势、控制点拖拽、画笔笔刷投射与顶点射线拾取。
+- **骨架与骨科几何** (`armatureGeometry.ts`, `osteologyBuilders.ts`, `syncArmatureRuntime.ts`)：生成包含股骨内外侧髁、胫骨平台/隆突/粗隆、盾形髌骨、半透明软骨帽与 C 形半月板的完整解剖级骨架网格。
+- **图层生命周期同步** (`viewportLayerSync.ts`)：在解剖结构变更时按需重建外皮、肌肉、筋膜、脂肪体素与手柄图层。
+
+### 4. 纯领域与物理计算引擎 (`src/anatomy/`)
+纯计算模块，无任何 DOM 或 React 依赖，公共 API 均汇集于 `src/anatomy/index.ts`：
+- **核心装配与数学工具** (`math.ts`, `anatomyBuilder.ts`, `bindPose.ts`, `types.ts`)：
+  - `evalProgressBlend`：C1 连续分段平滑插值曲线，支持骨骼尺度、肌肉体量与脂肪堆积在 `0% -> 10% -> 100% -> 150% -> 200%` 间的自然过度。
+  - `buildProportionalAnatomy` / `buildAnatomySnapshot`：生成解剖结构并统一转换至 45° A-pose 规范绑定姿势，一次性生成骨架、肌肉、生成式外皮流形、脂肪体素与筋膜鞘。
+- **骨骼与骨科 SDF** (`skeleton.ts`, `osteologySdf.ts`)：
+  - 定义 20 个关节与 19 根骨骼；生成胸廓、骨盆、肩胛骨、股骨髁与胫骨平台骨科 SDF；实现胸腹内脏空腔排空。
+- **肌肉系统与动力学** (`muscles.ts`, `muscleGeometry.ts`, `muscleSdf.ts`, `musclePhysics.ts`, `muscleDeformation.ts`, `muscleAxialParam.ts`, `musclePresets*.ts`)：
+  - 定义全身 219 块肌肉几何；基于双四元数（DQS）进行骨骼形变，结合肌肉激活程度计算主动向心收缩发力与膨起；多点骨科滑移推斥防止肌肉穿透骨骼。
+- **皮下筋膜系统** (`fascia.ts`, `fasciaTracts.ts`)：
+  - 基于包络外皮流形平滑内缩生成的珠光色水密筋膜网格；通过各解剖分区刚度场在肌肉与外皮之间维持严密的层级间距（`肌肉 < 筋膜 < 外皮`），并对深层折痕执行自碰撞舒缓。
+- **皮肤、脂肪场与体素化** (`skinEnvelope.ts`, `surfaceNets.ts`, `skin.ts`, `skinPresets.ts`, `skinMesh.ts`, `skinMeshVertexBindings.ts`, `skinZoneRules.ts`, `skinVoxelBinding.ts`, `skinBindingSmoothing.ts`, `voxelizer.ts`, `fatDistribution.ts`)：
+  - 基于 Surface Nets 的连续包络与解剖细节混合外皮，针对高体脂塑造自然的腹部悬垂脂垫（pannus）、三头肌后侧脂肪堆积与独立双侧胸部乳房体积（胸骨中线粘连凹槽与胸下皱襞）。
+  - **5 个独立解剖区隔**（躯干、左右臂、左右腿）严格隔离蒙皮权重与体素绑定；经 48 轮区隔内 Laplacian 扩散与 C0 软阈值修剪，彻底根除关节过度弯曲时的撕裂跳变。
+- **软组织求解器与耦合动力学** (`softBody.ts`, `xpbdFatSolver.ts`, `softBodyTopology.ts`, `skinStretchCoupling.ts`, `selfCollision.ts`, `webgpuSoftBody.ts`, `runCycle.ts`, `staticPoses.ts`)：
+  - 核心求解器采用基于扩展位置动力学（XPBD）的四面体/晶格弹性软体物理（默认耦合度 `0.80`，5 次约束迭代），支持 WebGPU 硬件加速与 CPU 自动回退。
+  - `skinStretchCoupling.ts` 基于 2 环活跃应变邻域执行交替 Gauss-Seidel 真皮膜 PBD 拉伸约束，将关节剧烈运动分散为平滑滑移。
+  - `selfCollision.ts` 提供胶囊体碰撞代理、脂肪凹陷与臀沟防撕裂钳制；`staticPoses.ts` 提供 7 组独立极限姿态评估。
+- **组织密度与体成分重量基准** (`bodyWeight.ts`, `anatomy.invariants.test.ts`)：
+  - 严格根据国际医学密度标准（骨骼 1850 kg/m³、肌肉 1060 kg/m³、脂肪 916 kg/m³）从三维几何体素中实时积分计算体成分重量。
+
+---
+
+## 三、模型构建与帧级数据流向 (Data Flow Pipeline)
+
+```
+[体型参数: fat, muscle, skeletonScale, fatRounding]
+                       │
+                       ▼
+         buildProportionalAnatomy()
+  ├── 骨架骨骼比例伸缩 (20 关节 / 19 骨骼)
+  ├── 219 块肌肉几何与预设尺度混合
+  └── 皮肤截面控制环变换
+                       │
+                       ▼
+           45° A-Pose 规范姿态绑定 (bindPose.ts)
+                       │
+                       ▼
+            buildAnatomySnapshot()
+  ├── 连续外皮包络与胸腹轮廓生成 (skinEnvelope.ts)
+  ├── 骨科空腔排空与脂肪体素化 (voxelizer.ts, fatDistribution.ts)
+  ├── Surface Nets 抽取水密外皮 (surfaceNets.ts, skinMesh.ts)
+  ├── 5 分区隔离骨骼权重与体素绑定 (skinMeshVertexBindings.ts)
+  ├── 珠光皮下筋膜鞘生成 (fascia.ts)
+  └── 几何真实体成分重积分 (bodyWeight.ts)
+                       │
+                       ▼
+       ┌──────────────────────────────┐
+       │     渲染与帧级模拟主循环      │
+       │ (stepAnatomyViewportFrame)   │
+       └──────────────┬───────────────┘
+                      │ 每帧执行 (零堆分配):
+                      ├─ 1. 计算步态曲线或静态极值姿势 (runCycle.ts / staticPoses.ts)
+                      ├─ 2. 骨骼双四元数蒙皮与肩肱节律驱动
+                      ├─ 3. 肌肉主动收缩膨起与骨科推斥 (musclePhysics.ts)
+                      ├─ 4. 自碰撞胶囊体与关节窝折痕舒缓 (selfCollision.ts)
+                      ├─ 5. 真皮膜应变邻域提取与脂肪拉伸耦合 (skinStretchCoupling.ts)
+                      ├─ 6. XPBD 软体求解 (WebGPU 优先 / CPU 回退)
+                      ├─ 7. 就地原地写回网格顶点缓冲 (无需 GC)
+                      └─ 8. 视口渲染着色与阴影绘制
+```
+
+---
+
+## 四、调试与工程工具体系 (Tooling & Diagnostics Infrastructure)
+
+项目配备了面向开发者与自动化 Agent 的高效调试与基准工具链，支持单次命令行调用完成精细化状态检视：
+
+1. **细粒度 CLI 检视工具 (`tools/inspect-sim.mjs`)**
+   - 专为人类与编码 Agent 设计的高效状态检视器。
+   - 单条命令可同时指定体型、静态姿势、举臂角度、图层显隐、皮肤/脂肪透明度、观察部位或相机轨道参数，并直接捕获渲染截图及返回状态 JSON：
+     ```bash
+     node tools/inspect-sim.mjs --pose armUpBack --arm-deg 135 --fat 1.5 --muscle 1.8 --skin-opacity 0.9 --region chestFront --hide skinMesh
+     ```
+   - 支持多角度举臂扫掠（`--arm-angles 0,45,90,135,180`），单次调用完成全套姿态评估。
+
+2. **CPU 性能基准测试 (`tools/perf-benchmark.ts`)**
+   - `npm run bench`：阶段级逐项剖析解剖构建（`buildAnatomySnapshot`）与帧级模拟（`stepAnatomyViewportFrame`）的耗时。
+   - 对骨架、肌肉网格、外皮生成、体素化、筋膜生成、XPBD 与 Legacy 求解器进行毫秒级性能测量。
+
+3. **视觉测试基准与 CI 截屏工具 (`tools/visual-inspector/`)**
+   - 本地基于 Playwright 的无头截屏诊断工具，自动加载 `/visual.html` 与主界面，输出各组织图层对照截图至 `.playwright-cli/`。
+
+4. **物理体成分漂移隔离网 (`tests/fixtures/body-weight-reference.json`, `src/anatomy/anatomy.invariants.test.ts`)**
+   - 执行 `npm test`：对网格各体型网格点进行体成分（骨骼/肌肉/脂肪）质量积分校验，漂移容差严格锁定在 8% 以内。
+   - 保护解剖形变算法调整时不发生物理质量失真漂移。
+
+---
+
+## 五、规范与边界守则 (Engineering Invariants)
+
+1. **单文件行数软上限**：核心代码库提倡模块细分，单文件建议控制在 500 行以内，绝对硬上限为 1200 行；超过上限的大型历史文件（如 `skinEnvelope.ts`）应优先拆分提取独立子模块。
+2. **零堆分配热路径**：`src/scene/viewportFrameStep.ts` 及各物理求解子循环严禁在单帧步进内分配临时数组或对象，一律通过预分配的 Scratch 缓冲原地更新。
+3. **测试约束**：遵照 `AGENTS.md` 规定，不随意编写非必要的单元测试，唯一维护的测试集为 `npm test` 对应的物理质量不变量网（`anatomy.invariants.test.ts`）。
+4. **文档同步**：代码结构或导出新增时，务必保持 `ARCHITECTURE.md`（系统宏观架构）与 `INDEX.md`（代码全景索引表）以及 `docs/` 下的指南实时同步。
