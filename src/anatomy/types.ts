@@ -37,7 +37,7 @@ export type BrushPolarity = 'paint' | 'reset' | 'smooth';
 
 export type CameraPreset = 'threeQuarter' | 'front' | 'right' | 'top';
 
-export type SkinInspectMode = 'heatmap' | 'zones' | 'dominant';
+export type SkinInspectMode = 'heatmap' | 'zones' | 'dominant' | 'fascia';
 
 export interface SkeletonJoint {
   id: string;

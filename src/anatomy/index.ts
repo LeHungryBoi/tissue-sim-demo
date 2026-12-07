@@ -63,9 +63,11 @@ export type { MuscleMeshData } from './muscleGeometry';
 
 export {
   computeInspectVertexColors,
+  FASCIA_TRACT_LEGEND,
   findClosestVertexInTriangle,
   formatBoneLabel,
   getVertexInspectInfo,
+  type FasciaTractLegendEntry,
   type VertexInspectInfo,
 } from './skinWeightInspect';
 

@@ -4,8 +4,38 @@
  * Outputs: Per-vertex colors, VertexInspectInfo, and formatted bone labels.
  * To change the bone/zone bindings being inspected, edit skinMeshVertexBindings.ts.
  */
+import { evaluateFasciaTractInfo } from './fasciaTracts';
 import { SKIN_ZONE_NAMES } from './skinMeshVertexBindings';
 import type { SkeletonBone, SkinInspectMode, UnifiedSkinMeshData, Vec3 } from './types';
+
+export interface FasciaTractLegendEntry {
+  id: string;
+  label: string;
+  hex: string;
+  rgb: readonly [number, number, number];
+}
+
+export const FASCIA_TRACT_LEGEND: readonly FasciaTractLegendEntry[] = [
+  { id: 'iliotibial_tract', label: 'IT Band', hex: '#f97316', rgb: [0.98, 0.45, 0.09] },
+  { id: 'thoracolumbar', label: 'Lower Back', hex: '#a855f7', rgb: [0.66, 0.33, 0.97] },
+  { id: 'linea_alba', label: 'Linea Alba', hex: '#22d3ee', rgb: [0.13, 0.83, 0.93] },
+  { id: 'clavipectoral', label: 'Sternal / Chest', hex: '#facc15', rgb: [0.98, 0.8, 0.08] },
+  { id: 'inguinal_iliac', label: 'Hip Rim / Inguinal', hex: '#34d399', rgb: [0.2, 0.83, 0.6] },
+  { id: 'crural_tibial', label: 'Shin / Crural', hex: '#38bdf8', rgb: [0.22, 0.74, 0.97] },
+  { id: 'brachial_septum', label: 'Arm Septum', hex: '#fb7185', rgb: [0.98, 0.44, 0.52] },
+];
+
+const FASCIA_TRACT_BY_ID = new Map<string, FasciaTractLegendEntry>(
+  FASCIA_TRACT_LEGEND.map((entry) => [entry.id, entry]),
+);
+
+function zoneIdToBranchId(zoneId: number): string | undefined {
+  if (zoneId >= 4 && zoneId <= 6) return 'skin_arm_L';
+  if (zoneId >= 7 && zoneId <= 9) return 'skin_arm_R';
+  if (zoneId >= 10 && zoneId <= 12) return 'skin_leg_L';
+  if (zoneId >= 13 && zoneId <= 15) return 'skin_leg_R';
+  return undefined;
+}
 
 export interface VertexInspectWeightEntry {
   boneIndex: number;
@@ -23,6 +53,10 @@ export interface VertexInspectInfo {
   selectedBoneLabel: string;
   selectedBoneWeight: number;
   weights: VertexInspectWeightEntry[];
+  fasciaTract: string;
+  fasciaTractLabel: string;
+  fasciaStrength: number;
+  fasciaStiffness: number;
 }
 
 export const SKIN_ZONE_COLORS: readonly [number, number, number][] = [
@@ -117,6 +151,34 @@ export function computeInspectVertexColors(
       colors[v * 3] = rgb[0];
       colors[v * 3 + 1] = rgb[1];
       colors[v * 3 + 2] = rgb[2];
+    }
+    return colors;
+  }
+
+  if (inspectMode === 'fascia') {
+    const rest = skinData.restPositions;
+    const baseR = 0.14;
+    const baseG = 0.16;
+    const baseB = 0.21;
+    const pt: Vec3 = [0, 0, 0];
+    for (let v = 0; v < vCount; v++) {
+      const v3 = v * 3;
+      pt[0] = rest[v3];
+      pt[1] = rest[v3 + 1];
+      pt[2] = rest[v3 + 2];
+      const info = evaluateFasciaTractInfo(pt, zoneIdToBranchId(zones[v] ?? 0));
+      const entry = FASCIA_TRACT_BY_ID.get(info.tract);
+      if (!entry || info.tractStrength <= 0.085) {
+        colors[v3] = baseR;
+        colors[v3 + 1] = baseG;
+        colors[v3 + 2] = baseB;
+      } else {
+        const t = Math.max(0, Math.min(1, (info.tractStrength - 0.08) / 0.84));
+        const blend = Math.pow(t, 0.72);
+        colors[v3] = baseR + (entry.rgb[0] - baseR) * blend;
+        colors[v3 + 1] = baseG + (entry.rgb[1] - baseG) * blend;
+        colors[v3 + 2] = baseB + (entry.rgb[2] - baseB) * blend;
+      }
     }
     return colors;
   }
@@ -218,18 +280,25 @@ export function getVertexInspectInfo(
   }
 
   const selBone = bones[selectedBoneIndex];
+  const restPos: Vec3 = [
+    skinData.restPositions[vertexIndex * 3],
+    skinData.restPositions[vertexIndex * 3 + 1],
+    skinData.restPositions[vertexIndex * 3 + 2],
+  ];
+  const fasciaInfo = evaluateFasciaTractInfo(restPos, zoneIdToBranchId(zoneId));
+  const fasciaEntry = FASCIA_TRACT_BY_ID.get(fasciaInfo.tract);
   return {
     vertexIndex,
     zoneId,
     zoneName,
-    restPos: [
-      skinData.restPositions[vertexIndex * 3],
-      skinData.restPositions[vertexIndex * 3 + 1],
-      skinData.restPositions[vertexIndex * 3 + 2],
-    ],
+    restPos,
     selectedBoneId: selBone ? selBone.id : `bone_${selectedBoneIndex}`,
     selectedBoneLabel: selBone ? formatBoneLabel(selBone.id) : `Bone ${selectedBoneIndex}`,
     selectedBoneWeight,
     weights,
+    fasciaTract: fasciaInfo.tract,
+    fasciaTractLabel: fasciaEntry ? fasciaEntry.label : 'General Investing Fascia',
+    fasciaStrength: fasciaInfo.tractStrength,
+    fasciaStiffness: fasciaInfo.stiffness,
   };
 }

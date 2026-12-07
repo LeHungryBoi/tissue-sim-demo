@@ -1,5 +1,6 @@
 import { Pause, Play } from 'lucide-react';
 import {
+  FASCIA_TRACT_LEGEND,
   formatBoneLabel,
   type SkeletonBone,
   type SkinInspectMode,
@@ -11,6 +12,7 @@ const INSPECT_MODES: { id: SkinInspectMode; label: string }[] = [
   { id: 'heatmap', label: 'Bone Weight' },
   { id: 'zones', label: 'Skin Zones' },
   { id: 'dominant', label: 'Dominant Bone' },
+  { id: 'fascia', label: 'Fascia Tracts' },
 ];
 
 export interface ControlDockInspectProps extends ControlDockProps {
@@ -129,6 +131,28 @@ export function ControlDockInspect({
         )}
       </div>
 
+      {/* Fascia Tracts Legend */}
+      {inspectMode === 'fascia' && (
+        <div
+          data-testid="fascia-tract-legend"
+          className="flex flex-wrap items-center gap-x-4 gap-y-1.5 px-3 py-1.5 rounded-md bg-[#13161c]/80 border border-white/8 text-[11px] text-slate-300"
+        >
+          {FASCIA_TRACT_LEGEND.map((item) => (
+            <span key={item.id} className="inline-flex items-center gap-1.5 whitespace-nowrap">
+              <span
+                className="w-2.5 h-2.5 rounded-xs shrink-0 border border-white/20"
+                style={{ backgroundColor: item.hex }}
+              />
+              {item.label}
+            </span>
+          ))}
+          <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-slate-400">
+            <span className="w-2.5 h-2.5 rounded-xs shrink-0 border border-white/15 bg-[#242936]" />
+            Base Fascia
+          </span>
+        </div>
+      )}
+
       {/* Selected Vertex Zone & Bone Weight Readout */}
       <div className="flex flex-wrap items-center justify-between gap-3 px-3 py-2 rounded-lg bg-[#13161c]/90 border border-white/8">
         {inspectedVertexInfo ? (
@@ -148,18 +172,32 @@ export function ControlDockInspect({
                 {inspectedVertexInfo.restPos[1].toFixed(2)},{' '}
                 {inspectedVertexInfo.restPos[2].toFixed(2)})m
               </span>
-              <span className="font-mono-num text-slate-200">
-                {inspectedVertexInfo.selectedBoneId}:{' '}
-                <strong
-                  className={
-                    inspectedVertexInfo.selectedBoneWeight > 0.001
-                      ? 'text-sky-300'
-                      : 'text-emerald-400'
-                  }
-                >
-                  {(inspectedVertexInfo.selectedBoneWeight * 100).toFixed(1)}%
-                </strong>
-              </span>
+              {inspectMode === 'fascia' ? (
+                <span className="font-mono-num text-slate-200">
+                  Tract:{' '}
+                  <strong className="text-cyan-300 font-semibold">
+                    {inspectedVertexInfo.fasciaTractLabel}
+                  </strong>{' '}
+                  <span className="text-slate-400">
+                    ({Math.round(inspectedVertexInfo.fasciaStrength * 100)}% · stiff{' '}
+                    {inspectedVertexInfo.fasciaStiffness.toFixed(2)} · boost +
+                    {(Math.max(0, inspectedVertexInfo.fasciaStiffness - 0.3) * 0.28).toFixed(2)})
+                  </span>
+                </span>
+              ) : (
+                <span className="font-mono-num text-slate-200">
+                  {inspectedVertexInfo.selectedBoneId}:{' '}
+                  <strong
+                    className={
+                      inspectedVertexInfo.selectedBoneWeight > 0.001
+                        ? 'text-sky-300'
+                        : 'text-emerald-400'
+                    }
+                  >
+                    {(inspectedVertexInfo.selectedBoneWeight * 100).toFixed(1)}%
+                  </strong>
+                </span>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-3">
@@ -184,7 +222,9 @@ export function ControlDockInspect({
           </>
         ) : (
           <p className="text-slate-400">
-            Click or tap any point on the 3D skin mesh to inspect its isolated skinning zone and top bone weights.
+            {inspectMode === 'fascia'
+              ? 'Click or tap any point on the 3D skin mesh to see its fascia tract, strength, and current XPBD stiffness boost. Brighter = stronger tract.'
+              : 'Click or tap any point on the 3D skin mesh to inspect its isolated skinning zone and top bone weights.'}
           </p>
         )}
       </div>
