@@ -1,12 +1,15 @@
+import { useState } from 'react';
 import { useAnatomyEditorState } from './hooks/useAnatomyEditorState';
 import { useEditorTestBridge } from './hooks/useEditorTestBridge';
 import { useGlobalEditorHotkeys } from './hooks/useGlobalEditorHotkeys';
 import { ControlDock } from './components/ControlDock';
 import { TopBar } from './components/TopBar';
-import type { ViewportComponent } from './components/viewportTypes';
+import type { FatComputeBackend, ViewportComponent } from './components/viewportTypes';
 
 export default function AppCore({ Viewport }: { Viewport: ViewportComponent }) {
   const s = useAnatomyEditorState();
+  const [fps, setFps] = useState<number | null>(null);
+  const [computeBackend, setComputeBackend] = useState<FatComputeBackend>('checking');
 
   useGlobalEditorHotkeys({
     mode: s.mode,
@@ -83,6 +86,8 @@ export default function AppCore({ Viewport }: { Viewport: ViewportComponent }) {
         onRebuildVoxels={() => s.rebuildVoxels()}
         voxelCount={s.voxelStats.count}
         bodyWeight={s.bodyWeight}
+        fps={fps}
+        computeBackend={computeBackend}
       />
 
       <Viewport
@@ -127,6 +132,8 @@ export default function AppCore({ Viewport }: { Viewport: ViewportComponent }) {
         onDragEnd={() => s.rebuildVoxels()}
         onBrushPainted={s.handleBrushPainted}
         onWheelAdjust={s.handleWheelAdjust}
+        onFpsChange={setFps}
+        onComputeBackendChange={setComputeBackend}
       />
 
       <ControlDock

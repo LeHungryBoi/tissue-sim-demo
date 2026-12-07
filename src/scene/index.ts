@@ -6,6 +6,7 @@
  */
 
 export type { BlenderViewportControls } from './blenderControls';
+export { FrameRateTracker } from './frameRateTracker';
 export type { RunnerViewportControls } from './RunnerViewportControls';
 export { syncArmatureRuntime } from './syncArmatureRuntime';
 export { createFrameStepScratch, stepAnatomyViewportFrame } from './viewportFrameStep';

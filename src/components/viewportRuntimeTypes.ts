@@ -93,6 +93,7 @@ export interface AnatomyViewportSceneRuntime {
   legacyWebGpuSimulation: Promise<LegacyWebGpuFatSimulation | null>;
   webGpuFailed: boolean;
   legacyWebGpuFailed: boolean;
+  resolvedComputeBackend?: 'webgpu' | 'cpu';
   activeFatSolver: FatSolverMode;
   simGeneration: number;
   runPhase: number;

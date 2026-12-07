@@ -5,10 +5,11 @@ import {
   attachViewportPointerController,
   createAnatomyViewportScene,
   createFrameStepScratch,
+  FrameRateTracker,
   stepAnatomyViewportFrame,
 } from '../scene';
 import type { AnatomyViewportSceneRuntime, ViewportVariant } from '../components/viewportRuntimeTypes';
-import type { Viewport3DProps } from '../components/viewportTypes';
+import type { FatComputeBackend, Viewport3DProps } from '../components/viewportTypes';
 import { detectSoftwareGl } from './viewportUtils';
 
 interface UseViewportSceneMountOptions {
@@ -38,6 +39,13 @@ export function useViewportSceneMount({
 
     const isSoftwareGl = detectSoftwareGl();
     const scratch = createFrameStepScratch();
+    const fpsTracker = new FrameRateTracker({ windowMs: 500, idleTimeoutMs: 1100 });
+    let lastReportedBackend: FatComputeBackend | null = null;
+    const reportBackend = (next: FatComputeBackend) => {
+      if (disposed || next === lastReportedBackend) return;
+      lastReportedBackend = next;
+      propsRef.current.onComputeBackendChange?.(next);
+    };
     let frameId = 0;
     let renderBusy = false;
     let renderDirty = false;
@@ -100,6 +108,16 @@ export function useViewportSceneMount({
           }
           setup.runtime.renderer.render(setup.runtime.scene, setup.runtime.camera);
 
+          const frameEnd = performance.now();
+          fpsTracker.recordFrame(frameEnd);
+          if (fpsTracker.shouldNotify(frameEnd, 400)) {
+            propsRef.current.onFpsChange?.(fpsTracker.getFps(frameEnd));
+            fpsTracker.markNotified(frameEnd);
+          }
+          if (setup.runtime.resolvedComputeBackend) {
+            reportBackend(setup.runtime.resolvedComputeBackend);
+          }
+
           const p = propsRef.current;
           const keepRunning =
             (p.runSettings.playing &&
@@ -147,6 +165,25 @@ export function useViewportSceneMount({
       onContextRestored: () => setContextLost(false),
     });
     sceneRefs.current = setup.runtime;
+    reportBackend('checking');
+    const initialGpuPromise =
+      propsRef.current.fatSolver === 'legacy'
+        ? setup.runtime.legacyWebGpuSimulation
+        : setup.runtime.webGpuSimulation;
+    void initialGpuPromise.then((sim) => {
+      if (!setup.runtime.resolvedComputeBackend) {
+        reportBackend(sim ? 'webgpu' : 'cpu');
+      }
+    });
+
+    const idleTimer = window.setInterval(() => {
+      if (disposed) return;
+      const now = performance.now();
+      if (fpsTracker.shouldNotify(now, 400)) {
+        propsRef.current.onFpsChange?.(fpsTracker.getFps(now));
+        fpsTracker.markNotified(now);
+      }
+    }, 1000);
 
     const detachPointer = attachViewportPointerController(setup.runtime, {
       getProps: () => propsRef.current,
@@ -181,6 +218,7 @@ export function useViewportSceneMount({
       disposed = true;
       cancelAnimationFrame(frameId);
       clearTimeout(frameId);
+      clearInterval(idleTimer);
       window.removeEventListener('resize', onResize);
       detachPointer();
       setup.dispose();

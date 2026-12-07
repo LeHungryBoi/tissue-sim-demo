@@ -27,6 +27,8 @@ import type {
   WheelTarget,
 } from '../anatomy';
 
+export type FatComputeBackend = 'webgpu' | 'cpu' | 'checking';
+
 export interface ViewportHandle {
   setCameraPreset: (preset: CameraPreset) => void;
   setCameraAzimuth?: (degrees: number) => void;
@@ -97,6 +99,8 @@ export interface Viewport3DProps {
   onDragEnd: () => void;
   onBrushPainted: () => void;
   onWheelAdjust: (target: WheelTarget, deltaSign: number) => void;
+  onFpsChange?: (fps: number | null) => void;
+  onComputeBackendChange?: (backend: FatComputeBackend) => void;
 }
 
 export type ViewportComponent = ForwardRefExoticComponent<

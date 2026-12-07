@@ -265,6 +265,7 @@ export async function stepAnatomyViewportFrame({
     );
     maxDisp = result.maxDisp;
     if (result.webGpuFailed) sr.legacyWebGpuFailed = true;
+    sr.resolvedComputeBackend = backend && !result.webGpuFailed ? 'webgpu' : 'cpu';
   } else {
     const backend = sr.webGpuFailed ? null : await sr.webGpuSimulation;
     if (
@@ -297,6 +298,7 @@ export async function stepAnatomyViewportFrame({
     );
     maxDisp = result.maxDisp;
     if (result.webGpuFailed) sr.webGpuFailed = true;
+    sr.resolvedComputeBackend = backend && !result.webGpuFailed ? 'webgpu' : 'cpu';
   }
 
   if (isDisposed() || sr.simGeneration !== frameSimGen || getProps().voxels !== frameVoxels) {
