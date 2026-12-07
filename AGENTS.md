@@ -6,8 +6,8 @@ Instructions and engineering guidelines for coding agents working in this reposi
 - Reference in `/research/`.
 - [Image Reference](research/ImageReference/) doesn't scale up beyond 80%, artistic generalization still required.
 
-## Curent strategy
-- 
+## Project Index
+- maintain `INDEX.
 
 ### Debug Tool
 - Tool should be friendly to both human AND AGENTS.
