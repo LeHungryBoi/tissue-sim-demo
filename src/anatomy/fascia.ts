@@ -576,7 +576,7 @@ export function deformFasciaMesh(
     outPositions[v3 + 2] = wz;
   }
 
-  applySkinMembraneStretchCoupling(fasciaData, outPositions, 22);
+  applySkinMembraneStretchCoupling(fasciaData, outPositions, 12);
 
   if (fasciaData.skinZones) {
     applySurfaceCreaseAndSelfCollision(
@@ -589,7 +589,7 @@ export function deformFasciaMesh(
     );
   }
 
-  applySkinMembraneStretchCoupling(fasciaData, outPositions, 14);
+  applySkinMembraneStretchCoupling(fasciaData, outPositions, 8);
 
   computeVertexNormalsFast(outPositions, indices, outNormals);
 }
