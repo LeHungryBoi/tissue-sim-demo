@@ -370,22 +370,45 @@ export function ControlDockPoseCheck(props: PoseCheckDockProps) {
           </label>
 
           {fatSolver !== 'legacy' ? (
-            <label className="flex items-center gap-1.5 text-slate-200 whitespace-nowrap">
-              <span>Coupling</span>
-              <input
-                type="range"
-                aria-label="Tissue Coupling"
-                min={0}
-                max={1}
-                step={0.05}
-                value={fatPhysics.coupling}
-                onChange={(e) => onUpdateFatPhysics({ coupling: parseFloat(e.target.value) })}
-                className="studio-slider w-14"
-              />
-              <span className="font-mono-num text-slate-400 w-8 text-right">
-                {Math.round(fatPhysics.coupling * 100)}%
-              </span>
-            </label>
+            <>
+              <label className="flex items-center gap-1.5 text-slate-200 whitespace-nowrap">
+                <span>Coupling</span>
+                <input
+                  type="range"
+                  aria-label="Tissue Coupling"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={fatPhysics.coupling}
+                  onChange={(e) => onUpdateFatPhysics({ coupling: parseFloat(e.target.value) })}
+                  className="studio-slider w-14"
+                />
+                <span className="font-mono-num text-slate-400 w-8 text-right">
+                  {Math.round(fatPhysics.coupling * 100)}%
+                </span>
+              </label>
+              <label
+                className="flex items-center gap-1.5 text-slate-200 whitespace-nowrap"
+                title="Fascial tract stiffness bias over aponeurotic bands (0% = off, 120% = tight)"
+              >
+                <span>Fascia</span>
+                <input
+                  type="range"
+                  aria-label="Fascia Stiffness"
+                  min={0}
+                  max={1.2}
+                  step={0.05}
+                  value={fatPhysics.fasciaStiffness}
+                  onChange={(e) =>
+                    onUpdateFatPhysics({ fasciaStiffness: parseFloat(e.target.value) })
+                  }
+                  className="studio-slider w-14"
+                />
+                <span className="font-mono-num text-slate-400 w-9 text-right">
+                  {Math.round(fatPhysics.fasciaStiffness * 100)}%
+                </span>
+              </label>
+            </>
           ) : (
             <label className="flex items-center gap-1.5 text-slate-200 whitespace-nowrap">
               <span>Bulge</span>

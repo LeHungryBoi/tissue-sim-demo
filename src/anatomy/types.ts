@@ -266,6 +266,8 @@ export interface FatPhysicsSettings {
   damping: number;
   /** XPBD tissue connectivity strength for stretch, shear and volume constraints (0.0 .. 1.0) */
   coupling: number;
+  /** Fascial tract stiffness bias multiplier applied over aponeurotic bands (0.0 .. 1.2) */
+  fasciaStiffness: number;
 }
 
 export interface PokeSettings {

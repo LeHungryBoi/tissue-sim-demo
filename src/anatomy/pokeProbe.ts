@@ -12,6 +12,7 @@ export const DEFAULT_FAT_PHYSICS: FatPhysicsSettings = {
   softness: 1.4,
   damping: 0.9,
   coupling: 0.80,
+  fasciaStiffness: 0.55,
 };
 
 /**

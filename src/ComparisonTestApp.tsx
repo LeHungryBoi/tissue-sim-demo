@@ -67,6 +67,7 @@ function makeInitialSettings(solver: FatSolverMode): SideSettings {
     softness: DEFAULT_FAT_PHYSICS.softness,
     damping: DEFAULT_FAT_PHYSICS.damping,
     coupling: DEFAULT_FAT_PHYSICS.coupling,
+    fasciaStiffness: DEFAULT_FAT_PHYSICS.fasciaStiffness,
     quality: 'standard',
     smoothing: 10,
     muscleRelief: true,
@@ -155,7 +156,8 @@ function ComparisonSide({
     softness: settings.softness,
     damping: settings.damping,
     coupling: settings.coupling,
-  }), [settings.softness, settings.damping, settings.coupling]);
+    fasciaStiffness: settings.fasciaStiffness,
+  }), [settings.softness, settings.damping, settings.coupling, settings.fasciaStiffness]);
 
   const poke = useMemo<PokeSettings>(() => ({ preset: 'none', force: 0.058 }), []);
   const brush = useMemo<BrushSettings>(() => ({

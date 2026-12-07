@@ -18,6 +18,7 @@ export const DEFAULT_LEGACY_FAT_PHYSICS: LegacyFatPhysicsSettings = {
   softness: 1.4,
   damping: 0.9,
   coupling: 1.0,
+  fasciaStiffness: 0.55,
   bulge: 0.75,
 };
 

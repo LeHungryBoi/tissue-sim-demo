@@ -17,6 +17,7 @@ struct Params {
   pokeActive: f32, pokeRadius: f32, pokeRSq: f32, pokeDepth: f32,
   pokeWorldPos: vec4<f32>, pokeDir: vec4<f32>,
   running: f32, firstFrame: f32, count: f32, muscleCount: f32,
+  fasciaBiasScale: f32, fasciaClampScale: f32, _pad0: f32, _pad1: f32,
 };
 struct AnchorState {
   world: vec4<f32>, normal: vec4<f32>, prevPos: vec4<f32>,
@@ -111,7 +112,7 @@ fn integrate(@builtin(global_invocation_id) gid: vec3<u32>) {
   let vd = voxelData[i * 4u];
   let baseStiff = voxelData[i * 4u + 1u].w;
   let fasciaStiff = voxelData[i * 4u + 3u].y;
-  let stiff = clamp(baseStiff + max(0.0, fasciaStiff - 0.30) * 0.55, 0.0, 0.96);
+  let stiff = clamp(baseStiff + max(0.0, fasciaStiff - 0.30) * params.fasciaBiasScale, 0.0, 0.96);
   let acceleration = anchors[i].accel.xyz;
   let compliance = (1.0 - stiff * 0.88) * params.jiggleScale;
   let omega = ((28.0 + stiff * 48.0) / sqrt(0.55 + 0.45 * params.softScale)) * (1.0 - 0.18 * params.couplingStrength);
@@ -390,7 +391,7 @@ fn finish(@builtin(global_invocation_id) gid: vec3<u32>) {
   let minProj = -max(0.003, floorClear * 0.72);
   if (nProj < minProj) { disp += (minProj - nProj) * normal; }
   let fasciaBias = max(0.0, coupling.y - 0.30);
-  let stiffness = clamp(voxelData[i * 4u + 1u].w + fasciaBias * 0.50, 0.0, 0.96);
+  let stiffness = clamp(voxelData[i * 4u + 1u].w + fasciaBias * params.fasciaClampScale, 0.0, 0.96);
   let stiffnessRetention = 1.0 - stiffness * 0.85;
   let reachScale = max(0.4 * min(1.0, params.softScale / 0.25), params.jiggleScale);
   let maxDisp = min(

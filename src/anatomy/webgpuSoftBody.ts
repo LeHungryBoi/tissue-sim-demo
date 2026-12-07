@@ -103,7 +103,7 @@ class WebGpuFatSimulationImpl implements WebGpuFatSimulation {
     const tetraCount = sim.tetrahedra.length / 4;
     const lambdaCount = edgeCount * 2 + tetraCount * 2;
     const initialLambdas = new Float32Array(Math.max(1, lambdaCount));
-    this.paramsBuffer = create(96, usage.UNIFORM | usage.COPY_DST);
+    this.paramsBuffer = create(112, usage.UNIFORM | usage.COPY_DST);
     this.voxelBuffer = create(voxelData.byteLength, storageCopy);
     // Reserve space after bone matrices for up to 256 live muscle coupling vec4s (covers all 219 muscles)
     this.boneMatrixBuffer = create(Math.max(64, boneCount * 64 + 256 * 16), storageCopy);
@@ -187,7 +187,7 @@ class WebGpuFatSimulationImpl implements WebGpuFatSimulation {
     const subSteps = 2;
     const solverIterations = 5;
     const mCount = muscleSim ? Math.min(256, muscleSim.muscleCount) : 0;
-    const params = new Float32Array(24);
+    const params = new Float32Array(28);
     params[0] = dt;
     params[1] = 1 / dt;
     params[2] = dt / subSteps;
@@ -209,6 +209,12 @@ class WebGpuFatSimulationImpl implements WebGpuFatSimulation {
     params[21] = sim.hasPrevFrame ? 0 : 1;
     params[22] = this.count;
     params[23] = mCount;
+    const fasciaBiasScale = Math.max(
+      0,
+      Math.min(1.5, fatPhysics.fasciaStiffness ?? DEFAULT_FAT_PHYSICS.fasciaStiffness),
+    );
+    params[24] = fasciaBiasScale;
+    params[25] = fasciaBiasScale * 0.9;
     this.device.queue.writeBuffer(this.paramsBuffer, 0, params);
     this.device.queue.writeBuffer(this.boneMatrixBuffer, 0, boneSkinMatrices);
     if (muscleSim && mCount > 0) {

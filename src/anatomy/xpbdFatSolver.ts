@@ -21,6 +21,7 @@ export function integrateViscoelasticVoxels(
   running: boolean,
   poke: ActivePokeInput | null,
   muscleSim: MuscleSimBuffers | null,
+  fasciaBiasScale = 0.55,
 ): void {
   const n = voxels.length;
   const pokeActive = Boolean(poke && poke.active && poke.depth > 0.0005);
@@ -31,7 +32,7 @@ export function integrateViscoelasticVoxels(
     const fv = voxels[i];
     const i3 = i * 3;
     const fasciaBias = Math.max(0, (fv.fasciaStiffness ?? 0.30) - 0.30);
-    const stiff = clamp(fv.stiffness + fasciaBias * 0.55, 0, 0.96);
+    const stiff = clamp(fv.stiffness + fasciaBias * fasciaBiasScale, 0, 0.96);
     const compliance = (1.0 - stiff * 0.88) * jScale;
     const thicknessNorm = Math.min(1.0, Math.max(0.0, (fv.muscleDist - 0.004) / 0.11));
     // Thick subcutaneous fat relies on XPBD volume/stretch + skin tension rather than rigid bone anchors

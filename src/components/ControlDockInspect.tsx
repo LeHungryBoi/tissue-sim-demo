@@ -37,6 +37,8 @@ export function ControlDockInspect({
   inspectedVertexInfo,
   runSettings,
   onUpdateRunSettings,
+  fatPhysics,
+  onUpdateFatPhysics,
 }: ControlDockInspectProps) {
   return (
     <div className="space-y-2.5 text-xs">
@@ -131,25 +133,48 @@ export function ControlDockInspect({
         )}
       </div>
 
-      {/* Fascia Tracts Legend */}
+      {/* Fascia Tracts Legend + Live Stiffness Bias Control */}
       {inspectMode === 'fascia' && (
         <div
           data-testid="fascia-tract-legend"
-          className="flex flex-wrap items-center gap-x-4 gap-y-1.5 px-3 py-1.5 rounded-md bg-[#13161c]/80 border border-white/8 text-[11px] text-slate-300"
+          className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 px-3 py-1.5 rounded-md bg-[#13161c]/80 border border-white/8 text-[11px] text-slate-300"
         >
-          {FASCIA_TRACT_LEGEND.map((item) => (
-            <span key={item.id} className="inline-flex items-center gap-1.5 whitespace-nowrap">
-              <span
-                className="w-2.5 h-2.5 rounded-xs shrink-0 border border-white/20"
-                style={{ backgroundColor: item.hex }}
-              />
-              {item.label}
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            {FASCIA_TRACT_LEGEND.map((item) => (
+              <span key={item.id} className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                <span
+                  className="w-2.5 h-2.5 rounded-xs shrink-0 border border-white/20"
+                  style={{ backgroundColor: item.hex }}
+                />
+                {item.label}
+              </span>
+            ))}
+            <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-slate-400">
+              <span className="w-2.5 h-2.5 rounded-xs shrink-0 border border-white/15 bg-[#242936]" />
+              Base Fascia
             </span>
-          ))}
-          <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-slate-400">
-            <span className="w-2.5 h-2.5 rounded-xs shrink-0 border border-white/15 bg-[#242936]" />
-            Base Fascia
-          </span>
+          </div>
+          <label
+            className="flex items-center gap-2 text-slate-200 whitespace-nowrap border-l border-white/10 pl-3"
+            title="Fascial tract stiffness bias multiplier (0% = off, 28% = original, 55% = default, 120% = tight)"
+          >
+            <span>Fascia Stiffness</span>
+            <input
+              type="range"
+              aria-label="Fascia Stiffness"
+              min={0}
+              max={1.2}
+              step={0.05}
+              value={fatPhysics.fasciaStiffness}
+              onChange={(e) =>
+                onUpdateFatPhysics({ fasciaStiffness: parseFloat(e.target.value) })
+              }
+              className="studio-slider w-20"
+            />
+            <span className="font-mono-num text-cyan-300 w-9 text-right">
+              {Math.round(fatPhysics.fasciaStiffness * 100)}%
+            </span>
+          </label>
         </div>
       )}
 
@@ -181,7 +206,11 @@ export function ControlDockInspect({
                   <span className="text-slate-400">
                     ({Math.round(inspectedVertexInfo.fasciaStrength * 100)}% · stiff{' '}
                     {inspectedVertexInfo.fasciaStiffness.toFixed(2)} · boost +
-                    {(Math.max(0, inspectedVertexInfo.fasciaStiffness - 0.3) * 0.55).toFixed(2)})
+                    {(
+                      Math.max(0, inspectedVertexInfo.fasciaStiffness - 0.3) *
+                      fatPhysics.fasciaStiffness
+                    ).toFixed(2)}
+                    )
                   </span>
                 </span>
               ) : (

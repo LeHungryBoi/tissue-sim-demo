@@ -268,6 +268,8 @@ export function stepFatSimulation(
   const softScale = clamp(fatPhysics.softness, 0, 4.0);
   const dampRatioBase = clamp(fatPhysics.damping, 0.05, 1.6);
   const couplingStrength = clamp(fatPhysics.coupling, 0, 1);
+  const fasciaBiasScale = clamp(fatPhysics.fasciaStiffness ?? DEFAULT_FAT_PHYSICS.fasciaStiffness, 0, 1.5);
+  const fasciaClampScale = fasciaBiasScale * 0.9;
   const jScale = Math.max(0, jiggleScale) * softScale;
   const firstFrame = !sim.hasPrevFrame;
   const dqBoneCount = updateFatDqBones(boneSkinMatrices);
@@ -422,7 +424,7 @@ export function stepFatSimulation(
   // Stage 2: Sub-stepped viscoelastic response, body self-collision contact & XPBD constraints
   for (let s = 0; s < subSteps; s++) {
     integrateViscoelasticVoxels(
-      sim, voxels, subDt, softScale, dampRatioBase, couplingStrength, jScale, running, poke, muscleSim,
+      sim, voxels, subDt, softScale, dampRatioBase, couplingStrength, jScale, running, poke, muscleSim, fasciaBiasScale,
     );
     if (selfCollision) {
       resolveFatVoxelSelfCollisions(selfCollision, sim, voxels, 0.72);
@@ -458,7 +460,7 @@ export function stepFatSimulation(
     }
 
     const fasciaBias = Math.max(0, (fv.fasciaStiffness ?? 0.30) - 0.30);
-    const effStiff = clamp(fv.stiffness + fasciaBias * 0.50, 0, 0.96);
+    const effStiff = clamp(fv.stiffness + fasciaBias * fasciaClampScale, 0, 0.96);
     const stiffnessRetention = 1.0 - effStiff * 0.85;
     const reachScale = Math.max(0.4 * Math.min(1, softScale / 0.25), jScale);
     const localMaxDisp = Math.min(0.150, Math.min(0.145, 0.006 + fv.muscleDist * 1.25) * reachScale * stiffnessRetention);
