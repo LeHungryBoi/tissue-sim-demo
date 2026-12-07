@@ -153,6 +153,7 @@ export default function AppCore({ Viewport }: { Viewport: ViewportComponent }) {
         onChangeMuscleMass={s.handleChangeMuscleMass}
         skeletonScale={s.skeletonScale}
         onChangeSkeletonScale={s.handleChangeSkeletonScale}
+        onApplyBodyPreset={s.handleApplyBodyPreset}
         layers={s.layers}
         onToggleLayer={s.handleToggleLayer}
         onCameraPreset={s.handleCameraPreset}

@@ -4,7 +4,7 @@
  * Outputs: SkinBranch[] with SkinRing control points for the skin cage.
  * To change how rings are turned into a cage, edit skinCage.ts; not this file.
  */
-import { computeDefaultDiagRadii } from './math';
+import { computeDefaultDiagRadii, evalProgressBlend } from './math';
 import {
   computeSkeletonFrameParams,
   getArmAxisOffsetX,
@@ -53,8 +53,21 @@ function withDiagRing(
 }
 
 /**
+ * Shared progress-blended waist anterior fat radius helper (used by both skinPresets and inferAnatomyParams).
+ */
+export function evalWaistFatFrontDelta(bodyFat: number): number {
+  return evalProgressBlend(bodyFat, [
+    [0.0, 0.044 * 0.62],
+    [0.10, 0.044],
+    [1.0, 0.044 * 2.062 + 0.056 * 1.062],
+    [1.50, 0.044 * 2.652 + 0.054 * 1.652],
+    [2.0, 0.044 * 3.242 + 0.049 * 2.242],
+  ]);
+}
+
+/**
  * Anatomically proportioned outer skin envelope rings calibrated to Z-Anatomy at 0%
- * and artistically generalized up to 200% bodyFat & muscleMass.
+ * and artistically generalized via progress-blended scaling up to 200% bodyFat & muscleMass.
  */
 export function createDefaultSkinBranches(
   bodyFat = 0.10,
@@ -62,13 +75,14 @@ export function createDefaultSkinBranches(
   skeletonScale = 1.0,
   fatRounding = 0.85,
 ): SkinBranch[] {
-  const f = mapBodyFatToFactor(bodyFat);
+  const bf = Math.min(2.0, Math.max(0.0, bodyFat));
+  const f = mapBodyFatToFactor(bf);
   const mDelta = mapMuscleMassToDelta(muscleMass);
-  const frame = computeSkeletonFrameParams(bodyFat, muscleMass, skeletonScale);
+  const frame = computeSkeletonFrameParams(bf, muscleMass, skeletonScale);
 
   const fatExtra = frame.fatExtra;
   const musShift = frame.musShift;
-  const fatCover = Math.min(1, Math.max(0, (bodyFat - 0.10) / 0.55));
+  const fatCover = Math.min(1, Math.max(0, (bf - 0.10) / 0.55));
   const roundWeight = fatCover * Math.min(1, Math.max(0, fatRounding));
   // As adipose tissue increases, fat rounds over sharp muscular shelves without losing baseline girth
   const mRelief = 1.0 - roundWeight * 0.72;
@@ -79,6 +93,74 @@ export function createDefaultSkinBranches(
   const skX = frame.skeletonScale;
   const skZ = 1.0 + frameDelta * 0.52;
   const skLimbR = 1.0 + frameDelta * 0.24;
+
+  // Progress-blended torso adipose distribution for 100% -> 150% -> 200% anatomical shape
+  const bellyDropY = evalProgressBlend(bf, [
+    [0.0, 0.0],
+    [0.10, 0.0],
+    [1.0, 0.004],
+    [1.50, 0.012],
+    [2.0, 0.022],
+  ]);
+  const bellyFrontAdd = evalProgressBlend(bf, [
+    [0.0, 0.040 * 0.62],
+    [0.10, 0.040],
+    [1.0, 0.040 * 2.062 + 0.068 * 1.062],
+    [1.50, 0.040 * 2.652 + 0.075 * 1.652],
+    [2.0, 0.040 * 3.242 + 0.080 * 2.242],
+  ]);
+  const bellySideAdd = evalProgressBlend(bf, [
+    [0.0, 0.025 * 0.62],
+    [0.10, 0.025],
+    [1.0, 0.025 * 2.062 + 0.042 * 1.062],
+    [1.50, 0.025 * 2.652 + 0.048 * 1.652],
+    [2.0, 0.025 * 3.242 + 0.052 * 2.242],
+  ]);
+  const waistFrontAdd = evalWaistFatFrontDelta(bf);
+  const waistSideAdd = evalProgressBlend(bf, [
+    [0.0, 0.023 * 0.62],
+    [0.10, 0.023],
+    [1.0, 0.023 * 2.062 + 0.032 * 1.062],
+    [1.50, 0.023 * 2.652 + 0.039 * 1.652],
+    [2.0, 0.023 * 3.242 + 0.044 * 2.242],
+  ]);
+  const upperWaistFrontAdd = evalProgressBlend(bf, [
+    [0.0, 0.036 * 0.62],
+    [0.10, 0.036],
+    [1.0, 0.036 * 2.062 + 0.040 * 1.062],
+    [1.50, 0.036 * 2.652 + 0.036 * 1.652],
+    [2.0, 0.036 * 3.242 + 0.032 * 2.242],
+  ]);
+  // Restrain midline sternal chest[0]/upperChest[0] while bilateral pectoral mounds in skinEnvelope provide full side-by-side chest size
+  const sternumFrontAdd = evalProgressBlend(bf, [
+    [0.0, 0.032 * 0.62],
+    [0.10, 0.032],
+    [1.0, 0.032 * 2.062 + 0.020 * 1.062],
+    [1.50, 0.032 * 2.652 + 0.017 * 1.652],
+    [2.0, 0.032 * 3.242 + 0.014 * 2.242],
+  ]);
+  const upperSternumFrontAdd = evalProgressBlend(bf, [
+    [0.0, 0.024 * 0.62],
+    [0.10, 0.024],
+    [1.0, 0.024 * 2.062 + 0.016 * 1.062],
+    [1.50, 0.024 * 2.652 + 0.014 * 1.652],
+    [2.0, 0.024 * 3.242 + 0.012 * 2.242],
+  ]);
+
+  // Progress-blended arm adipose distribution: rich proximal triceps/posterior fullness, artistic forearm taper
+  const armHighFatT = evalProgressBlend(bf, [
+    [0.0, 0.0],
+    [0.10, 0.0],
+    [1.0, 0.35],
+    [1.50, 0.72],
+    [2.0, 1.0],
+  ]);
+  const armProxFat = fatExtra * (1.0 - armHighFatT * 0.14);
+  const armTricepsFat = fatExtra * (1.0 + armHighFatT * 0.34);
+  const armElbowFat = fatExtra * (1.0 - armHighFatT * 0.28);
+  const armForearmFat = fatExtra * (1.0 - armHighFatT * 0.32);
+
+  const bellyDiagBoost = 1.0 + armHighFatT * 0.07;
 
   const torso: SkinBranch = {
     id: 'skin_torso',
@@ -94,77 +176,77 @@ export function createDefaultSkinBranches(
         axis: [0, 1, 0],
         frontRef: [0, 0, 1],
         radii: [
-          0.066 + 0.022 * f + 0.006 * mBase + 0.022 * fatExtra + 0.007 * musShift,
+          0.066 + 0.022 * f + 0.006 * mBase + 0.026 * fatExtra + 0.007 * musShift,
           0.072 + 0.020 * f + 0.009 * mBase + 0.026 * fatExtra + 0.009 * musShift,
-          0.102 + 0.018 * f + 0.009 * mBase + 0.024 * fatExtra + 0.010 * musShift,
-          0.102 + 0.018 * f + 0.009 * mBase + 0.024 * fatExtra + 0.010 * musShift,
+          0.102 + 0.018 * f + 0.009 * mBase + 0.026 * fatExtra + 0.010 * musShift,
+          0.102 + 0.018 * f + 0.009 * mBase + 0.026 * fatExtra + 0.010 * musShift,
         ],
       },
       withDiagRing({
         id: 'hips',
         label: 'Hip & Glutes Ring',
-        center: [0, 0.895, -0.012 - fatExtra * 0.002 - musShift * 0.002],
+        center: [0, 0.895, -0.012 - fatExtra * 0.001 - musShift * 0.002],
         axis: [0, 1, 0],
         frontRef: [0, 0, 1],
         radii: [
-          0.066 + 0.028 * f + 0.009 * mBase + 0.050 * fatExtra + 0.018 * musShift,
-          0.078 + 0.026 * f + 0.013 * mBase + 0.042 * fatExtra + 0.015 * musShift,
-          0.124 + 0.026 * f + 0.013 * mBase + 0.036 * fatExtra + 0.014 * musShift,
-          0.124 + 0.026 * f + 0.013 * mBase + 0.036 * fatExtra + 0.014 * musShift,
+          0.066 + 0.028 * f + 0.009 * mBase + 0.056 * fatExtra + 0.018 * musShift,
+          0.078 + 0.026 * f + 0.013 * mBase + 0.044 * fatExtra + 0.015 * musShift,
+          0.124 + 0.026 * f + 0.013 * mBase + 0.044 * fatExtra + 0.014 * musShift,
+          0.124 + 0.026 * f + 0.013 * mBase + 0.044 * fatExtra + 0.014 * musShift,
         ],
-      }),
+      }, [bellyDiagBoost, bellyDiagBoost, 1.0, 1.0]),
       withDiagRing({
         id: 'lowerBelly',
         label: 'Lower Abdomen & Iliac Ring',
-        center: [0, 0.985, 0.002 + fatExtra * 0.005],
+        center: [0, 0.985 - bellyDropY, 0.002 + fatExtra * 0.009],
         axis: [0, 1, 0],
         frontRef: [0, 0, 1],
         radii: [
-          0.064 + 0.040 * f + 0.010 * mBase + 0.064 * fatExtra + (0.010 + 0.012 * mRelief) * musShift,
+          0.064 + bellyFrontAdd + 0.010 * mBase + (0.010 + 0.012 * mRelief) * musShift,
           0.078 + 0.026 * f + 0.014 * mBase + 0.034 * fatExtra + 0.016 * musShift,
-          0.116 + 0.025 * f + 0.012 * mBase + 0.034 * fatExtra + 0.018 * musShift,
-          0.116 + 0.025 * f + 0.012 * mBase + 0.034 * fatExtra + 0.018 * musShift,
+          0.116 + bellySideAdd + 0.012 * mBase + 0.018 * musShift,
+          0.116 + bellySideAdd + 0.012 * mBase + 0.018 * musShift,
         ],
-      }),
+      }, [bellyDiagBoost, bellyDiagBoost, 1.0, 1.0]),
       withDiagRing({
         id: 'waist',
         label: 'Waist & Obliques Ring',
-        center: [0, 1.065, 0.006 + fatExtra * 0.006],
+        center: [0, 1.065 - bellyDropY * 0.45, 0.006 + fatExtra * 0.005],
         axis: [0, 1, 0],
         frontRef: [0, 0, 1],
         radii: [
-          0.058 + 0.044 * f + 0.011 * mBase + 0.062 * fatExtra + 0.024 * musShift,
-          0.076 + 0.026 * f + 0.015 * mBase + 0.034 * fatExtra + 0.020 * musShift,
-          0.110 + 0.023 * f + 0.012 * mBase + 0.024 * fatExtra + 0.022 * musShift,
-          0.110 + 0.023 * f + 0.012 * mBase + 0.024 * fatExtra + 0.022 * musShift,
+          0.058 + waistFrontAdd + 0.011 * mBase + 0.024 * musShift,
+          0.076 + 0.026 * f + 0.015 * mBase + 0.032 * fatExtra + 0.020 * musShift,
+          0.110 + waistSideAdd + 0.012 * mBase + 0.022 * musShift,
+          0.110 + waistSideAdd + 0.012 * mBase + 0.022 * musShift,
         ],
-      }),
+      }, [1.0 + armHighFatT * 0.05, 1.0 + armHighFatT * 0.05, 1.0, 1.0]),
       withDiagRing({
         id: 'upperWaist',
         label: 'Lower Ribcage Ring',
-        center: [0, 1.155, 0.002 + fatExtra * 0.005],
+        center: [0, 1.155, 0.002 + fatExtra * 0.003],
         axis: [0, 1, 0],
         frontRef: [0, 0, 1],
         radii: [
-          0.072 + 0.036 * f + 0.018 * mBase + 0.046 * fatExtra + (0.007 + 0.011 * mRelief) * musShift,
-          0.082 + 0.026 * f + 0.020 * mBase + 0.030 * fatExtra + 0.016 * musShift,
-          0.114 + 0.020 * f + 0.014 * mBase + 0.018 * fatExtra + 0.015 * musShift,
-          0.114 + 0.020 * f + 0.014 * mBase + 0.018 * fatExtra + 0.015 * musShift,
+          0.072 + upperWaistFrontAdd + 0.018 * mBase + (0.007 + 0.011 * mRelief) * musShift,
+          0.082 + 0.026 * f + 0.020 * mBase + 0.028 * fatExtra + 0.016 * musShift,
+          0.114 + 0.020 * f + 0.014 * mBase + 0.024 * fatExtra + 0.015 * musShift,
+          0.114 + 0.020 * f + 0.014 * mBase + 0.024 * fatExtra + 0.015 * musShift,
         ],
       }),
       withDiagRing({
         id: 'chest',
         label: 'Chest & Pectorals Ring',
-        center: [0, 1.245, -0.004 + fatExtra * 0.004 + musShift * 0.004 * mRelief],
+        center: [0, 1.245, -0.004 + musShift * 0.004 * mRelief],
         axis: [0, 1, 0],
         frontRef: [0, 0, 1],
         radii: [
-          0.084 + 0.032 * f + 0.024 * mBase + 0.044 * fatExtra + (0.005 + 0.013 * mRelief) * musShift,
+          0.084 + sternumFrontAdd + 0.024 * mBase + (0.005 + 0.011 * mRelief) * musShift,
           0.088 + 0.024 * f + 0.022 * mBase + 0.026 * fatExtra + (0.006 + 0.009 * mRelief) * musShift,
-          0.122 + 0.018 * f + 0.014 * mBase + 0.020 * fatExtra + 0.012 * musShift,
-          0.122 + 0.018 * f + 0.014 * mBase + 0.020 * fatExtra + 0.012 * musShift,
+          0.122 + 0.018 * f + 0.014 * mBase + 0.026 * fatExtra + 0.013 * musShift,
+          0.122 + 0.018 * f + 0.014 * mBase + 0.026 * fatExtra + 0.013 * musShift,
         ],
-      }),
+      }, [1.06, 1.06, 1.0, 1.0]),
       withDiagRing({
         id: 'upperChest',
         label: 'Upper Chest & Axilla Ring',
@@ -172,10 +254,10 @@ export function createDefaultSkinBranches(
         axis: [0, 1, 0],
         frontRef: [0, 0, 1],
         radii: [
-          0.082 + 0.024 * f + 0.022 * mBase + 0.036 * fatExtra + (0.004 + 0.010 * mRelief) * musShift,
-          0.088 + 0.018 * f + 0.019 * mBase + 0.024 * fatExtra + (0.005 + 0.008 * mRelief) * musShift,
-          0.126 + 0.014 * f + 0.014 * mBase + 0.016 * fatExtra + 0.012 * musShift,
-          0.126 + 0.014 * f + 0.014 * mBase + 0.016 * fatExtra + 0.012 * musShift,
+          0.082 + upperSternumFrontAdd + 0.022 * mBase + (0.004 + 0.009 * mRelief) * musShift,
+          0.088 + 0.018 * f + 0.019 * mBase + 0.022 * fatExtra + (0.005 + 0.008 * mRelief) * musShift,
+          0.126 + 0.014 * f + 0.014 * mBase + 0.020 * fatExtra + 0.012 * musShift,
+          0.126 + 0.014 * f + 0.014 * mBase + 0.020 * fatExtra + 0.012 * musShift,
         ],
       }),
       {
@@ -185,8 +267,8 @@ export function createDefaultSkinBranches(
         axis: [0, 1, 0],
         frontRef: [0, 0, 1],
         radii: [
-          0.064 + 0.015 * f + 0.014 * mBase + 0.030 * fatExtra + (0.003 + 0.007 * mRelief) * musShift,
-          0.082 + 0.015 * f + 0.016 * mBase + 0.028 * fatExtra + (0.004 + 0.007 * mRelief) * musShift,
+          0.064 + 0.015 * f + 0.014 * mBase + 0.020 * fatExtra + (0.003 + 0.007 * mRelief) * musShift,
+          0.082 + 0.015 * f + 0.016 * mBase + 0.024 * fatExtra + (0.004 + 0.007 * mRelief) * musShift,
           0.144 + 0.014 * f + 0.018 * mBase + 0.032 * fatExtra + 0.020 * musShift,
           0.144 + 0.014 * f + 0.018 * mBase + 0.032 * fatExtra + 0.020 * musShift,
         ],
@@ -198,10 +280,10 @@ export function createDefaultSkinBranches(
         axis: [0, 1, 0],
         frontRef: [0, 0, 1],
         radii: [
-          0.048 + 0.012 * f + 0.011 * mBase + 0.016 * fatExtra + (0.003 + 0.005 * mRelief) * musShift,
-          0.072 + 0.014 * f + 0.014 * mBase + 0.018 * fatExtra + (0.004 + 0.006 * mRelief) * musShift,
-          0.108 + 0.014 * f + 0.017 * mBase + 0.024 * fatExtra + (0.006 + 0.012 * mRelief) * musShift,
-          0.108 + 0.014 * f + 0.017 * mBase + 0.024 * fatExtra + (0.006 + 0.012 * mRelief) * musShift,
+          0.048 + 0.012 * f + 0.011 * mBase + 0.014 * fatExtra + (0.003 + 0.005 * mRelief) * musShift,
+          0.072 + 0.014 * f + 0.014 * mBase + 0.016 * fatExtra + (0.004 + 0.006 * mRelief) * musShift,
+          0.108 + 0.014 * f + 0.017 * mBase + 0.022 * fatExtra + (0.006 + 0.012 * mRelief) * musShift,
+          0.108 + 0.014 * f + 0.017 * mBase + 0.022 * fatExtra + (0.006 + 0.012 * mRelief) * musShift,
         ],
       },
       {
@@ -246,36 +328,36 @@ export function createDefaultSkinBranches(
       axis: [0.258, -0.966, 0],
       frontRef: [0, 0, 1],
       radii: [
-        (0.044 + 0.010 * f + 0.011 * mBase + 0.025 * fatExtra + (0.006 + 0.005 * mRelief) * musShift) * skLimbR,
-        (0.048 + 0.011 * f + 0.011 * mBase + 0.025 * fatExtra + (0.006 + 0.005 * mRelief) * musShift) * skLimbR,
-        (0.038 + 0.006 * f + 0.007 * mBase + 0.024 * fatExtra + 0.007 * musShift) * skLimbR,
-        (0.038 + 0.007 * f + 0.008 * mBase + 0.024 * fatExtra + 0.011 * musShift) * skLimbR,
+        (0.044 + 0.010 * f + 0.011 * mBase + 0.021 * armProxFat + (0.006 + 0.005 * mRelief) * musShift) * skLimbR,
+        (0.048 + 0.011 * f + 0.011 * mBase + 0.023 * armProxFat + (0.006 + 0.005 * mRelief) * musShift) * skLimbR,
+        (0.038 + 0.006 * f + 0.007 * mBase + 0.020 * armProxFat + 0.007 * musShift) * skLimbR,
+        (0.038 + 0.007 * f + 0.008 * mBase + 0.025 * armProxFat + 0.011 * musShift) * skLimbR,
       ],
     },
     {
       id: 'deltoid_L',
       label: 'Left Deltoid Curve',
-      center: [0.194 + getArmAxisOffsetX(1.318, frame), 1.318, -0.024],
+      center: [0.194 + getArmAxisOffsetX(1.318, frame), 1.318, -0.024 - armHighFatT * 0.004],
       axis: [0.258, -0.966, 0],
       frontRef: [0, 0, 1],
       radii: [
-        (0.046 + 0.011 * f + 0.013 * mBase + 0.022 * fatExtra + (0.008 + 0.007 * mRelief) * musShift) * skLimbR,
-        (0.050 + 0.012 * f + 0.013 * mBase + 0.022 * fatExtra + (0.008 + 0.007 * mRelief) * musShift) * skLimbR,
-        (0.035 + 0.005 * f + 0.007 * mBase + 0.024 * fatExtra + 0.008 * musShift) * skLimbR,
-        (0.042 + 0.009 * f + 0.011 * mBase + 0.022 * fatExtra + 0.014 * musShift) * skLimbR,
+        (0.046 + 0.011 * f + 0.013 * mBase + 0.018 * armProxFat + (0.008 + 0.007 * mRelief) * musShift) * skLimbR,
+        (0.050 + 0.012 * f + 0.013 * mBase + 0.022 * armTricepsFat + (0.008 + 0.007 * mRelief) * musShift) * skLimbR,
+        (0.035 + 0.005 * f + 0.007 * mBase + 0.019 * armProxFat + 0.008 * musShift) * skLimbR,
+        (0.042 + 0.009 * f + 0.011 * mBase + 0.025 * armProxFat + 0.014 * musShift) * skLimbR,
       ],
     },
     {
       id: 'upperArm_L',
       label: 'Left Upper Arm',
-      center: [0.220 + getArmAxisOffsetX(1.212, frame), 1.212, -0.025],
+      center: [0.220 + getArmAxisOffsetX(1.212, frame), 1.212, -0.025 - armHighFatT * 0.006],
       axis: [0.258, -0.966, 0],
       frontRef: [0, 0, 1],
       radii: [
-        (0.050 + 0.012 * f + 0.016 * mBase + 0.017 * fatExtra + (0.010 + 0.012 * mRelief) * musShift) * skLimbR,
-        (0.054 + 0.013 * f + 0.016 * mBase + 0.018 * fatExtra + (0.010 + 0.012 * mRelief) * musShift) * skLimbR,
-        (0.033 + 0.005 * f + 0.006 * mBase + 0.020 * fatExtra + 0.010 * musShift) * skLimbR,
-        (0.042 + 0.010 * f + 0.012 * mBase + 0.020 * fatExtra + 0.018 * musShift) * skLimbR,
+        (0.050 + 0.012 * f + 0.016 * mBase + 0.014 * armProxFat + (0.010 + 0.012 * mRelief) * musShift) * skLimbR,
+        (0.054 + 0.013 * f + 0.016 * mBase + 0.021 * armTricepsFat + (0.010 + 0.012 * mRelief) * musShift) * skLimbR,
+        (0.033 + 0.005 * f + 0.006 * mBase + 0.015 * armProxFat + 0.010 * musShift) * skLimbR,
+        (0.042 + 0.010 * f + 0.012 * mBase + 0.021 * armProxFat + 0.018 * musShift) * skLimbR,
       ],
     },
     {
@@ -285,10 +367,10 @@ export function createDefaultSkinBranches(
       axis: [0.23, -0.96, 0.14],
       frontRef: [0, 0, 1],
       radii: [
-        (0.040 + 0.010 * f + 0.010 * mBase + 0.022 * fatExtra + 0.010 * musShift) * skLimbR,
-        (0.041 + 0.010 * f + 0.010 * mBase + 0.022 * fatExtra + 0.010 * musShift) * skLimbR,
-        (0.036 + 0.008 * f + 0.008 * mBase + 0.021 * fatExtra + 0.008 * musShift) * skLimbR,
-        (0.038 + 0.009 * f + 0.009 * mBase + 0.022 * fatExtra + 0.010 * musShift) * skLimbR,
+        (0.040 + 0.010 * f + 0.010 * mBase + 0.017 * armElbowFat + 0.010 * musShift) * skLimbR,
+        (0.041 + 0.010 * f + 0.010 * mBase + 0.019 * armElbowFat + 0.010 * musShift) * skLimbR,
+        (0.036 + 0.008 * f + 0.008 * mBase + 0.016 * armElbowFat + 0.008 * musShift) * skLimbR,
+        (0.038 + 0.009 * f + 0.009 * mBase + 0.018 * armElbowFat + 0.010 * musShift) * skLimbR,
       ],
     },
     {
@@ -298,10 +380,10 @@ export function createDefaultSkinBranches(
       axis: [0.22, -0.96, 0.16],
       frontRef: [0, 0, 1],
       radii: [
-        (0.038 + 0.009 * f + 0.012 * mBase + 0.016 * fatExtra + (0.008 + 0.008 * mRelief) * musShift) * skLimbR,
-        (0.040 + 0.009 * f + 0.012 * mBase + 0.016 * fatExtra + (0.008 + 0.008 * mRelief) * musShift) * skLimbR,
-        (0.036 + 0.008 * f + 0.010 * mBase + 0.015 * fatExtra + 0.013 * musShift) * skLimbR,
-        (0.040 + 0.009 * f + 0.012 * mBase + 0.017 * fatExtra + 0.015 * musShift) * skLimbR,
+        (0.038 + 0.009 * f + 0.012 * mBase + 0.014 * armForearmFat + (0.008 + 0.008 * mRelief) * musShift) * skLimbR,
+        (0.040 + 0.009 * f + 0.012 * mBase + 0.015 * armForearmFat + (0.008 + 0.008 * mRelief) * musShift) * skLimbR,
+        (0.036 + 0.008 * f + 0.010 * mBase + 0.012 * armForearmFat + 0.013 * musShift) * skLimbR,
+        (0.040 + 0.009 * f + 0.012 * mBase + 0.016 * armForearmFat + 0.015 * musShift) * skLimbR,
       ],
     },
     {
@@ -311,10 +393,10 @@ export function createDefaultSkinBranches(
       axis: [0.22, -0.96, 0.16],
       frontRef: [0, 0, 1],
       radii: [
-        (0.028 + 0.006 * f + 0.008 * mBase + 0.010 * fatExtra + 0.007 * musShift) * skLimbR,
-        (0.029 + 0.006 * f + 0.008 * mBase + 0.010 * fatExtra + 0.007 * musShift) * skLimbR,
-        (0.030 + 0.006 * f + 0.007 * mBase + 0.008 * fatExtra + 0.007 * musShift) * skLimbR,
-        (0.032 + 0.006 * f + 0.007 * mBase + 0.010 * fatExtra + 0.007 * musShift) * skLimbR,
+        (0.028 + 0.006 * f + 0.008 * mBase + 0.008 * armForearmFat + 0.007 * musShift) * skLimbR,
+        (0.029 + 0.006 * f + 0.008 * mBase + 0.008 * armForearmFat + 0.007 * musShift) * skLimbR,
+        (0.030 + 0.006 * f + 0.007 * mBase + 0.007 * armForearmFat + 0.007 * musShift) * skLimbR,
+        (0.032 + 0.006 * f + 0.007 * mBase + 0.008 * armForearmFat + 0.007 * musShift) * skLimbR,
       ],
     },
     {
@@ -324,10 +406,10 @@ export function createDefaultSkinBranches(
       axis: [0.22, -0.96, 0.16],
       frontRef: [0, 0, 1],
       radii: [
-        (0.023 + 0.004 * f + 0.004 * mBase + 0.005 * fatExtra + 0.003 * musShift) * skLimbR,
-        (0.023 + 0.004 * f + 0.004 * mBase + 0.005 * fatExtra + 0.003 * musShift) * skLimbR,
-        (0.027 + 0.004 * f + 0.004 * mBase + 0.005 * fatExtra + 0.003 * musShift) * skLimbR,
-        (0.027 + 0.004 * f + 0.004 * mBase + 0.005 * fatExtra + 0.003 * musShift) * skLimbR,
+        (0.023 + 0.004 * f + 0.004 * mBase + 0.004 * armForearmFat + 0.003 * musShift) * skLimbR,
+        (0.023 + 0.004 * f + 0.004 * mBase + 0.004 * armForearmFat + 0.003 * musShift) * skLimbR,
+        (0.027 + 0.004 * f + 0.004 * mBase + 0.004 * armForearmFat + 0.003 * musShift) * skLimbR,
+        (0.027 + 0.004 * f + 0.004 * mBase + 0.004 * armForearmFat + 0.003 * musShift) * skLimbR,
       ],
       isCutoff: true,
     },

@@ -55,6 +55,20 @@ export function getHipCreaseY(p: Vec3): number {
   return 0.842 + xT * 0.052 + postLift;
 }
 
+export type SkinRegionCompartment = 0 | 1 | 2 | 3 | 4;
+
+/**
+ * Maps fine-grained skin zones into 5 strictly isolated compartments:
+ * 0 = Torso, 1 = Left Arm, 2 = Right Arm, 3 = Left Leg, 4 = Right Leg.
+ */
+export function getSkinZoneCompartment(zoneId: number): SkinRegionCompartment {
+  if (zoneId <= SKIN_ZONE_TRAPS_NECK) return 0;
+  if (zoneId <= SKIN_ZONE_FOREARM_L) return 1;
+  if (zoneId <= SKIN_ZONE_FOREARM_R) return 2;
+  if (zoneId <= SKIN_ZONE_SHIN_L) return 3;
+  return 4;
+}
+
 export interface SkinZoneMasks {
   zoneBoneMask: Int32Array;
   torsoAllMask: number;
@@ -83,23 +97,34 @@ export function buildSkinZoneMasks(bones: SkeletonBone[]): SkinZoneMasks {
   const torsoLeftMask = torsoAllMask & ~bitFor(['b_clavR', 'b_scapR', 'b_pelvisR']);
   const torsoRightMask = torsoAllMask & ~bitFor(['b_clavL', 'b_scapL', 'b_pelvisL']);
 
+  const torsoShoulderLMask = bitFor(['b_thorax', 'b_clavL', 'b_scapL']);
+  const torsoShoulderRMask = bitFor(['b_thorax', 'b_clavR', 'b_scapR']);
+  const torsoHipLMask = bitFor(['b_pelvisL', 'b_lumbar']);
+  const torsoHipRMask = bitFor(['b_pelvisR', 'b_lumbar']);
+
+  const armLMask = bitFor(['b_upperArmL', 'b_forearmL']);
+  const armRMask = bitFor(['b_upperArmR', 'b_forearmR']);
+  const legLMask = bitFor(['b_thighL', 'b_shinL']);
+  const legRMask = bitFor(['b_thighR', 'b_shinR']);
+
   const zoneBoneMask = new Int32Array(SKIN_ZONE_COUNT);
   zoneBoneMask[SKIN_ZONE_PELVIS_ABDOMEN] = torsoAllMask;
   zoneBoneMask[SKIN_ZONE_WAIST_MID_TORSO] = torsoAllMask;
   zoneBoneMask[SKIN_ZONE_CHEST_THORAX] = torsoAllMask;
   zoneBoneMask[SKIN_ZONE_TRAPS_NECK] = torsoAllMask;
-  zoneBoneMask[SKIN_ZONE_SHOULDER_L] = torsoLeftMask | bitFor(['b_upperArmL']);
-  zoneBoneMask[SKIN_ZONE_UPPER_ARM_L] = torsoLeftMask | bitFor(['b_upperArmL', 'b_forearmL']);
-  zoneBoneMask[SKIN_ZONE_FOREARM_L] = bitFor(['b_upperArmL', 'b_forearmL']);
-  zoneBoneMask[SKIN_ZONE_SHOULDER_R] = torsoRightMask | bitFor(['b_upperArmR']);
-  zoneBoneMask[SKIN_ZONE_UPPER_ARM_R] = torsoRightMask | bitFor(['b_upperArmR', 'b_forearmR']);
-  zoneBoneMask[SKIN_ZONE_FOREARM_R] = bitFor(['b_upperArmR', 'b_forearmR']);
-  zoneBoneMask[SKIN_ZONE_HIP_CREASE_L] = torsoAllMask | bitFor(['b_thighL']);
-  zoneBoneMask[SKIN_ZONE_THIGH_L] = torsoAllMask | bitFor(['b_thighL', 'b_shinL']);
-  zoneBoneMask[SKIN_ZONE_SHIN_L] = bitFor(['b_thighL', 'b_shinL']);
-  zoneBoneMask[SKIN_ZONE_HIP_CREASE_R] = torsoAllMask | bitFor(['b_thighR']);
-  zoneBoneMask[SKIN_ZONE_THIGH_R] = torsoAllMask | bitFor(['b_thighR', 'b_shinR']);
-  zoneBoneMask[SKIN_ZONE_SHIN_R] = bitFor(['b_thighR', 'b_shinR']);
+  // Articular socket collars bridge ipsilateral torso <-> proximal limb ONLY (zero cross-side/distal bleed)
+  zoneBoneMask[SKIN_ZONE_SHOULDER_L] = bitFor(['b_upperArmL']) | torsoShoulderLMask;
+  zoneBoneMask[SKIN_ZONE_UPPER_ARM_L] = armLMask;
+  zoneBoneMask[SKIN_ZONE_FOREARM_L] = armLMask;
+  zoneBoneMask[SKIN_ZONE_SHOULDER_R] = bitFor(['b_upperArmR']) | torsoShoulderRMask;
+  zoneBoneMask[SKIN_ZONE_UPPER_ARM_R] = armRMask;
+  zoneBoneMask[SKIN_ZONE_FOREARM_R] = armRMask;
+  zoneBoneMask[SKIN_ZONE_HIP_CREASE_L] = bitFor(['b_thighL']) | torsoHipLMask;
+  zoneBoneMask[SKIN_ZONE_THIGH_L] = legLMask;
+  zoneBoneMask[SKIN_ZONE_SHIN_L] = legLMask;
+  zoneBoneMask[SKIN_ZONE_HIP_CREASE_R] = bitFor(['b_thighR']) | torsoHipRMask;
+  zoneBoneMask[SKIN_ZONE_THIGH_R] = legRMask;
+  zoneBoneMask[SKIN_ZONE_SHIN_R] = legRMask;
 
   const armLBoneIds = new Set(['b_upperArmL', 'b_forearmL']);
   const armRBoneIds = new Set(['b_upperArmR', 'b_forearmR']);
@@ -126,33 +151,31 @@ export function smoothstepZone(e0: number, e1: number, x: number): number {
   return t * t * (3 - 2 * t);
 }
 
-export function isVoxelCompatibleWithZone(zoneId: number, boneZone: number, y: number): boolean {
-  if (zoneId <= SKIN_ZONE_TRAPS_NECK) {
-    if (boneZone === 1 || boneZone === 2 || boneZone === 3 || boneZone === 4) return false;
-    return true;
+/**
+ * Allows Laplacian bone-weight feathering within each of the 5 compartments and strictly across
+ * adjacent anatomical socket collar seams (Torso <-> Shoulder <-> Upper Arm, Torso <-> Hip Crease <-> Thigh).
+ */
+export function areSkinZonesBoneSmoothable(zoneA: number, zoneB: number): boolean {
+  if (zoneA === zoneB) return true;
+  const compA = getSkinZoneCompartment(zoneA);
+  const compB = getSkinZoneCompartment(zoneB);
+  if (compA === compB) return true;
+
+  const minZ = zoneA < zoneB ? zoneA : zoneB;
+  const maxZ = zoneA < zoneB ? zoneB : zoneA;
+  if (minZ <= SKIN_ZONE_TRAPS_NECK) {
+    return (
+      maxZ === SKIN_ZONE_SHOULDER_L ||
+      maxZ === SKIN_ZONE_SHOULDER_R ||
+      maxZ === SKIN_ZONE_HIP_CREASE_L ||
+      maxZ === SKIN_ZONE_HIP_CREASE_R
+    );
   }
-  if (zoneId === SKIN_ZONE_SHOULDER_L) {
-    return boneZone === 1 || (boneZone === 0 && y > 1.22);
-  }
-  if (zoneId === SKIN_ZONE_UPPER_ARM_L) {
-    return boneZone === 1 || (boneZone === 0 && y > 1.24);
-  }
-  if (zoneId === SKIN_ZONE_FOREARM_L) {
-    return boneZone === 1;
-  }
-  if (zoneId === SKIN_ZONE_SHOULDER_R) {
-    return boneZone === 2 || (boneZone === 0 && y > 1.22);
-  }
-  if (zoneId === SKIN_ZONE_UPPER_ARM_R) {
-    return boneZone === 2 || (boneZone === 0 && y > 1.24);
-  }
-  if (zoneId === SKIN_ZONE_FOREARM_R) {
-    return boneZone === 2;
-  }
-  if (zoneId >= SKIN_ZONE_HIP_CREASE_L && zoneId <= SKIN_ZONE_SHIN_L) {
-    return boneZone !== 1 && boneZone !== 2 && boneZone !== 4;
-  }
-  return boneZone !== 1 && boneZone !== 2 && boneZone !== 3;
+  return false;
+}
+
+export function isVoxelCompatibleWithZone(zoneId: number, boneZone: number, _y: number): boolean {
+  return boneZone === getSkinZoneCompartment(zoneId);
 }
 
 export function classifyFallbackSkinZone(

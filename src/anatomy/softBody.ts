@@ -312,7 +312,7 @@ export function stepFatSimulation(
       resolveFatVoxelSelfCollisions(selfCollision, sim, voxels, 0.72);
     }
     if (couplingStrength > 1e-4) {
-      solveXpbdFatConstraints(sim, voxels, subDt, softScale, couplingStrength, 4);
+      solveXpbdFatConstraints(sim, voxels, subDt, softScale, couplingStrength, 5);
     }
   }
   if (selfCollision) {

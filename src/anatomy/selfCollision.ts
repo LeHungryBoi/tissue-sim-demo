@@ -246,11 +246,11 @@ export function updateSelfCollisionContext(
     0.120 + fatExtra * 0.020 + musExtra * 0.014,
   );
 
-  // 3..6: Upper arms (starting 25% below shoulder socket) & forearms (with distal wrist/hand reach)
+  // 3..6: Upper arms (starting 32% below shoulder socket) & forearms (with distal wrist/hand reach)
   const addArm = (partArm: number, partFore: number, sh: Vec3, el: Vec3, wr: Vec3) => {
-    const uax = sh[0] + (el[0] - sh[0]) * 0.25;
-    const uay = sh[1] + (el[1] - sh[1]) * 0.25;
-    const uaz = sh[2] + (el[2] - sh[2]) * 0.25;
+    const uax = sh[0] + (el[0] - sh[0]) * 0.32;
+    const uay = sh[1] + (el[1] - sh[1]) * 0.32;
+    const uaz = sh[2] + (el[2] - sh[2]) * 0.32;
     setCapsule(
       ctx.capsules[idx++],
       partArm,
@@ -282,14 +282,14 @@ export function updateSelfCollisionContext(
   addArm(COLLISION_PART_ARM_L, COLLISION_PART_FOREARM_L, shL, elL, wrL);
   addArm(COLLISION_PART_ARM_R, COLLISION_PART_FOREARM_R, shR, elR, wrR);
 
-  // 7..10: Thighs (starting 24% below hip socket) & shins
+  // 7..10: Thighs (starting 34% below hip socket) & shins
   const addLeg = (partThigh: number, partShin: number, hp: Vec3, kn: Vec3, an: Vec3) => {
     setCapsule(
       ctx.capsules[idx++],
       partThigh,
-      hp[0] + (kn[0] - hp[0]) * 0.24,
-      hp[1] + (kn[1] - hp[1]) * 0.24,
-      hp[2] + (kn[2] - hp[2]) * 0.24,
+      hp[0] + (kn[0] - hp[0]) * 0.34,
+      hp[1] + (kn[1] - hp[1]) * 0.34,
+      hp[2] + (kn[2] - hp[2]) * 0.34,
       kn[0],
       kn[1],
       kn[2],
@@ -472,7 +472,7 @@ export function applySurfaceCreaseAndSelfCollision(
     _creaseNeighborCount[c] += 2;
   }
 
-  const relaxGain = isFascia ? 0.20 : 0.28;
+  const relaxGain = isFascia ? 0.24 : 0.36;
   for (let v = 0; v < vCount; v++) {
     const z = skinZones[v];
     const isCreaseZone =
@@ -546,8 +546,38 @@ export function applySurfaceCreaseAndSelfCollision(
       const [dSq, qx, qy, qz] = closestDistSqToCapsule(px, py, pz, cap);
       if (dSq >= minR * minR) continue;
 
+      let socketFade = 1.0;
+      if (partA === COLLISION_PART_THIGH_L && cap.partId === COLLISION_PART_TORSO) {
+        const dH = Math.hypot(px - ctx.hipL[0], py - ctx.hipL[1], pz - ctx.hipL[2]);
+        socketFade = clamp((dH - 0.15) / 0.12, 0, 1);
+      } else if (partA === COLLISION_PART_THIGH_R && cap.partId === COLLISION_PART_TORSO) {
+        const dH = Math.hypot(px - ctx.hipR[0], py - ctx.hipR[1], pz - ctx.hipR[2]);
+        socketFade = clamp((dH - 0.15) / 0.12, 0, 1);
+      } else if (partA === COLLISION_PART_ARM_L && cap.partId === COLLISION_PART_TORSO) {
+        const dS = Math.hypot(px - ctx.shoulderL[0], py - ctx.shoulderL[1], pz - ctx.shoulderL[2]);
+        socketFade = clamp((dS - 0.14) / 0.11, 0, 1);
+      } else if (partA === COLLISION_PART_ARM_R && cap.partId === COLLISION_PART_TORSO) {
+        const dS = Math.hypot(px - ctx.shoulderR[0], py - ctx.shoulderR[1], pz - ctx.shoulderR[2]);
+        socketFade = clamp((dS - 0.14) / 0.11, 0, 1);
+      } else if (partA === COLLISION_PART_TORSO) {
+        if (cap.partId === COLLISION_PART_THIGH_L) {
+          const dH = Math.hypot(px - ctx.hipL[0], py - ctx.hipL[1], pz - ctx.hipL[2]);
+          socketFade = clamp((dH - 0.16) / 0.12, 0, 1);
+        } else if (cap.partId === COLLISION_PART_THIGH_R) {
+          const dH = Math.hypot(px - ctx.hipR[0], py - ctx.hipR[1], pz - ctx.hipR[2]);
+          socketFade = clamp((dH - 0.16) / 0.12, 0, 1);
+        } else if (cap.partId === COLLISION_PART_ARM_L) {
+          const dS = Math.hypot(px - ctx.shoulderL[0], py - ctx.shoulderL[1], pz - ctx.shoulderL[2]);
+          socketFade = clamp((dS - 0.15) / 0.11, 0, 1);
+        } else if (cap.partId === COLLISION_PART_ARM_R) {
+          const dS = Math.hypot(px - ctx.shoulderR[0], py - ctx.shoulderR[1], pz - ctx.shoulderR[2]);
+          socketFade = clamp((dS - 0.15) / 0.11, 0, 1);
+        }
+      }
+      if (socketFade <= 1e-4) continue;
+
       const d = Math.sqrt(dSq);
-      const push = clamp(minR - d, 0, 0.028);
+      const push = clamp(minR - d, 0, 0.028) * socketFade;
       if (partA === COLLISION_PART_TORSO) {
         // Compute local outward direction from posed spine centerline so limb presses torso inward
         const tSp = clamp(((px - spAx) * spBx + (py - spAy) * spBy + (pz - spAz) * spBz) / spLenSq, 0, 1);

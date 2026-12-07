@@ -11,7 +11,7 @@ import type { FatPhysicsSettings, PokePreset, SkeletonBone, Vec3 } from './types
 export const DEFAULT_FAT_PHYSICS: FatPhysicsSettings = {
   softness: 1.4,
   damping: 0.9,
-  coupling: 0.55,
+  coupling: 0.80,
 };
 
 /**

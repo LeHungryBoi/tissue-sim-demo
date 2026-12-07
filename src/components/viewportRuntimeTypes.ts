@@ -82,6 +82,7 @@ export interface AnatomyViewportSceneRuntime {
   inspectMarker: THREE.Mesh;
   boneMatBase: THREE.MeshStandardMaterial;
   boneMatSelected: THREE.MeshStandardMaterial;
+  cartilageMat: THREE.MeshStandardMaterial;
   voxelInstanced: THREE.InstancedMesh | null;
   handleMeshes: THREE.Mesh[];
   rigCache: RunRigCache;

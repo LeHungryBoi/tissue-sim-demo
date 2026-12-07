@@ -4,7 +4,7 @@
  * Outputs: MuscleDef[] via createDefaultMuscles plus edited stations/radii.
  * To change muscle station catalogues, edit musclePresets.ts; not this file.
  */
-import { clamp, dist3, dot3, len3, normalize3, sub3 } from './math';
+import { clamp, dist3, dot3, evalProgressBlend, len3, normalize3, sub3 } from './math';
 import { getMuscleStationFrames } from './muscleGeometry';
 import { buildBaselineMuscleTemplates } from './musclePresets';
 import {
@@ -190,6 +190,7 @@ export function createDefaultMuscles(
   skeletonScale = 1.0,
 ): MuscleDef[] {
   const m = clamp(muscleMass, 0, 2.0);
+  const bf = clamp(bodyFat, 0, 2.0);
   const delta = mapMuscleMassToDelta(m); // 0.18 at 0%, 1.0 at 10%, 3.185 at 200%
   const deltaShift = delta - 1.0; // -0.82 .. 0.0 .. +2.185
   const frame = computeSkeletonFrameParams(bodyFat, muscleMass, skeletonScale);
@@ -204,20 +205,77 @@ export function createDefaultMuscles(
     return ensureOsteologicalClearance(rawMuscles, joints, bones);
   }
 
+  // Structural postural/core support boost on high bodyFat regimes (keeps internal muscles proportional to big silhouettes)
+  const fatSupportBoost = evalProgressBlend(bf, [
+    [0.0, 0.0],
+    [0.85, 0.0],
+    [1.20, 0.06],
+    [1.50, 0.14],
+    [2.0, 0.24],
+  ]);
+
+  // Progress-blended hypertrophy scales: boost high-preset (150%..200%) muscle share to structurally fill big frames
   const majorScale =
-    deltaShift <= 0 ? clamp(1.0 + deltaShift * 0.46, 0.60, 1.0) : clamp(1.0 + deltaShift * 0.88, 1.0, 2.92);
+    evalProgressBlend(m, [
+      [0.0, 0.60],
+      [0.10, 1.0],
+      [1.0, 1.98],
+      [1.50, 2.66],
+      [2.0, 3.40],
+    ]) *
+    (1.0 + fatSupportBoost);
   const limbScale =
-    deltaShift <= 0 ? clamp(1.0 + deltaShift * 0.44, 0.62, 1.0) : clamp(1.0 + deltaShift * 0.86, 1.0, 2.88);
+    evalProgressBlend(m, [
+      [0.0, 0.62],
+      [0.10, 1.0],
+      [1.0, 1.94],
+      [1.50, 2.58],
+      [2.0, 3.28],
+    ]) *
+    (1.0 + fatSupportBoost * 0.72);
   const coreScale =
-    deltaShift <= 0 ? clamp(1.0 + deltaShift * 0.36, 0.64, 1.0) : clamp(1.0 + deltaShift * 0.72, 1.0, 2.58);
+    evalProgressBlend(m, [
+      [0.0, 0.64],
+      [0.10, 1.0],
+      [1.0, 1.82],
+      [1.50, 2.40],
+      [2.0, 3.02],
+    ]) *
+    (1.0 + fatSupportBoost * 0.95);
   const absScale =
-    deltaShift <= 0 ? clamp(1.0 + deltaShift * 0.36, 0.64, 1.0) : clamp(1.0 + deltaShift * 0.54, 1.0, 2.18);
+    evalProgressBlend(m, [
+      [0.0, 0.64],
+      [0.10, 1.0],
+      [1.0, 1.66],
+      [1.50, 2.16],
+      [2.0, 2.68],
+    ]) *
+    (1.0 + fatSupportBoost * 0.85);
   const mediumScale =
-    deltaShift <= 0 ? clamp(1.0 + deltaShift * 0.36, 0.64, 1.0) : clamp(1.0 + deltaShift * 0.62, 1.0, 2.36);
-  const safeGapScale =
-    deltaShift <= 0 ? clamp(1.0 + deltaShift * 0.18, 0.75, 1.0) : clamp(1.0 + deltaShift * 0.34, 1.0, 1.74);
+    evalProgressBlend(m, [
+      [0.0, 0.64],
+      [0.10, 1.0],
+      [1.0, 1.72],
+      [1.50, 2.26],
+      [2.0, 2.84],
+    ]) *
+    (1.0 + fatSupportBoost * 0.82);
+  const safeGapScale = evalProgressBlend(m, [
+    [0.0, 0.75],
+    [0.10, 1.0],
+    [1.0, 1.38],
+    [1.50, 1.68],
+    [2.0, 1.96],
+  ]);
   const latScale =
-    deltaShift <= 0 ? clamp(1.0 + deltaShift * 0.25, 0.68, 1.0) : clamp(1.0 + deltaShift * 0.14, 1.0, 1.32);
+    evalProgressBlend(m, [
+      [0.0, 0.68],
+      [0.10, 1.0],
+      [1.0, 1.24],
+      [1.50, 1.44],
+      [2.0, 1.64],
+    ]) *
+    (1.0 + fatSupportBoost * 0.35);
 
   const scaled = rawMuscles.map((mus) => {
     const baseKey = getBaseMuscleKey(mus.id);
@@ -362,13 +420,34 @@ export function createDefaultMuscles(
           GAP_SENSITIVE_IDS.has(baseKey)
             ? safeGapScale
             : mus.group === 'arm'
-              ? clamp(1.0 + deltaShift * 0.64, 0.72, 2.40)
+              ? evalProgressBlend(m, [
+                  [0.0, 0.72],
+                  [0.10, 1.0],
+                  [1.0, 1.66],
+                  [1.50, 2.18],
+                  [2.0, 2.68],
+                ]) *
+                (1.0 + fatSupportBoost * 0.45)
               : s;
         const deltoidTopCap =
           isDeltoid && stIdx === 2
-            ? clamp(1.0 + deltaShift * 0.44, 0.65, 1.96)
+            ? evalProgressBlend(m, [
+                [0.0, 0.65],
+                [0.10, 1.0],
+                [1.0, 1.46],
+                [1.50, 1.84],
+                [2.0, 2.24],
+              ]) *
+              (1.0 + fatSupportBoost * 0.55)
             : isDeltoid && stIdx === 1
-              ? clamp(1.0 + deltaShift * 0.64, 0.65, 2.40)
+              ? evalProgressBlend(m, [
+                  [0.0, 0.65],
+                  [0.10, 1.0],
+                  [1.0, 1.68],
+                  [1.50, 2.24],
+                  [2.0, 2.78],
+                ]) *
+                (1.0 + fatSupportBoost * 0.75)
               : s;
 
         const sideVec = frames[stIdx]?.side ?? [1, 0, 0];

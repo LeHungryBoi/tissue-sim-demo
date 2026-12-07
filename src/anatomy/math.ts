@@ -66,6 +66,32 @@ export function smoothMin(a: number, b: number, k: number): number {
 }
 
 /**
+ * Evaluates a C1-smooth piecewise blend across ordered `[progress, value]` control stops.
+ * Preserves exact stop values at knots while smoothly transitioning slopes between body-size regimes.
+ */
+export function evalProgressBlend(
+  progress: number,
+  stops: readonly (readonly [number, number])[],
+): number {
+  const n = stops.length;
+  if (n === 0) return 1;
+  if (n === 1 || progress <= stops[0][0]) return stops[0][1];
+  if (progress >= stops[n - 1][0]) return stops[n - 1][1];
+  for (let i = 0; i < n - 1; i++) {
+    const [p0, v0] = stops[i];
+    const [p1, v1] = stops[i + 1];
+    if (progress <= p1) {
+      const span = p1 - p0;
+      if (span <= 1e-8) return v1;
+      const t = clamp((progress - p0) / span, 0, 1);
+      const s = t * t * (3 - 2 * t);
+      return v0 + (v1 - v0) * s;
+    }
+  }
+  return stops[n - 1][1];
+}
+
+/**
  * Catmull-Rom spline evaluation for a scalar or Vec3 array at global parameter t in [0, 1].
  */
 export function evalCatmullRomVec3(pts: Vec3[], t: number): Vec3 {

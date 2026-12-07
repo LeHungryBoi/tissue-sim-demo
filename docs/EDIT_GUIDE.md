@@ -23,22 +23,22 @@ header banner that repeats this routing.
 | Muscle station layout and defaults | `src/anatomy/muscles.ts` | `musclePresets*.ts` |
 | Per-muscle preset values (arm / lower / upper) | `src/anatomy/musclePresetsArm.ts`, `musclePresetsLower.ts`, `musclePresetsUpper.ts` | `muscles.ts` |
 | Muscle SDF evaluation | `src/anatomy/muscleSdf.ts` | `meshSdf.ts` |
+| Progress-blended scaling math | `src/anatomy/math.ts` | `skeleton.ts` |
 | Skeleton joints and bones | `src/anatomy/skeleton.ts` | `osteologySdf.ts` |
-| Osteology (bone) SDF and visceral core | `src/anatomy/osteologySdf.ts` | `skeleton.ts` |
-| Outer skin shape (cage) | `src/anatomy/skinCage.ts` | `skinCageRings.ts` |
-| Skin ring geometry | `src/anatomy/skinCageRings.ts` | `skinCage.ts` |
-| Skin envelope / muscle clearance | `src/anatomy/skinEnvelope.ts` | `skinMesh.ts` |
+| Osteology (bone/knee) SDF and visceral core | `src/anatomy/osteologySdf.ts` | `skeleton.ts` |
+| Outer skin cage ring presets & high-% scaling | `src/anatomy/skinPresets.ts` | `skinEnvelope.ts` |
+| Skin envelope, chest separation & muscle clearance | `src/anatomy/skinEnvelope.ts` | `skinMesh.ts` |
 | Final skinned mesh assembly | `src/anatomy/skinMesh.ts` | `skinEnvelope.ts` |
 | Skin bone binding per vertex | `src/anatomy/skinMeshVertexBindings.ts` | `skinZoneRules.ts` |
-| Skin zone rules (which bones a region may use) | `src/anatomy/skinZoneRules.ts` | `skinMeshVertexBindings.ts` |
+| Skin 5-region compartment rules (torso/arms/legs) | `src/anatomy/skinZoneRules.ts` | `skinMeshVertexBindings.ts` |
 | Skin binding smoothing | `src/anatomy/skinBindingSmoothing.ts` | `skinMeshVertexBindings.ts` |
+| Skin <-> fat stretch coupling | `src/anatomy/skinStretchCoupling.ts` | `skinDeformation.ts` |
 | Skin deformation per frame | `src/anatomy/skinDeformation.ts` | `skinMesh.ts` |
-| Skin presets (default body shapes) | `src/anatomy/skinPresets.ts` | `skinCage.ts` |
 | Skin SDF proxies | `src/anatomy/skinSdf.ts` | `meshSdf.ts` |
 | Run cycle / gait timing | `src/anatomy/runCycle.ts` | `skeleton.ts` |
 | Poke probe and fat physics defaults | `src/anatomy/pokeProbe.ts` | `softBody.ts` |
 | Surface Nets extraction | `src/anatomy/surfaceNets.ts` | `meshSdf.ts` |
-| Subdivision of the skin cage | `src/anatomy/subdivision.ts` | `skinCage.ts` |
+| Osteology & knee cartilage 3D meshes | `src/scene/armatureGeometry.ts` | `osteologyBuilders.ts` |
 | Viewport scene construction | `src/scene/viewportSceneSetup.ts` | `viewportFrameStep.ts` |
 | Per-frame viewport update | `src/scene/viewportFrameStep.ts` | `viewportSceneSetup.ts` |
 | Camera navigation gestures | `src/scene/blenderControls.ts` | `viewportPointerController.ts` |

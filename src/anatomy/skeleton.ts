@@ -4,7 +4,7 @@
  * Outputs: SkeletonJoint[]/SkeletonBone[], SkeletonFrameParams, joint map helpers.
  * To change osteology proxy shapes, edit osteologySdf.ts; not this file.
  */
-import { clamp } from './math';
+import { clamp, evalProgressBlend } from './math';
 import type { OsteologyProxy, SkeletonBone, SkeletonJoint, Vec3 } from './types';
 
 export const BASE_STERNUM_TOP_Z = 0.056;
@@ -84,6 +84,8 @@ export interface SkeletonFrameParams {
 
 /**
  * Computes unified skeleton frame & limb axis offsets from `(bodyFat, muscleMass, skeletonScale)`.
+ * Uses progress-blended stops across slim -> baseline -> 100% -> 150% -> 200% so big-body ribcage,
+ * pelvis, limb clearance, and bone caliber support large musculature and adipose volume naturally.
  * At the default baseline `(0.10, 0.10, 1.0)`, all shifts are 0 and all scales are 1.0.
  */
 export function computeSkeletonFrameParams(
@@ -102,8 +104,38 @@ export function computeSkeletonFrameParams(
   const musSlim = Math.min(0, mDelta - 1.0);
   const frameDelta = sk - 1.0;
 
-  const armPush = musShift * 0.056 + musSlim * 0.004 + fatExtra * 0.032;
-  const legPush = musShift * 0.024 + fatExtra * 0.020;
+  // Progress-blended lateral push & skeletal frame expansion at high presets (150%..200%)
+  const fatArmPush = evalProgressBlend(bf, [
+    [0.0, 0.0],
+    [0.10, 0.0],
+    [1.0, 0.036],
+    [1.5, 0.062],
+    [2.0, 0.088],
+  ]);
+  const musArmPush = evalProgressBlend(mm, [
+    [0.0, -0.0033],
+    [0.10, 0.0],
+    [1.0, 0.058],
+    [1.5, 0.098],
+    [2.0, 0.136],
+  ]);
+  const armPush = fatArmPush + musArmPush;
+
+  const fatLegPush = evalProgressBlend(bf, [
+    [0.0, 0.0],
+    [0.10, 0.0],
+    [1.0, 0.022],
+    [1.5, 0.040],
+    [2.0, 0.056],
+  ]);
+  const musLegPush = evalProgressBlend(mm, [
+    [0.0, 0.0],
+    [0.10, 0.0],
+    [1.0, 0.026],
+    [1.5, 0.044],
+    [2.0, 0.062],
+  ]);
+  const legPush = fatLegPush + musLegPush;
 
   const clavicleShiftX = armPush * 0.66 + frameDelta * BASE_CLAVICLE_X;
   const shoulderShiftX = armPush * 0.84 + frameDelta * BASE_SHOULDER_X;
@@ -114,12 +146,46 @@ export function computeSkeletonFrameParams(
   const kneeShiftX = legPush * 0.68 + frameDelta * BASE_KNEE_X;
   const ankleShiftX = legPush * 0.32 + frameDelta * BASE_ANKLE_X;
 
+  const ribExpandMus = evalProgressBlend(mm, [
+    [0.0, -0.015],
+    [0.10, 0.0],
+    [1.0, 0.092],
+    [1.5, 0.165],
+    [2.0, 0.240],
+  ]);
+  const ribExpandFat = evalProgressBlend(bf, [
+    [0.0, 0.0],
+    [0.10, 0.0],
+    [1.0, 0.052],
+    [1.5, 0.090],
+    [2.0, 0.125],
+  ]);
+
   const frameZ = 1.0 + frameDelta * 0.62;
-  const ribScaleX = clamp(sk * (1.0 + musShift * 0.085 + fatExtra * 0.045), 0.74, 1.65);
-  const ribScaleZ = clamp(frameZ * (1.0 + musShift * 0.070 + fatExtra * 0.042), 0.78, 1.50);
-  const pelvisScaleX = clamp((BASE_HIP_X + hipShiftX) / BASE_HIP_X, 0.74, 2.15);
-  const pelvisScaleZ = clamp(frameZ * (1.0 + musShift * 0.055 + fatExtra * 0.045), 0.78, 1.50);
-  const boneRadiusScale = clamp(1.0 + frameDelta * 0.55 + musShift * 0.13 + fatExtra * 0.05, 0.72, 1.65);
+  const ribScaleX = clamp(sk * (1.0 + ribExpandMus + ribExpandFat), 0.74, 1.72);
+  const ribScaleZ = clamp(frameZ * (1.0 + ribExpandMus * 0.82 + ribExpandFat * 0.92), 0.78, 1.58);
+  const pelvisScaleX = clamp((BASE_HIP_X + hipShiftX) / BASE_HIP_X, 0.74, 2.25);
+  const pelvisScaleZ = clamp(frameZ * (1.0 + ribExpandMus * 0.68 + ribExpandFat * 0.95), 0.78, 1.58);
+  const boneRadiusScale = clamp(
+    1.0 +
+      frameDelta * 0.55 +
+      evalProgressBlend(mm, [
+        [0.0, -0.04],
+        [0.10, 0.0],
+        [1.0, 0.14],
+        [1.5, 0.24],
+        [2.0, 0.34],
+      ]) +
+      evalProgressBlend(bf, [
+        [0.0, 0.0],
+        [0.10, 0.0],
+        [1.0, 0.055],
+        [1.5, 0.095],
+        [2.0, 0.135],
+      ]),
+    0.72,
+    1.72,
+  );
 
   return {
     bodyFat: bf,

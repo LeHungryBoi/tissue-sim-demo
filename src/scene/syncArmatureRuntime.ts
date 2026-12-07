@@ -19,6 +19,7 @@ export interface ArmatureSyncTarget {
   osteoProxies: OsteologyProxy[];
   boneIndexById: Map<string, number>;
   boneMatBase: THREE.MeshStandardMaterial;
+  cartilageMat?: THREE.MeshStandardMaterial;
   rigCache: RunRigCache;
   runPhase: number;
 }
@@ -58,6 +59,7 @@ export function syncArmatureRuntime(
     sr.boneMatBase,
     sr.armatureGroup,
     castShadow,
+    sr.cartilageMat,
   );
 
   sr.osteoProxies = createOsteologyProxies(joints);

@@ -23,8 +23,25 @@ export function createOsteologyProxies(joints?: SkeletonJoint[]): OsteologyProxy
   const jMap = joints ? getJointMap(joints) : null;
   const kneeL = jMap?.get('kneeL')?.position ?? [BASE_KNEE_X, BASE_KNEE_Y, -0.012];
   const kneeR = jMap?.get('kneeR')?.position ?? [-BASE_KNEE_X, BASE_KNEE_Y, -0.012];
+  const hipL = jMap?.get('hipL')?.position ?? [0.094, 0.868, -0.008];
+  const hipR = jMap?.get('hipR')?.position ?? [-0.094, 0.868, -0.008];
+  const ankleL = jMap?.get('ankleCutL')?.position ?? [0.082, 0.086, -0.024];
+  const ankleR = jMap?.get('ankleCutR')?.position ?? [-0.082, 0.086, -0.024];
   const shL = jMap?.get('shoulderL')?.position ?? [BASE_SHOULDER_X, BASE_SHOULDER_Y, -0.024];
   const shR = jMap?.get('shoulderR')?.position ?? [-BASE_SHOULDER_X, BASE_SHOULDER_Y, -0.024];
+
+  const unitUp = (from: Vec3, to: Vec3): Vec3 => {
+    const dx = from[0] - to[0];
+    const dy = from[1] - to[1];
+    const dz = from[2] - to[2];
+    const len = Math.hypot(dx, dy, dz) || 1;
+    return [dx / len, dy / len, dz / len];
+  };
+  const thighUpL = unitUp(hipL, kneeL);
+  const thighUpR = unitUp(hipR, kneeR);
+  const shinUpL = unitUp(kneeL, ankleL);
+  const shinUpR = unitUp(kneeR, ankleR);
+  const zTilt = (up: Vec3): number => Math.atan2(-up[0], up[1]);
 
   const sf = inferSkeletonFrameFromJoints(joints);
   const ribZCenter = BASE_SPINE_THORAX_Z + (-0.008 - BASE_SPINE_THORAX_Z) * sf.ribScaleZ;
@@ -102,16 +119,54 @@ export function createOsteologyProxies(joints?: SkeletonJoint[]): OsteologyProxy
       kind: 'patella',
       boneId: 'b_thighL',
       side: 'L',
-      center: [kneeL[0], kneeL[1] - 0.008, kneeL[2] + 0.022 * rSc],
-      radii: [0.020 * rSc, 0.023 * rSc, 0.012 * rSc],
+      center: [kneeL[0] - thighUpL[0] * 0.002, kneeL[1] - thighUpL[1] * 0.002, kneeL[2] + 0.021 * rSc],
+      radii: [0.019 * rSc, 0.023 * rSc, 0.012 * rSc],
+      tilt: [0, 0, zTilt(thighUpL)],
     },
     {
       id: 'osteo_patella_R',
       kind: 'patella',
       boneId: 'b_thighR',
       side: 'R',
-      center: [kneeR[0], kneeR[1] - 0.008, kneeR[2] + 0.022 * rSc],
-      radii: [0.020 * rSc, 0.023 * rSc, 0.012 * rSc],
+      center: [kneeR[0] - thighUpR[0] * 0.002, kneeR[1] - thighUpR[1] * 0.002, kneeR[2] + 0.021 * rSc],
+      radii: [0.019 * rSc, 0.023 * rSc, 0.012 * rSc],
+      tilt: [0, 0, zTilt(thighUpR)],
+    },
+    {
+      id: 'osteo_knee_condyle_L',
+      kind: 'patella',
+      boneId: 'b_thighL',
+      side: 'L',
+      center: [kneeL[0] + thighUpL[0] * 0.010, kneeL[1] + thighUpL[1] * 0.010, kneeL[2] - 0.003],
+      radii: [0.028 * rSc, 0.021 * rSc, 0.022 * rSc],
+      tilt: [0, 0, zTilt(thighUpL)],
+    },
+    {
+      id: 'osteo_knee_condyle_R',
+      kind: 'patella',
+      boneId: 'b_thighR',
+      side: 'R',
+      center: [kneeR[0] + thighUpR[0] * 0.010, kneeR[1] + thighUpR[1] * 0.010, kneeR[2] - 0.003],
+      radii: [0.028 * rSc, 0.021 * rSc, 0.022 * rSc],
+      tilt: [0, 0, zTilt(thighUpR)],
+    },
+    {
+      id: 'osteo_knee_plateau_L',
+      kind: 'patella',
+      boneId: 'b_shinL',
+      side: 'L',
+      center: [kneeL[0] - shinUpL[0] * 0.016, kneeL[1] - shinUpL[1] * 0.016, kneeL[2] - 0.002],
+      radii: [0.026 * rSc, 0.017 * rSc, 0.020 * rSc],
+      tilt: [0, 0, zTilt(shinUpL)],
+    },
+    {
+      id: 'osteo_knee_plateau_R',
+      kind: 'patella',
+      boneId: 'b_shinR',
+      side: 'R',
+      center: [kneeR[0] - shinUpR[0] * 0.016, kneeR[1] - shinUpR[1] * 0.016, kneeR[2] - 0.002],
+      radii: [0.026 * rSc, 0.017 * rSc, 0.020 * rSc],
+      tilt: [0, 0, zTilt(shinUpR)],
     },
   ];
 }

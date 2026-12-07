@@ -320,6 +320,16 @@ export function useAnatomyEditorState() {
     (nextScale: number) => applyBodyProportions(latestParamsRef.current.bodyFat, latestParamsRef.current.muscleMass, nextScale),
     [applyBodyProportions],
   );
+  const handleApplyBodyPreset = useCallback(
+    (nextFat: number, nextMass: number) =>
+      applyBodyProportions(
+        nextFat,
+        nextMass,
+        latestParamsRef.current.skeletonScale,
+        latestParamsRef.current.fatRounding,
+      ),
+    [applyBodyProportions],
+  );
   const handleChangeFatOpacity = useCallback((nextOpacity: number) => {
     fatOpacityCustomRef.current = true;
     setFatOpacity(clamp(nextOpacity, 0, 1));
@@ -494,6 +504,7 @@ export function useAnatomyEditorState() {
     handleChangeFatRounding,
     handleChangeMuscleMass,
     handleChangeSkeletonScale,
+    handleApplyBodyPreset,
     handleChangeFatOpacity,
     handleChangeMode,
     handleToggleLayer,

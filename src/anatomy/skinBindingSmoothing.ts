@@ -4,6 +4,8 @@
  * Outputs: Rewrites boneIndices/boneWeights/fatMobility arrays in place.
  * To change zone masks or binding rules, edit skinMeshVertexBindings.ts; not this file.
  */
+import { areSkinZonesBoneSmoothable, getSkinZoneCompartment } from './skinZoneRules';
+
 export function smoothSkinBindingsLaplacian(
   vCount: number,
   indices: Uint16Array | Uint32Array,
@@ -18,28 +20,43 @@ export function smoothSkinBindingsLaplacian(
   const mobAccum = new Float32Array(vCount);
   const mobCounts = new Uint16Array(vCount);
 
-  for (let pass = 0; pass < 4; pass++) {
+  for (let pass = 0; pass < 6; pass++) {
     mobAccum.fill(0);
     mobCounts.fill(0);
     for (let t = 0; t < triCount; t += 3) {
       const a = indices[t];
       const b = indices[t + 1];
       const c = indices[t + 2];
-      mobAccum[a] += fatMobility[b] + fatMobility[c];
-      mobCounts[a] += 2;
-      mobAccum[b] += fatMobility[a] + fatMobility[c];
-      mobCounts[b] += 2;
-      mobAccum[c] += fatMobility[a] + fatMobility[b];
-      mobCounts[c] += 2;
+      const compA = getSkinZoneCompartment(skinZones[a]);
+      const compB = getSkinZoneCompartment(skinZones[b]);
+      const compC = getSkinZoneCompartment(skinZones[c]);
+      if (compA === compB) {
+        mobAccum[a] += fatMobility[b];
+        mobCounts[a] += 1;
+        mobAccum[b] += fatMobility[a];
+        mobCounts[b] += 1;
+      }
+      if (compA === compC) {
+        mobAccum[a] += fatMobility[c];
+        mobCounts[a] += 1;
+        mobAccum[c] += fatMobility[a];
+        mobCounts[c] += 1;
+      }
+      if (compB === compC) {
+        mobAccum[b] += fatMobility[c];
+        mobCounts[b] += 1;
+        mobAccum[c] += fatMobility[b];
+        mobCounts[c] += 1;
+      }
     }
     for (let v = 0; v < vCount; v++) {
       if (mobCounts[v] > 0) {
-        fatMobility[v] = fatMobility[v] * 0.45 + (mobAccum[v] / mobCounts[v]) * 0.55;
+        fatMobility[v] = fatMobility[v] * 0.42 + (mobAccum[v] / mobCounts[v]) * 0.58;
       }
     }
   }
 
-  // Zone-masked 8-pass Laplacian feathering: smooths hip/glute & shoulder transitions inside zone allowlists
+  // 14-pass zone-masked Laplacian feathering softens shoulder/hip/elbow/knee transitions without cross-region bleeding
   const denseW = new Float32Array(vCount * boneCount);
   for (let v = 0; v < vCount; v++) {
     const vOff = v * boneCount;
@@ -49,31 +66,49 @@ export function smoothSkinBindingsLaplacian(
   }
 
   const denseAccum = new Float32Array(vCount * boneCount);
-  for (let pass = 0; pass < 8; pass++) {
+  for (let pass = 0; pass < 14; pass++) {
     denseAccum.fill(0);
     mobCounts.fill(0);
     for (let t = 0; t < triCount; t += 3) {
       const a = indices[t];
       const b = indices[t + 1];
       const c = indices[t + 2];
-      const maskA = zoneBoneMask[skinZones[a]];
-      const maskB = zoneBoneMask[skinZones[b]];
-      const maskC = zoneBoneMask[skinZones[c]];
+      const zA = skinZones[a];
+      const zB = skinZones[b];
+      const zC = skinZones[c];
+      const maskA = zoneBoneMask[zA];
+      const maskB = zoneBoneMask[zB];
+      const maskC = zoneBoneMask[zC];
       const aOff = a * boneCount;
       const bOff = b * boneCount;
       const cOff = c * boneCount;
-      for (let bi = 0; bi < boneCount; bi++) {
-        const bit = 1 << bi;
-        const wa = denseW[aOff + bi];
-        const wb = denseW[bOff + bi];
-        const wc = denseW[cOff + bi];
-        if ((maskA & bit) !== 0) denseAccum[aOff + bi] += wb + wc;
-        if ((maskB & bit) !== 0) denseAccum[bOff + bi] += wa + wc;
-        if ((maskC & bit) !== 0) denseAccum[cOff + bi] += wa + wb;
+      if (areSkinZonesBoneSmoothable(zA, zB)) {
+        for (let bi = 0; bi < boneCount; bi++) {
+          const bit = 1 << bi;
+          if ((maskA & bit) !== 0) denseAccum[aOff + bi] += denseW[bOff + bi];
+          if ((maskB & bit) !== 0) denseAccum[bOff + bi] += denseW[aOff + bi];
+        }
+        mobCounts[a] += 1;
+        mobCounts[b] += 1;
       }
-      mobCounts[a] += 2;
-      mobCounts[b] += 2;
-      mobCounts[c] += 2;
+      if (areSkinZonesBoneSmoothable(zA, zC)) {
+        for (let bi = 0; bi < boneCount; bi++) {
+          const bit = 1 << bi;
+          if ((maskA & bit) !== 0) denseAccum[aOff + bi] += denseW[cOff + bi];
+          if ((maskC & bit) !== 0) denseAccum[cOff + bi] += denseW[aOff + bi];
+        }
+        mobCounts[a] += 1;
+        mobCounts[c] += 1;
+      }
+      if (areSkinZonesBoneSmoothable(zB, zC)) {
+        for (let bi = 0; bi < boneCount; bi++) {
+          const bit = 1 << bi;
+          if ((maskB & bit) !== 0) denseAccum[bOff + bi] += denseW[cOff + bi];
+          if ((maskC & bit) !== 0) denseAccum[cOff + bi] += denseW[bOff + bi];
+        }
+        mobCounts[b] += 1;
+        mobCounts[c] += 1;
+      }
     }
     for (let v = 0; v < vCount; v++) {
       const cnt = mobCounts[v];
@@ -87,7 +122,7 @@ export function smoothSkinBindingsLaplacian(
           denseW[vOff + bi] = 0;
           continue;
         }
-        const next = denseW[vOff + bi] * 0.65 + denseAccum[vOff + bi] * invCnt * 0.35;
+        const next = denseW[vOff + bi] * 0.50 + denseAccum[vOff + bi] * invCnt * 0.50;
         denseW[vOff + bi] = next;
         sum += next;
       }

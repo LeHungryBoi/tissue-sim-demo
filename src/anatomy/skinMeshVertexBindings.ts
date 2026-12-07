@@ -101,16 +101,13 @@ export function bindSkinMeshVertices(
 
   const {
     zoneBoneMask,
-    torsoAllMask,
-    torsoLeftMask,
-    torsoRightMask,
     boneZoneByIndex,
   } = buildSkinZoneMasks(bones);
 
   const voxelHash = buildVoxelSpatialHash(voxels);
 
   const p: Vec3 = [0, 0, 0];
-  const twoSigmaSqBone = 2 * 0.075 * 0.075;
+  const twoSigmaSqBone = 2 * 0.115 * 0.115;
   const rawBoneW = new Float32Array(bones.length);
   const torsoTmpW = new Float32Array(bones.length);
 
@@ -308,34 +305,27 @@ export function bindSkinMeshVertices(
       zoneId === SKIN_ZONE_UPPER_ARM_R
     ) {
       const isL = zoneId === SKIN_ZONE_SHOULDER_L || zoneId === SKIN_ZONE_UPPER_ARM_L;
-      const armDom = smoothstepZone(-0.055, 0.085, armVsTorsoDiff);
-      const axialArmFrac = smoothstepZone(-0.025, 0.125, dShoulder);
-      const capArmFrac = smoothstepZone(-0.055, 0.065, dShBisect);
-      const latGate = smoothstepZone(Math.abs(sh[0]) - 0.035, Math.abs(sh[0]) + 0.045, Math.abs(p[0]));
-      const distalArmOverride = smoothstepZone(0.085, 0.175, dShoulder);
-      const rootArmBlend = Math.min(
-        1,
-        Math.max(
-          axialArmFrac * capArmFrac * Math.max(0.45 + 0.55 * armDom, latGate),
-          distalArmOverride,
-        ),
-      );
-      const foreFrac =
-        zoneId === SKIN_ZONE_UPPER_ARM_L || zoneId === SKIN_ZONE_UPPER_ARM_R
-          ? smoothstepZone(-0.068, 0.068, dElbow)
-          : 0;
-      const upperShare = rootArmBlend * (1.0 - foreFrac);
-      const torsoShare = Math.max(0, 1.0 - foreFrac - upperShare);
+      const isShoulder = zoneId === SKIN_ZONE_SHOULDER_L || zoneId === SKIN_ZONE_SHOULDER_R;
+      const torsoFrac = isShoulder
+        ? 1.0 - smoothstepZone(-0.022, 0.088, armVsTorsoDiff)
+        : 0;
+      const limbShare = 1.0 - torsoFrac;
+      const foreFrac = !isShoulder ? smoothstepZone(-0.085, 0.085, dElbow) : 0;
+      const upperShare = limbShare * (1.0 - foreFrac);
+      const foreShare = limbShare * foreFrac;
       rawBoneW[isL ? biUpperL : biUpperR] += upperShare;
       wTotal += upperShare;
-      if (foreFrac > 0) {
-        rawBoneW[isL ? biForeL : biForeR] += foreFrac;
-        wTotal += foreFrac;
+      if (foreShare > 0) {
+        rawBoneW[isL ? biForeL : biForeR] += foreShare;
+        wTotal += foreShare;
       }
-      addMaskedTorsoWeights(isL ? torsoLeftMask : torsoRightMask, torsoShare);
+      if (torsoFrac > 0.001) {
+        addMaskedTorsoWeights(allowedMask, torsoFrac);
+      }
+      void dShBisect;
     } else if (zoneId === SKIN_ZONE_FOREARM_L || zoneId === SKIN_ZONE_FOREARM_R) {
       const isL = zoneId === SKIN_ZONE_FOREARM_L;
-      const foreFrac = smoothstepZone(-0.068, 0.068, dElbow);
+      const foreFrac = smoothstepZone(-0.085, 0.085, dElbow);
       const wFore = foreFrac;
       const wUpper = 1.0 - foreFrac;
       rawBoneW[isL ? biForeL : biForeR] += wFore;
@@ -348,41 +338,26 @@ export function bindSkinMeshVertices(
       zoneId === SKIN_ZONE_THIGH_R
     ) {
       const isL = zoneId === SKIN_ZONE_HIP_CREASE_L || zoneId === SKIN_ZONE_THIGH_L;
-      // Pose-independent axial projection along hip -> knee (works cleanly for 45° Star/T-pose)
-      const isPosterior = p[2] < hp[2] - 0.015;
-      const axialStart = isPosterior ? -0.025 : -0.035;
-      const axialEnd = isPosterior ? 0.135 : 0.110;
-      const hingeFrac = smoothstepZone(axialStart, axialEnd, dHip);
-      const legDom = smoothstepZone(-0.075, 0.080, legVsTorsoDiff);
-      const sideRootFade = isPosterior
-        ? smoothstepZone(0.032, 0.076, Math.abs(p[0]))
-        : smoothstepZone(0.010, 0.064, Math.abs(p[0]));
-      const gluteBackFade =
-        isPosterior && Math.abs(p[0]) < 0.050 && dHip < 0.075
-          ? smoothstepZone(0.028, 0.050, Math.abs(p[0]))
-          : 1;
-      const distalThighOverride = smoothstepZone(0.115, 0.195, dHip) * gluteBackFade;
-      const rootBlend =
-        hingeFrac *
-        (0.55 + 0.45 * legDom) *
-        Math.max(sideRootFade, distalThighOverride) *
-        gluteBackFade;
-      const shinFrac =
-        zoneId === SKIN_ZONE_THIGH_L || zoneId === SKIN_ZONE_THIGH_R
-          ? smoothstepZone(-0.044, 0.044, dKnee)
-          : 0;
-      const thighShare = Math.min(1, Math.max(rootBlend, distalThighOverride)) * (1.0 - shinFrac);
-      const torsoShare = Math.max(0, 1.0 - shinFrac - thighShare);
+      const isHipCollar = zoneId === SKIN_ZONE_HIP_CREASE_L || zoneId === SKIN_ZONE_HIP_CREASE_R;
+      const torsoFrac = isHipCollar
+        ? 1.0 - smoothstepZone(-0.020, 0.082, legVsTorsoDiff)
+        : 0;
+      const limbShare = 1.0 - torsoFrac;
+      const shinFrac = !isHipCollar ? smoothstepZone(-0.068, 0.068, dKnee) : 0;
+      const thighShare = limbShare * (1.0 - shinFrac);
+      const shinShare = limbShare * shinFrac;
       rawBoneW[isL ? biThighL : biThighR] += thighShare;
       wTotal += thighShare;
-      if (shinFrac > 0) {
-        rawBoneW[isL ? biShinL : biShinR] += shinFrac;
-        wTotal += shinFrac;
+      if (shinShare > 0) {
+        rawBoneW[isL ? biShinL : biShinR] += shinShare;
+        wTotal += shinShare;
       }
-      addMaskedTorsoWeights(torsoAllMask, torsoShare);
+      if (torsoFrac > 0.001) {
+        addMaskedTorsoWeights(allowedMask, torsoFrac);
+      }
     } else {
       const isL = zoneId === SKIN_ZONE_SHIN_L;
-      const shinFrac = smoothstepZone(-0.044, 0.044, dKnee);
+      const shinFrac = smoothstepZone(-0.068, 0.068, dKnee);
       const wShin = shinFrac;
       const wThigh = 1.0 - shinFrac;
       rawBoneW[isL ? biShinL : biShinR] += wShin;

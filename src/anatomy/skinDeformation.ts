@@ -242,9 +242,9 @@ export function deformSkinMesh(
       if (cnt === 0) continue;
       const v3 = v * 3;
       const inv = 1 / cnt;
-      _fatDispBufA[v3] = _fatDispBufA[v3] * 0.76 + _fatDispBufB[v3] * inv * 0.24;
-      _fatDispBufA[v3 + 1] = _fatDispBufA[v3 + 1] * 0.76 + _fatDispBufB[v3 + 1] * inv * 0.24;
-      _fatDispBufA[v3 + 2] = _fatDispBufA[v3 + 2] * 0.76 + _fatDispBufB[v3 + 2] * inv * 0.24;
+      _fatDispBufA[v3] = _fatDispBufA[v3] * 0.68 + _fatDispBufB[v3] * inv * 0.32;
+      _fatDispBufA[v3 + 1] = _fatDispBufA[v3 + 1] * 0.68 + _fatDispBufB[v3 + 1] * inv * 0.32;
+      _fatDispBufA[v3 + 2] = _fatDispBufA[v3 + 2] * 0.68 + _fatDispBufB[v3 + 2] * inv * 0.32;
     }
 
     for (let v = 0; v < vCount; v++) {
@@ -265,6 +265,8 @@ export function deformSkinMesh(
     false,
     skinData.restPositions,
   );
+
+  applySkinMembraneStretchCoupling(skinData, outPositions, 3);
 
   computeVertexNormalsFast(outPositions, indices, outNormals);
 }

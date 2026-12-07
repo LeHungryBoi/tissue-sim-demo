@@ -41,7 +41,7 @@ export function integrateViscoelasticVoxels(
     const damping = 2.0 * zeta * omega;
     const thicknessNorm = Math.min(1.0, Math.max(0.0, (fv.muscleDist - 0.004) / 0.11));
     const depthGain = 0.18 + 1.45 * thicknessNorm;
-    const skinPullGain = omegaSq * (0.30 + 0.55 * couplingStrength) * (1.0 - stiff * 0.72);
+    const skinPullGain = omegaSq * (0.42 + 0.68 * couplingStrength) * (1.0 - stiff * 0.72);
     let fx = -sim.accelX[i] * compliance * depthGain * 1.65 + sim.skinPullForce[i3] * skinPullGain;
     let fy = -sim.accelY[i] * compliance * depthGain * 2.15 + sim.skinPullForce[i3 + 1] * skinPullGain;
     let fz = -sim.accelZ[i] * compliance * depthGain * 1.65 + sim.skinPullForce[i3 + 2] * skinPullGain;
@@ -153,10 +153,10 @@ export function solveXpbdFatConstraints(
     sim.constraintCorrection.fill(0);
     const edgeComplianceScale =
       (0.00065 * (0.75 + softScale * 0.25)) /
-      (0.04 + couplingStrength * couplingStrength * 1.4);
+      (0.03 + couplingStrength * couplingStrength * 2.1);
     const volumeComplianceScale =
       (0.00065 * (0.85 + softScale * 0.15)) /
-      (0.04 + couplingStrength * couplingStrength * 1.4);
+      (0.03 + couplingStrength * couplingStrength * 2.1);
 
     for (let edge = 0; edge < sim.edgeRestLengths.length; edge++) {
       const a = sim.constraintEdges[edge * 2];
@@ -279,7 +279,7 @@ export function solveXpbdFatConstraints(
     }
   }
 
-  const velTransfer = 0.02 + couplingStrength * 0.08;
+  const velTransfer = 0.04 + couplingStrength * 0.12;
   for (let i = 0; i < n; i++) {
     const i3 = i * 3;
     const correctionX = sim.voxelDisp[i3] - sim.scratchDisp[i3];

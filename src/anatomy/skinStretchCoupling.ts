@@ -245,9 +245,9 @@ export function computeSkinToFatCoupling(
     const curLen = Math.hypot(dx, dy, dz);
     if (curLen < 1e-6) continue;
     const strain = (curLen - restLen[e]) / restLen[e];
-    if (strain > -0.03 && strain < 0.03) continue;
+    if (strain > -0.018 && strain < 0.018) continue;
 
-    const pullScale = (clamp(strain, -0.35, 0.75) * 0.018) / curLen;
+    const pullScale = (clamp(strain, -0.45, 0.85) * 0.030) / curLen;
     const fx = dx * pullScale;
     const fy = dy * pullScale;
     const fz = dz * pullScale;
@@ -293,7 +293,7 @@ export function computeSkinToFatCoupling(
     }
   }
 
-  const maxPull = 0.022;
+  const maxPull = 0.036;
   for (let i = 0; i < nVox; i++) {
     const w = _voxelWeightAccum[i];
     if (w <= 1e-5) continue;
@@ -322,7 +322,7 @@ export function computeSkinToFatCoupling(
 export function applySkinMembraneStretchCoupling(
   skinData: UnifiedSkinMeshData,
   outPositions: Float32Array,
-  iterations = 3,
+  iterations = 5,
 ): void {
   const cache = getSkinEdgeCache(skinData);
   const { edgeCount, edgeA, edgeB, restLen, accum, weightSum } = cache;
@@ -347,10 +347,10 @@ export function applySkinMembraneStretchCoupling(
       const rest = restLen[e];
       const ratio = curLen / rest;
       let targetLen: number;
-      if (ratio > 1.06) {
-        targetLen = rest * (1.0 + (ratio - 1.0) * 0.36);
-      } else if (ratio < 0.74) {
-        targetLen = rest * (1.0 - (1.0 - ratio) * 0.45);
+      if (ratio > 1.015) {
+        targetLen = rest * (1.0 + (ratio - 1.0) * 0.24);
+      } else if (ratio < 0.85) {
+        targetLen = rest * (1.0 - (1.0 - ratio) * 0.42);
       } else {
         continue;
       }
@@ -379,7 +379,7 @@ export function applySkinMembraneStretchCoupling(
       const cnt = weightSum[v];
       if (cnt === 0) continue;
       const v3 = v * 3;
-      const inv = 0.55 / cnt;
+      const inv = 0.72 / cnt;
       outPositions[v3] += accum[v3] * inv;
       outPositions[v3 + 1] += accum[v3 + 1] * inv;
       outPositions[v3 + 2] += accum[v3 + 2] * inv;

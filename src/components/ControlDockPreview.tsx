@@ -2,7 +2,13 @@ import { Pause, Play, RotateCcw } from 'lucide-react';
 import type { PokePreset } from '../anatomy';
 import type { ControlDockProps } from './ControlDock';
 
-export function ControlDockPreview({ ...props }: Pick<ControlDockProps, 'runSettings' | 'onUpdateRunSettings' | 'bodyFat' | 'onChangeBodyFat' | 'fatRounding' | 'onChangeFatRounding' | 'muscleMass' | 'onChangeMuscleMass' | 'skeletonScale' | 'onChangeSkeletonScale' | 'poke' | 'onUpdatePoke' | 'onResetAll' | 'fatPhysics' | 'onUpdateFatPhysics' | 'fatSolver' | 'onChangeFatSolver' | 'legacyBulge' | 'onChangeLegacyBulge'>) {
+const BODY_PRESETS: readonly { label: string; fat: number; muscle: number }[] = [
+  { label: '0% Fat / 0% Muscle', fat: 0.0, muscle: 0.0 },
+  { label: '150% Fat / 180% Muscle', fat: 1.5, muscle: 1.8 },
+  { label: '190% Fat / 80% Muscle', fat: 1.9, muscle: 0.8 },
+];
+
+export function ControlDockPreview({ ...props }: Pick<ControlDockProps, 'runSettings' | 'onUpdateRunSettings' | 'bodyFat' | 'onChangeBodyFat' | 'fatRounding' | 'onChangeFatRounding' | 'muscleMass' | 'onChangeMuscleMass' | 'skeletonScale' | 'onChangeSkeletonScale' | 'onApplyBodyPreset' | 'poke' | 'onUpdatePoke' | 'onResetAll' | 'fatPhysics' | 'onUpdateFatPhysics' | 'fatSolver' | 'onChangeFatSolver' | 'legacyBulge' | 'onChangeLegacyBulge'>) {
   const {
     runSettings,
     onUpdateRunSettings,
@@ -14,6 +20,7 @@ export function ControlDockPreview({ ...props }: Pick<ControlDockProps, 'runSett
     onChangeMuscleMass,
     skeletonScale,
     onChangeSkeletonScale,
+    onApplyBodyPreset,
     poke,
     onUpdatePoke,
     onResetAll,
@@ -276,6 +283,33 @@ export function ControlDockPreview({ ...props }: Pick<ControlDockProps, 'runSett
               <span className="text-slate-400 whitespace-nowrap hidden xl:inline">
                 LMB Skin Poke · MMB Pan · RMB Orbit
               </span>
+            </div>
+
+            {/* Body Type Presets Row */}
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/8">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-slate-400 whitespace-nowrap">Presets</span>
+                {BODY_PRESETS.map((preset) => {
+                  const active =
+                    Math.abs(bodyFat - preset.fat) < 0.015 &&
+                    Math.abs(muscleMass - preset.muscle) < 0.015;
+                  return (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => onApplyBodyPreset(preset.fat, preset.muscle)}
+                      className={`px-2.5 py-1 rounded-md border text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                        active
+                          ? 'bg-[#e58a3c]/20 border-[#e58a3c] text-[#f5b47a]'
+                          : 'bg-[#13161c] border-white/12 text-slate-300 hover:text-white hover:border-white/25'
+                      }`}
+                    >
+                      {preset.label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
   );

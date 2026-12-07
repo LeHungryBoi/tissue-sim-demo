@@ -185,7 +185,7 @@ class WebGpuFatSimulationImpl implements WebGpuFatSimulation {
 
     const dt = Math.min(Math.max(dtRaw, 0.004), 0.04);
     const subSteps = 2;
-    const solverIterations = 4;
+    const solverIterations = 5;
     const mCount = muscleSim ? Math.min(256, muscleSim.muscleCount) : 0;
     const params = new Float32Array(24);
     params[0] = dt;
@@ -290,7 +290,7 @@ class WebGpuFatSimulationImpl implements WebGpuFatSimulation {
       sim.anchorWorldPos[destination + 2] = mapped[source + 6] - dz;
     }
     this.readbackBuffer.unmap();
-    const pullGain = Math.max(0, Math.min(1, fatPhysics.coupling)) * 0.42;
+    const pullGain = Math.max(0, Math.min(1, fatPhysics.coupling)) * 0.64;
     if (pullGain > 1e-4 && sim.skinPullForce.length >= this.count * 3) {
       for (let i = 0; i < this.count; i++) {
         const dst = i * 3;

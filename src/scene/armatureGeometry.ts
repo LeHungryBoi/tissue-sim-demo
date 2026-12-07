@@ -221,16 +221,207 @@ export function createFemurProximalGeometry(
   return mergeOsteologyGeometries([neckMesh, trochanter, lesser]);
 }
 
-/** Procedural anatomical patella (kneecap) in REST BODY SPACE (`b_thighL/R`). */
+/** Translucent pearlescent hyaline articular cartilage & meniscus material. */
+export function createCartilageMaterial(): THREE.MeshStandardMaterial {
+  return new THREE.MeshStandardMaterial({
+    color: 0xcde3ef,
+    roughness: 0.24,
+    metalness: 0.04,
+    transparent: true,
+    opacity: 0.94,
+  });
+}
+
+const _upAxis = new THREE.Vector3(0, 1, 0);
+
+function computeUpAxisVec(from: Vec3, to: Vec3): Vec3 {
+  const dx = from[0] - to[0];
+  const dy = from[1] - to[1];
+  const dz = from[2] - to[2];
+  const len = Math.hypot(dx, dy, dz) || 1;
+  return [dx / len, dy / len, dz / len];
+}
+
+function orientAndTranslateLocalParts(
+  parts: THREE.BufferGeometry[],
+  origin: Vec3,
+  upAxis?: Vec3,
+): THREE.BufferGeometry {
+  const merged = mergeOsteologyGeometries(parts);
+  if (upAxis) {
+    const dir = new THREE.Vector3(upAxis[0], upAxis[1], upAxis[2]);
+    if (dir.lengthSq() > 1e-8) {
+      dir.normalize();
+      merged.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(_upAxis, dir));
+    }
+  }
+  merged.translate(origin[0], origin[1], origin[2]);
+  return merged;
+}
+
+/** Procedural anatomical patella (inverted-shield sesamoid kneecap) in REST BODY SPACE (`b_thighL/R`). */
 export function createPatellaOsteologyGeometry(
   kneePos: Vec3,
   rScale = 1.0,
+  thighUpDir?: Vec3,
 ): THREE.BufferGeometry {
   const sc = 0.55 + 0.45 * rScale;
-  const geo = new THREE.SphereGeometry(0.020 * sc, 10, 8);
-  geo.scale(0.95, 1.12, 0.56);
-  geo.translate(kneePos[0], kneePos[1] - 0.006, kneePos[2] + 0.021 * sc);
-  return geo;
+  const pz = 0.021 * sc;
+
+  const baseBody = new THREE.SphereGeometry(0.0165 * sc, 12, 9);
+  baseBody.scale(1.04, 0.98, 0.48);
+  baseBody.translate(0, 0.003, pz);
+
+  const apex = new THREE.ConeGeometry(0.0145 * sc, 0.022 * sc, 10);
+  apex.scale(1.0, 1.0, 0.44);
+  apex.rotateX(Math.PI + 0.08);
+  apex.translate(0, -0.009, pz - 0.001 * sc);
+
+  const anteriorRidge = new THREE.SphereGeometry(0.0105 * sc, 8, 6);
+  anteriorRidge.scale(0.65, 1.32, 0.42);
+  anteriorRidge.translate(0, 0, pz + 0.0038 * sc);
+
+  return orientAndTranslateLocalParts([baseBody, apex, anteriorRidge], kneePos, thighUpDir);
+}
+
+/** Distal femur medial/lateral condyles, epicondylar flare & trochlear bridge (`b_thighL/R`). */
+export function createKneeOsteologyGeometry(
+  side: 'L' | 'R',
+  kneePos: Vec3,
+  rScale = 1.0,
+  thighUpDir?: Vec3,
+): THREE.BufferGeometry {
+  const sign = side === 'L' ? 1 : -1;
+  const sc = 0.55 + 0.45 * rScale;
+  const parts: THREE.BufferGeometry[] = [];
+
+  const medialCondyle = new THREE.SphereGeometry(0.0155 * sc, 10, 8);
+  medialCondyle.scale(0.84, 1.06, 1.24);
+  medialCondyle.translate(-sign * 0.0125 * sc, 0.010, -0.003 * sc);
+  parts.push(medialCondyle);
+
+  const lateralCondyle = new THREE.SphereGeometry(0.0160 * sc, 10, 8);
+  lateralCondyle.scale(0.84, 1.10, 1.28);
+  lateralCondyle.translate(sign * 0.0132 * sc, 0.011, -0.002 * sc);
+  parts.push(lateralCondyle);
+
+  const epicondylarFlare = new THREE.CylinderGeometry(0.0148 * sc, 0.0255 * sc, 0.030 * sc, 12);
+  epicondylarFlare.scale(1.06, 1.0, 0.68);
+  epicondylarFlare.translate(0, 0.024, -0.002 * sc);
+  parts.push(epicondylarFlare);
+
+  return orientAndTranslateLocalParts(parts, kneePos, thighUpDir);
+}
+
+/** Proximal tibia flared plateau, intercondylar eminence & tibial tuberosity (`b_shinL/R`). */
+export function createTibialPlateauGeometry(
+  side: 'L' | 'R',
+  kneePos: Vec3,
+  rScale = 1.0,
+  shinUpDir?: Vec3,
+): THREE.BufferGeometry {
+  const sign = side === 'L' ? 1 : -1;
+  const sc = 0.55 + 0.45 * rScale;
+  const parts: THREE.BufferGeometry[] = [];
+
+  const plateau = new THREE.CylinderGeometry(0.0265 * sc, 0.0145 * sc, 0.030 * sc, 12);
+  plateau.scale(1.05, 1.0, 0.72);
+  plateau.translate(0, -0.026, -0.002 * sc);
+  parts.push(plateau);
+
+  const medRim = new THREE.SphereGeometry(0.013 * sc, 8, 6);
+  medRim.scale(1.0, 0.65, 1.12);
+  medRim.translate(-sign * 0.0125 * sc, -0.016, -0.001 * sc);
+  parts.push(medRim);
+
+  const latRim = new THREE.SphereGeometry(0.013 * sc, 8, 6);
+  latRim.scale(1.0, 0.65, 1.12);
+  latRim.translate(sign * 0.0125 * sc, -0.016, -0.001 * sc);
+  parts.push(latRim);
+
+  const eminence = new THREE.CylinderGeometry(0.004 * sc, 0.007 * sc, 0.009 * sc, 6);
+  eminence.translate(0, -0.010, -0.002 * sc);
+  parts.push(eminence);
+
+  const tuberosity = new THREE.SphereGeometry(0.0095 * sc, 8, 6);
+  tuberosity.scale(0.85, 1.25, 0.85);
+  tuberosity.translate(0, -0.032, 0.0115 * sc);
+  parts.push(tuberosity);
+
+  return orientAndTranslateLocalParts(parts, kneePos, shinUpDir);
+}
+
+/** Hyaline articular cartilage caps on distal femoral condyles, trochlea & posterior patella (`b_thighL/R`). */
+export function createKneeFemoralCartilageGeometry(
+  side: 'L' | 'R',
+  kneePos: Vec3,
+  rScale = 1.0,
+  thighUpDir?: Vec3,
+): THREE.BufferGeometry {
+  const sign = side === 'L' ? 1 : -1;
+  const sc = 0.55 + 0.45 * rScale;
+  const parts: THREE.BufferGeometry[] = [];
+
+  const medCap = new THREE.SphereGeometry(0.0154 * sc, 10, 8);
+  medCap.scale(0.76, 0.86, 1.20);
+  medCap.translate(-sign * 0.0125 * sc, 0.005, -0.0005 * sc);
+  parts.push(medCap);
+
+  const latCap = new THREE.SphereGeometry(0.0158 * sc, 10, 8);
+  latCap.scale(0.76, 0.88, 1.24);
+  latCap.translate(sign * 0.0132 * sc, 0.0055, 0.0005 * sc);
+  parts.push(latCap);
+
+  const trochlea = new THREE.CylinderGeometry(0.012 * sc, 0.012 * sc, 0.021 * sc, 10);
+  trochlea.rotateZ(Math.PI / 2);
+  trochlea.scale(1.0, 0.85, 0.72);
+  trochlea.translate(0, 0.009, 0.009 * sc);
+  parts.push(trochlea);
+
+  const patellarFacet = new THREE.SphereGeometry(0.0125 * sc, 8, 6);
+  patellarFacet.scale(0.92, 0.96, 0.24);
+  patellarFacet.translate(0, -0.001, 0.015 * sc);
+  parts.push(patellarFacet);
+
+  return orientAndTranslateLocalParts(parts, kneePos, thighUpDir);
+}
+
+/** Medial & lateral C-shaped fibrocartilage menisci and tibial plateau articular pads (`b_shinL/R`). */
+export function createKneeMenisciCartilageGeometry(
+  side: 'L' | 'R',
+  kneePos: Vec3,
+  rScale = 1.0,
+  shinUpDir?: Vec3,
+): THREE.BufferGeometry {
+  const sign = side === 'L' ? 1 : -1;
+  const sc = 0.55 + 0.45 * rScale;
+  const parts: THREE.BufferGeometry[] = [];
+
+  // Medial C-shaped meniscus (open toward central intercondylar eminence)
+  const medialMeniscus = new THREE.TorusGeometry(0.0124 * sc, 0.0034 * sc, 8, 16, Math.PI * 1.46);
+  medialMeniscus.rotateX(Math.PI / 2);
+  medialMeniscus.rotateY(sign > 0 ? Math.PI * 0.27 : -Math.PI * 0.73);
+  medialMeniscus.scale(0.95, 0.78, 1.14);
+  medialMeniscus.translate(-sign * 0.0126 * sc, -0.0085, -0.001 * sc);
+  parts.push(medialMeniscus);
+
+  // Lateral C-shaped meniscus (tighter O/C arc on lateral tibial plateau)
+  const lateralMeniscus = new THREE.TorusGeometry(0.0120 * sc, 0.0036 * sc, 8, 16, Math.PI * 1.62);
+  lateralMeniscus.rotateX(Math.PI / 2);
+  lateralMeniscus.rotateY(sign > 0 ? -Math.PI * 0.81 : Math.PI * 0.19);
+  lateralMeniscus.scale(0.96, 0.80, 1.12);
+  lateralMeniscus.translate(sign * 0.0132 * sc, -0.0085, -0.001 * sc);
+  parts.push(lateralMeniscus);
+
+  // Thin hyaline articular cartilage discs beneath each meniscus
+  for (const dir of [-1, 1]) {
+    const pad = new THREE.CylinderGeometry(0.0124 * sc, 0.0124 * sc, 0.0030 * sc, 10);
+    pad.scale(0.92, 1.0, 1.12);
+    pad.translate(dir * sign * 0.0128 * sc, -0.0115, -0.0015 * sc);
+    parts.push(pad);
+  }
+
+  return orientAndTranslateLocalParts(parts, kneePos, shinUpDir);
 }
 
 /** Procedural lateral fibula shaft, head & lateral malleolus (`b_shinL/R`). */
@@ -242,21 +433,24 @@ export function createFibulaOsteologyGeometry(
 ): THREE.BufferGeometry {
   const sign = side === 'L' ? 1 : -1;
   const sc = 0.55 + 0.45 * rScale;
+  const shinUp = computeUpAxisVec(kneePos, anklePos);
+  const shinLen = Math.hypot(
+    kneePos[0] - anklePos[0],
+    kneePos[1] - anklePos[1],
+    kneePos[2] - anklePos[2],
+  );
+  const latX = sign * 0.022 * sc;
   const curve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(kneePos[0] + sign * 0.024 * sc, kneePos[1] - 0.036, kneePos[2] - 0.014 * sc),
-    new THREE.Vector3(
-      (kneePos[0] + anklePos[0]) * 0.5 + sign * 0.022 * sc,
-      (kneePos[1] + anklePos[1]) * 0.5,
-      (kneePos[2] + anklePos[2]) * 0.5 - 0.014 * sc,
-    ),
-    new THREE.Vector3(anklePos[0] + sign * 0.020 * sc, anklePos[1] - 0.002, anklePos[2] - 0.008 * sc),
+    new THREE.Vector3(latX, -0.032, -0.012 * sc),
+    new THREE.Vector3(latX * 0.92, -shinLen * 0.5, -0.012 * sc),
+    new THREE.Vector3(latX * 0.85, -shinLen + 0.002, -0.007 * sc),
   ]);
   const shaft = new THREE.TubeGeometry(curve, 10, 0.0052 * sc, 6, false);
-  const head = new THREE.SphereGeometry(0.009 * sc, 8, 6);
-  head.translate(kneePos[0] + sign * 0.024 * sc, kneePos[1] - 0.036, kneePos[2] - 0.014 * sc);
+  const head = new THREE.SphereGeometry(0.0088 * sc, 8, 6);
+  head.translate(latX, -0.032, -0.012 * sc);
   const malleolus = new THREE.SphereGeometry(0.0085 * sc, 8, 6);
-  malleolus.translate(anklePos[0] + sign * 0.020 * sc, anklePos[1] - 0.002, anklePos[2] - 0.008 * sc);
-  return mergeOsteologyGeometries([shaft, head, malleolus]);
+  malleolus.translate(latX * 0.85, -shinLen + 0.002, -0.007 * sc);
+  return orientAndTranslateLocalParts([shaft, head, malleolus], kneePos, shinUp);
 }
 
 /** Bone IDs represented by detailed osteology meshes instead of single stick cylinders. */
@@ -269,23 +463,29 @@ export const DETAILED_OSTEOLOGY_REPLACED_BONES = new Set<string>([
   'b_neckCut',
 ]);
 
-/** Shared helper building and attaching all anatomical osteology meshes scaled to the active skeleton joints. */
+/** Shared helper building and attaching all anatomical osteology and cartilage meshes scaled to the active skeleton joints. */
 export function buildAllOsteologyMeshes(
   joints: readonly SkeletonJoint[],
   boneIndexById: Map<string, number>,
   boneMat: THREE.Material,
   armatureGroup: THREE.Group,
   castShadow: boolean,
+  cartilageMat?: THREE.Material,
 ): Array<{ mesh: THREE.Mesh; boneIndex: number }> {
   const entries: Array<{ mesh: THREE.Mesh; boneIndex: number }> = [];
   const jPos = (id: string, fallback: Vec3): Vec3 =>
     joints.find((j) => j.id === id)?.position ?? fallback;
 
   const sf = inferSkeletonFrameFromJoints(joints);
+  const resolvedCartilageMat = cartilageMat ?? boneMat;
 
-  const add = (geo: THREE.BufferGeometry, boneId: string) => {
+  const add = (
+    geo: THREE.BufferGeometry,
+    boneId: string,
+    mat: THREE.Material = boneMat,
+  ) => {
     const boneIndex = boneIndexById.get(boneId) ?? 0;
-    const mesh = new THREE.Mesh(geo, boneMat);
+    const mesh = new THREE.Mesh(geo, mat);
     mesh.castShadow = castShadow;
     mesh.receiveShadow = castShadow;
     mesh.matrixAutoUpdate = false;
@@ -310,6 +510,11 @@ export function buildAllOsteologyMeshes(
   const ankleL = jPos('ankleCutL', [0.082, 0.086, -0.024]);
   const ankleR = jPos('ankleCutR', [-0.082, 0.086, -0.024]);
 
+  const thighUpL = computeUpAxisVec(hipL, kneeL);
+  const thighUpR = computeUpAxisVec(hipR, kneeR);
+  const shinUpL = computeUpAxisVec(kneeL, ankleL);
+  const shinUpR = computeUpAxisVec(kneeR, ankleR);
+
   add(createRibcageOsteologyGeometry(sf.ribScaleX, sf.ribScaleZ, sf.boneRadiusScale), 'b_thorax');
   add(createCervicalOsteologyGeometry(sf.boneRadiusScale), 'b_neckBase');
   add(createLumbarOsteologyGeometry(0.5 * (sf.ribScaleX + sf.pelvisScaleX), sf.boneRadiusScale), 'b_lumbar');
@@ -322,8 +527,16 @@ export function buildAllOsteologyMeshes(
   add(createForearmRadiusUlnaGeometry('R', elbowR, wristR, sf.boneRadiusScale), 'b_forearmR');
   add(createFemurProximalGeometry('L', hipL, sf.boneRadiusScale), 'b_thighL');
   add(createFemurProximalGeometry('R', hipR, sf.boneRadiusScale), 'b_thighR');
-  add(createPatellaOsteologyGeometry(kneeL, sf.boneRadiusScale), 'b_thighL');
-  add(createPatellaOsteologyGeometry(kneeR, sf.boneRadiusScale), 'b_thighR');
+  add(createKneeOsteologyGeometry('L', kneeL, sf.boneRadiusScale, thighUpL), 'b_thighL');
+  add(createKneeOsteologyGeometry('R', kneeR, sf.boneRadiusScale, thighUpR), 'b_thighR');
+  add(createPatellaOsteologyGeometry(kneeL, sf.boneRadiusScale, thighUpL), 'b_thighL');
+  add(createPatellaOsteologyGeometry(kneeR, sf.boneRadiusScale, thighUpR), 'b_thighR');
+  add(createTibialPlateauGeometry('L', kneeL, sf.boneRadiusScale, shinUpL), 'b_shinL');
+  add(createTibialPlateauGeometry('R', kneeR, sf.boneRadiusScale, shinUpR), 'b_shinR');
+  add(createKneeFemoralCartilageGeometry('L', kneeL, sf.boneRadiusScale, thighUpL), 'b_thighL', resolvedCartilageMat);
+  add(createKneeFemoralCartilageGeometry('R', kneeR, sf.boneRadiusScale, thighUpR), 'b_thighR', resolvedCartilageMat);
+  add(createKneeMenisciCartilageGeometry('L', kneeL, sf.boneRadiusScale, shinUpL), 'b_shinL', resolvedCartilageMat);
+  add(createKneeMenisciCartilageGeometry('R', kneeR, sf.boneRadiusScale, shinUpR), 'b_shinR', resolvedCartilageMat);
   add(createFibulaOsteologyGeometry('L', kneeL, ankleL, sf.boneRadiusScale), 'b_shinL');
   add(createFibulaOsteologyGeometry('R', kneeR, ankleR, sf.boneRadiusScale), 'b_shinR');
 

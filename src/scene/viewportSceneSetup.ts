@@ -16,6 +16,7 @@ import { createWebGpuFatSimulation, type WebGpuFatSimulation } from '../anatomy/
 import type { SkeletonBone } from '../anatomy/types';
 import {
   buildAllOsteologyMeshes,
+  createCartilageMaterial,
   createOsteologicalBoneGeometry,
   DETAILED_OSTEOLOGY_REPLACED_BONES,
 } from './armatureGeometry';
@@ -306,6 +307,7 @@ export function createAnatomyViewportScene({
     roughness: 0.28,
     metalness: 0.72,
   });
+  const cartilageMat = createCartilageMaterial();
 
   const unitCylGeo = createOsteologicalBoneGeometry(14);
   const unitSphereGeo = new THREE.SphereGeometry(1, 16, 12);
@@ -363,6 +365,7 @@ export function createAnatomyViewportScene({
     boneMat,
     armatureGroup,
     !isSoftwareGl,
+    cartilageMat,
   );
 
   const osteoProxies = createOsteologyProxies(joints);
@@ -425,6 +428,7 @@ export function createAnatomyViewportScene({
     inspectMarker,
     boneMatBase: boneMat,
     boneMatSelected,
+    cartilageMat,
     voxelInstanced: null,
     handleMeshes: [],
     rigCache,
@@ -467,6 +471,11 @@ export function createAnatomyViewportScene({
     fasciaMat.dispose();
     skinMat.dispose();
     skinWireMat.dispose();
+    boneMat.dispose();
+    boneMatSelected.dispose();
+    jointMat.dispose();
+    cutoffMat.dispose();
+    cartilageMat.dispose();
     for (const om of runtime.osteoMeshes) om.mesh.geometry.dispose();
     if (renderer.domElement.parentNode === container) {
       container.removeChild(renderer.domElement);

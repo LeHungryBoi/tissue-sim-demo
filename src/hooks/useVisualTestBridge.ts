@@ -23,14 +23,16 @@ export const ANATOMY_CAMERA_VIEWS: Record<
   fullLeft: { target: [0, 0.80, 0], radius: 2.35, polarDeg: 86, azimuthDeg: 90 },
   fullRight: { target: [0, 0.80, 0], radius: 2.35, polarDeg: 86, azimuthDeg: -90 },
   torsoFront: { target: [0, 1.18, 0.02], radius: 1.05, polarDeg: 84, azimuthDeg: 14 },
+  chestFront: { target: [0, 1.24, 0.08], radius: 0.68, polarDeg: 82, azimuthDeg: 18 },
   torsoBack: { target: [0, 1.18, -0.04], radius: 1.05, polarDeg: 84, azimuthDeg: 166 },
-  shoulderAxilla: { target: [0.16, 1.28, -0.02], radius: 0.68, polarDeg: 98, azimuthDeg: 58 },
-  armLeft: { target: [0.24, 1.10, -0.01], radius: 0.85, polarDeg: 85, azimuthDeg: 78 },
+  shoulderAxilla: { target: [0.18, 1.30, -0.02], radius: 0.68, polarDeg: 94, azimuthDeg: 54 },
+  armLeft: { target: [0.42, 1.12, -0.01], radius: 0.80, polarDeg: 85, azimuthDeg: 46 },
   pelvisFront: { target: [0, 0.82, 0.01], radius: 1.02, polarDeg: 85, azimuthDeg: 16 },
   pelvisBack: { target: [0, 0.82, -0.04], radius: 1.02, polarDeg: 85, azimuthDeg: 164 },
   legsFront: { target: [0, 0.48, 0], radius: 1.28, polarDeg: 86, azimuthDeg: 10 },
   legsBack: { target: [0, 0.48, -0.02], radius: 1.28, polarDeg: 86, azimuthDeg: 170 },
-  calfLeft: { target: [0.09, 0.28, -0.02], radius: 0.72, polarDeg: 86, azimuthDeg: 112 },
+  kneeLeft: { target: [0.377, 0.585, -0.012], radius: 0.32, polarDeg: 82, azimuthDeg: 36 },
+  calfLeft: { target: [0.51, 0.45, -0.018], radius: 0.72, polarDeg: 86, azimuthDeg: 64 },
 };
 
 function parseVec3Param(raw: string | null): [number, number, number] | null {

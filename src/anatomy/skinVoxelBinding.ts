@@ -70,7 +70,7 @@ export function buildVoxelSpatialHash(voxels: FatVoxel[]): VoxelSpatialHash {
   };
 }
 
-const TWO_SIGMA_SQ_VOXEL = 2 * 0.056 * 0.056;
+const TWO_SIGMA_SQ_VOXEL = 2 * 0.068 * 0.068;
 
 export function bindVertexToFatVoxels(
   v: number,
@@ -110,7 +110,7 @@ export function bindVertexToFatVoxels(
           const dy = p[1] - fv.y;
           const dz = p[2] - fv.z;
           const distSq = dx * dx + dy * dy + dz * dz;
-          if (distSq > 0.021) continue;
+          if (distSq > 0.026) continue;
           if (distSq < topVDist[5]) {
             topVDist[5] = distSq;
             topVIdx[5] = vi;
@@ -144,8 +144,8 @@ export function bindVertexToFatVoxels(
     for (let k = 0; k < 6; k++) {
       voxelWeights[v * 6 + k] /= vwSum;
     }
-    fatMobility[v] = 0.55 + 0.45 * (avgThick / vwSum);
+    fatMobility[v] = 0.60 + 0.40 * (avgThick / vwSum);
   } else {
-    fatMobility[v] = 0.12;
+    fatMobility[v] = 0.18;
   }
 }

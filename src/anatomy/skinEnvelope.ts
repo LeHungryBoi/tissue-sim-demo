@@ -14,6 +14,7 @@ import {
   clamp,
   evalCatmullRom4,
   evalCatmullRomVec3,
+  evalProgressBlend,
   smoothMin,
 } from './math';
 import {
@@ -675,6 +676,7 @@ export function buildEnvelopedSkinSurface(
   const torsoBranch = skinBranches.find((b) => b.id === 'skin_torso');
   const torsoCapH = 0.046 * sf.pelvisScaleX + Math.min(fatExtra, 2.4) * 0.012;
   const torsoSlices = torsoBranch ? buildTorsoSliceTable(torsoBranch, torsoCapH, 64) : null;
+  const proxyTorso = proxyById.get('skin_torso');
   const proxyArmL = proxyById.get('skin_arm_L');
   const proxyArmR = proxyById.get('skin_arm_R');
   const proxyLegL = proxyById.get('skin_leg_L');
@@ -877,6 +879,90 @@ export function buildEnvelopedSkinSurface(
   const infraGluteHalfH = 0.022 + Math.min(fatExtra, 2.2) * 0.007;
   const infraGluteDepth = 0.007 + Math.min(fatExtra, 2.2) * 0.005;
 
+  // Bilateral separated chest / pectoral mounds so high bodyFat keeps full bilateral size without a central sternal block
+  const chestFatWeight = evalProgressBlend(bodyFat, [
+    [0.0, 0.0],
+    [0.10, 0.18],
+    [0.65, 0.62],
+    [1.0, 1.0],
+    [1.50, 1.48],
+    [2.0, 1.95],
+  ]);
+  const chestMusWeight = evalProgressBlend(muscleMass, [
+    [0.0, 0.0],
+    [0.10, 0.12],
+    [1.0, 0.58],
+    [1.50, 0.92],
+    [2.0, 1.24],
+  ]);
+  const chestX =
+    0.076 * sf.ribScaleX +
+    evalProgressBlend(bodyFat, [
+      [0.0, 0.0],
+      [0.10, 0.004],
+      [1.0, 0.028],
+      [1.50, 0.042],
+      [2.0, 0.056],
+    ]) +
+    musShift * 0.005;
+  const chestY =
+    1.242 -
+    evalProgressBlend(bodyFat, [
+      [0.0, 0.0],
+      [0.10, 0.0],
+      [1.0, 0.008],
+      [1.50, 0.018],
+      [2.0, 0.028],
+    ]);
+  const chestRx = 0.050 * sf.ribScaleX + chestFatWeight * 0.033 + chestMusWeight * 0.016;
+  const chestRy = 0.048 + chestFatWeight * 0.026 + chestMusWeight * 0.014;
+  const chestRz = 0.034 + chestFatWeight * 0.046 + chestMusWeight * 0.022;
+  const chestCenterZ =
+    (torsoSlices ? evalTorsoSliceCenterZ(chestY, torsoSlices) : -0.004) +
+    0.044 * sf.ribScaleZ +
+    chestFatWeight * 0.028 +
+    chestMusWeight * 0.014;
+  const kChestTorso = 0.018 + Math.min(fatExtra, 2.0) * 0.006;
+
+  // Broad, soft anterior sternal / intermammary valley + smooth infrapectoral under-fold
+  const sternalHalfW = 0.032 + Math.min(fatExtra, 2.2) * 0.009;
+  const sternalDepth =
+    evalProgressBlend(bodyFat, [
+      [0.0, 0.002],
+      [0.10, 0.004],
+      [1.0, 0.011],
+      [1.50, 0.014],
+      [2.0, 0.017],
+    ]) +
+    chestMusWeight * 0.004;
+  const infraPecY = chestY - chestRy * 0.78;
+  const infraPecHalfH = 0.026 + Math.min(fatExtra, 2.2) * 0.008;
+  const infraPecDepth =
+    evalProgressBlend(bodyFat, [
+      [0.0, 0.0],
+      [0.10, 0.002],
+      [1.0, 0.008],
+      [1.50, 0.011],
+      [2.0, 0.014],
+    ]);
+
+  // Soft gravitational anterior lower-belly adipose mound at high bodyFat (100% -> 200%)
+  const highBellyWeight = evalProgressBlend(bodyFat, [
+    [0.0, 0.0],
+    [0.80, 0.0],
+    [1.0, 0.25],
+    [1.50, 0.72],
+    [2.0, 1.0],
+  ]);
+  const bellyY = 0.964 - highBellyWeight * 0.020;
+  const bellyRx = 0.145 * sf.pelvisScaleX + highBellyWeight * 0.072;
+  const bellyRy = 0.084 + highBellyWeight * 0.032;
+  const bellyRz = 0.068 + highBellyWeight * 0.065;
+  const bellyCenterZ =
+    (torsoSlices ? evalTorsoSliceCenterZ(bellyY, torsoSlices) : 0.006) +
+    0.058 +
+    highBellyWeight * 0.056;
+
   let _torsoExactMuscle = Infinity;
   const evalTorso = (p: Vec3): number => {
     const px = p[0], py = p[1], pz = p[2];
@@ -896,6 +982,19 @@ export function buildEnvelopedSkinSurface(
       const dCheekR = evalTeardropCheekSDF(px, py, pz, -gluteX, gluteY, gluteCenterZ, gluteRx, gluteRy, gluteRz, 0.24);
       const dCheek = Math.min(dCheekL, dCheekR);
       dEnv = smoothMin(dEnv, dCheek, kGluteTorso);
+
+      // Bilateral chest / pectoral mounds (full bilateral volume, separated across the sternum)
+      if (py > 1.06 && py < 1.42 && pz > sliceCz - 0.02) {
+        const dChestL = evalTeardropCheekSDF(px, py, pz, chestX, chestY, chestCenterZ, chestRx, chestRy, chestRz, 0.22);
+        const dChestR = evalTeardropCheekSDF(px, py, pz, -chestX, chestY, chestCenterZ, chestRx, chestRy, chestRz, 0.22);
+        dEnv = smoothMin(dEnv, Math.min(dChestL, dChestR), kChestTorso);
+      }
+
+      // Soft lower-belly apron fullness for high fat presets (natural anterior drape without boxy waist)
+      if (highBellyWeight > 0.01 && py > 0.78 && py < 1.15 && pz > sliceCz - 0.01) {
+        const dBelly = evalTeardropCheekSDF(px, py, pz, 0, bellyY, bellyCenterZ, bellyRx, bellyRy, bellyRz, 0.24);
+        dEnv = smoothMin(dEnv, dBelly, 0.046 + highBellyWeight * 0.022);
+      }
     } else {
       const dOsteo = evalCompiledOsteoSDF(p, torsoCaps, torsoEllipsoids);
       const dVisc = evaluateVisceralCoreSDF(p, osteoProxies) - 0.012;
@@ -908,6 +1007,31 @@ export function buildEnvelopedSkinSurface(
     let d = dEnv;
     if (reliefStrength > 0.01 && mBlended < Infinity) {
       d = smoothMin(dEnv + 0.0085 * reliefStrength, mBlended - baseDermisTorso, kFasciaTorso);
+    }
+
+    // Surface-tracking anterior midline sternal valley + smooth infrapectoral under-fold
+    const antWeight = smoothstep01(sliceCz + 0.012, sliceCz + 0.070, pz);
+    if (antWeight > 0.001) {
+      const ax = px < 0 ? -px : px;
+      const sternalEnvY =
+        smoothstep01(chestY - chestRy * 0.72, chestY - chestRy * 0.18, py) *
+        (1.0 - smoothstep01(chestY + chestRy * 0.25, chestY + chestRy * 0.82, py));
+      if (sternalEnvY > 0.001 && ax < sternalHalfW * 3.0) {
+        const u = ax / sternalHalfW;
+        d += sternalDepth * Math.exp(-u * u * 1.15) * sternalEnvY * antWeight;
+      }
+      if (infraPecDepth > 0.0005) {
+        const dyInfra = Math.abs(py - infraPecY);
+        if (dyInfra < infraPecHalfH * 2.5) {
+          const infraX =
+            smoothstep01(0.020, 0.055, ax) *
+            (1.0 - smoothstep01(chestX + chestRx * 0.55, chestX + chestRx * 1.15, ax));
+          if (infraX > 0.001) {
+            const uy = dyInfra / infraPecHalfH;
+            d += infraPecDepth * Math.exp(-uy * uy * 1.35) * infraX * antWeight;
+          }
+        }
+      }
     }
 
     // Surface-tracking posterior midline furrow (intergluteal cleft + lumbar/spinal groove)
@@ -1049,6 +1173,11 @@ export function buildEnvelopedSkinSurface(
   }
   expand([gluteX, gluteY, gluteCenterZ], Math.max(gluteRx, gluteRy, gluteRz) + 0.045);
   expand([-gluteX, gluteY, gluteCenterZ], Math.max(gluteRx, gluteRy, gluteRz) + 0.045);
+  expand([chestX, chestY, chestCenterZ], Math.max(chestRx, chestRy, chestRz) + 0.045);
+  expand([-chestX, chestY, chestCenterZ], Math.max(chestRx, chestRy, chestRz) + 0.045);
+  if (highBellyWeight > 0.01) {
+    expand([0, bellyY, bellyCenterZ], Math.max(bellyRx, bellyRy, bellyRz) + 0.045);
+  }
   bMin[1] = Math.min(bMin[1], Math.min(ankleL[1], ankleR[1]) - 0.035);
   bMax[1] = Math.max(bMax[1], neckCut[1] + 0.035);
 
@@ -1117,6 +1246,11 @@ export function buildEnvelopedSkinSurface(
       capsuleSDF(vp, hip, knee, 0.042),
       capsuleSDF(vp, knee, ankle, 0.030),
     );
+    const armProxy = isLeft ? proxyArmL : proxyArmR;
+    const legProxy = isLeft ? proxyLegL : proxyLegR;
+    const dTorsoB = proxyTorso ? evalSingleBranchSDF(vp, proxyTorso) : dTorsoAxis;
+    const dArmB = armProxy ? evalSingleBranchSDF(vp, armProxy) : dArmAxis;
+    const dLegB = legProxy ? evalSingleBranchSDF(vp, legProxy) : dLegAxis;
     const uArm = (x - sh[0]) * uDir[0] + (y - sh[1]) * uDir[1] + (z - sh[2]) * uDir[2];
     const uFore = (x - el[0]) * fDir[0] + (y - el[1]) * fDir[1] + (z - el[2]) * fDir[2];
     const uLeg = (x - hip[0]) * tDir[0] + (y - hip[1]) * tDir[1] + (z - hip[2]) * tDir[2];
@@ -1125,27 +1259,27 @@ export function buildEnvelopedSkinSurface(
 
     const isMedialGluteBack = z < hip[2] - 0.015 && Math.abs(x) < 0.046 && y > hip[1] - 0.095;
     if (
-      dArmAxis < dTorsoAxis &&
-      dArmAxis < dLegAxis &&
+      dArmB < dTorsoB &&
+      dArmB < dLegB &&
       uArm > -0.055 &&
-      dArmAxis < 0.15 + fatExtra * 0.05
+      dArmAxis < 0.15 + fatExtra * 0.05 + musShift * 0.03
     ) {
       if (uFore > 0.008) {
         vertexZones[v] = isLeft ? SKIN_ZONE_FOREARM_L : SKIN_ZONE_FOREARM_R;
-      } else if (uArm < 0.088) {
+      } else if (uArm < 0.115 + Math.min(fatExtra, 2.0) * 0.014) {
         vertexZones[v] = isLeft ? SKIN_ZONE_SHOULDER_L : SKIN_ZONE_SHOULDER_R;
       } else {
         vertexZones[v] = isLeft ? SKIN_ZONE_UPPER_ARM_L : SKIN_ZONE_UPPER_ARM_R;
       }
     } else if (
       !isMedialGluteBack &&
-      dLegAxis < dTorsoAxis &&
-      dLegAxis < dArmAxis &&
+      dLegB < dTorsoB &&
+      dLegB < dArmB &&
       (uLeg > -0.045 || y < hipCreaseY - 0.016)
     ) {
       if (uShin > 0.008) {
         vertexZones[v] = isLeft ? SKIN_ZONE_SHIN_L : SKIN_ZONE_SHIN_R;
-      } else if (uLeg < 0.068) {
+      } else if (uLeg < 0.095 + Math.min(fatExtra, 2.0) * 0.014) {
         vertexZones[v] = isLeft ? SKIN_ZONE_HIP_CREASE_L : SKIN_ZONE_HIP_CREASE_R;
       } else {
         vertexZones[v] = isLeft ? SKIN_ZONE_THIGH_L : SKIN_ZONE_THIGH_R;

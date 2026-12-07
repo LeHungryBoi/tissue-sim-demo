@@ -220,7 +220,7 @@ fn solveEdges(@builtin(global_invocation_id) gid: vec3<u32>) {
   let inverseMassB = inverseMass(stiffnessB);
   let compliance =
     (0.00065 * (1.15 - averageStiffness * 0.65) * (0.75 + params.softScale * 0.25)) /
-    (0.04 + params.couplingStrength * params.couplingStrength * 1.4);
+    (0.03 + params.couplingStrength * params.couplingStrength * 2.1);
   let alpha = compliance / (params.subDt * params.subDt);
   let restLength = bitcast<f32>(topology[edgeRestOffset + edgeIndex]);
   let constraint = edgeLength - restLength;
@@ -275,7 +275,7 @@ fn solveTetrahedra(@builtin(global_invocation_id) gid: vec3<u32>) {
     voxelData[i2 * 4u + 1u].w + voxelData[i3 * 4u + 1u].w) * 0.25;
   let volumeCompliance =
     (0.00065 * (1.0 - stiffnessAverage * 0.3) * (0.85 + params.softScale * 0.15)) /
-    (0.04 + params.couplingStrength * params.couplingStrength * 1.4);
+    (0.03 + params.couplingStrength * params.couplingStrength * 2.1);
   let alpha = volumeCompliance / (params.subDt * params.subDt);
   let lambdaOffset = topology[1u] * 2u;
   let oldLambda = constraintLambdas[lambdaOffset + tetraIndex];
@@ -362,7 +362,7 @@ fn applyConstraintCorrection(@builtin(global_invocation_id) gid: vec3<u32>) {
 fn updateConstraintVelocity(@builtin(global_invocation_id) gid: vec3<u32>) {
   let i = gid.x;
   if (i >= u32(params.count)) { return; }
-  let velTransfer = 0.02 + params.couplingStrength * 0.08;
+  let velTransfer = 0.04 + params.couplingStrength * 0.12;
   let velocity = particles[i].vel.xyz +
     particles[i].solverOffset.xyz / params.subDt * velTransfer;
   particles[i].vel = vec4<f32>(velocity, 0.0);

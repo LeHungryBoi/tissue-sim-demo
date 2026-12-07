@@ -9,6 +9,7 @@ import {
   buildOrthonormalFrame,
   clamp,
   dot3,
+  evalProgressBlend,
   normalize3,
   scale3,
   sub3,
@@ -17,6 +18,7 @@ import {
   mapBodyFatToFactor,
   mapMuscleMassToDelta,
 } from './skeleton';
+import { evalWaistFatFrontDelta } from './skinPresets';
 import type {
   MuscleDef,
   SkinBranch,
@@ -32,6 +34,24 @@ export {
   type SkinBranchSDFProxy,
 } from './skinSdf';
 
+function invertMonotonicProgress(
+  target: number,
+  evalFn: (x: number) => number,
+  minX = 0,
+  maxX = 2.0,
+): number {
+  let lo = minX;
+  let hi = maxX;
+  if (target <= evalFn(lo)) return lo;
+  if (target >= evalFn(hi)) return hi;
+  for (let i = 0; i < 24; i++) {
+    const mid = 0.5 * (lo + hi);
+    if (evalFn(mid) < target) lo = mid;
+    else hi = mid;
+  }
+  return 0.5 * (lo + hi);
+}
+
 /**
  * Single source of truth inferring `(bodyFat, muscleMass)` from live muscle/skin control geometry
  * so skin mesh generation and subcutaneous fat voxelization always share identical parameters.
@@ -43,13 +63,16 @@ export function inferAnatomyParams(
   let muscleMass = 0.10;
   const bicep = muscles.find((m) => m.id === 'bicep_L') ?? muscles[0];
   if (bicep && bicep.stations && bicep.stations.length >= 2) {
-    const r0 = bicep.stations[1].radii[0];
-    const scale = clamp(r0 / 0.021, 0.60, 2.92);
-    const delta = scale <= 1.0 ? 1.0 + (scale - 1.0) / 0.46 : 1.0 + (scale - 1.0) / 0.88;
-    muscleMass =
-      delta <= 1.0
-        ? clamp(((delta - 0.18) / 0.82) * 0.10, 0, 0.10)
-        : clamp(0.10 + (delta - 1.0) / 1.15, 0.10, 2.0);
+    const scale = bicep.stations[1].radii[0] / 0.021;
+    muscleMass = invertMonotonicProgress(scale, (m) =>
+      evalProgressBlend(m, [
+        [0.0, 0.60],
+        [0.10, 1.0],
+        [1.0, 1.98],
+        [1.50, 2.66],
+        [2.0, 3.40],
+      ]),
+    );
   }
 
   let bodyFat = 0.10;
@@ -60,14 +83,7 @@ export function inferAnatomyParams(
     const mBase = Math.min(1.0, mDelta);
     const musShift = Math.max(0, mDelta - 1.0);
     const rem = waist.radii[0] - 0.058 - 0.011 * mBase - 0.024 * musShift;
-    const f =
-      rem <= 0.044
-        ? clamp(rem / 0.044, 0.62, 1.0)
-        : clamp(1.0 + (rem - 0.044) / (0.044 + 0.062), 1.0, 3.3);
-    bodyFat =
-      f <= 1.0
-        ? clamp(((f - 0.62) / 0.38) * 0.10, 0, 0.10)
-        : clamp(0.10 + (f - 1.0) / 1.18, 0.10, 2.0);
+    bodyFat = invertMonotonicProgress(rem, evalWaistFatFrontDelta);
   }
 
   return { bodyFat, muscleMass };
