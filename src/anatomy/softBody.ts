@@ -458,7 +458,7 @@ export function stepFatSimulation(
     }
 
     const fasciaBias = Math.max(0, (fv.fasciaStiffness ?? 0.30) - 0.30);
-    const effStiff = clamp(fv.stiffness + fasciaBias * 0.25, 0, 0.96);
+    const effStiff = clamp(fv.stiffness + fasciaBias * 0.50, 0, 0.96);
     const stiffnessRetention = 1.0 - effStiff * 0.85;
     const reachScale = Math.max(0.4 * Math.min(1, softScale / 0.25), jScale);
     const localMaxDisp = Math.min(0.150, Math.min(0.145, 0.006 + fv.muscleDist * 1.25) * reachScale * stiffnessRetention);

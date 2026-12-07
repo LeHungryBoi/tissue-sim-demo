@@ -181,7 +181,7 @@ export function ControlDockInspect({
                   <span className="text-slate-400">
                     ({Math.round(inspectedVertexInfo.fasciaStrength * 100)}% · stiff{' '}
                     {inspectedVertexInfo.fasciaStiffness.toFixed(2)} · boost +
-                    {(Math.max(0, inspectedVertexInfo.fasciaStiffness - 0.3) * 0.28).toFixed(2)})
+                    {(Math.max(0, inspectedVertexInfo.fasciaStiffness - 0.3) * 0.55).toFixed(2)})
                   </span>
                 </span>
               ) : (
