@@ -90,42 +90,51 @@ export function bindVertexToFatVoxels(
   const gy = Math.floor(p[1] / cellSize) - gMinY;
   const gz = Math.floor(p[2] / cellSize) - gMinZ;
 
-  for (let ox = -1; ox <= 1; ox++) {
-    const rx = gx + ox;
-    if (rx < 0 || rx >= gNx) continue;
-    for (let oy = -1; oy <= 1; oy++) {
-      const ry = gy + oy;
-      if (ry < 0 || ry >= gNy) continue;
-      for (let oz = -1; oz <= 1; oz++) {
-        const rz = gz + oz;
-        if (rz < 0 || rz >= gNz) continue;
-        const list = buckets[rx + (ry + rz * gNy) * gNx];
-        if (!list) continue;
-        for (let li = 0; li < list.length; li++) {
-          const vi = list[li];
-          const fv = voxels[vi];
-          if (!isVoxelCompatibleWithZone(zoneId, boneZoneByIndex[fv.boneIndex], p[1])) continue;
+  const scanRadius = (maxDistSq: number) => {
+    topVIdx.fill(-1);
+    topVDist.fill(Infinity);
+    for (let ox = -1; ox <= 1; ox++) {
+      const rx = gx + ox;
+      if (rx < 0 || rx >= gNx) continue;
+      for (let oy = -1; oy <= 1; oy++) {
+        const ry = gy + oy;
+        if (ry < 0 || ry >= gNy) continue;
+        for (let oz = -1; oz <= 1; oz++) {
+          const rz = gz + oz;
+          if (rz < 0 || rz >= gNz) continue;
+          const list = buckets[rx + (ry + rz * gNy) * gNx];
+          if (!list) continue;
+          for (let li = 0; li < list.length; li++) {
+            const vi = list[li];
+            const fv = voxels[vi];
+            if (!isVoxelCompatibleWithZone(zoneId, boneZoneByIndex[fv.boneIndex], p[1], p[0])) continue;
 
-          const dx = p[0] - fv.x;
-          const dy = p[1] - fv.y;
-          const dz = p[2] - fv.z;
-          const distSq = dx * dx + dy * dy + dz * dz;
-          if (distSq > 0.026) continue;
-          if (distSq < topVDist[5]) {
-            topVDist[5] = distSq;
-            topVIdx[5] = vi;
-            for (let k = 5; k > 0 && topVDist[k] < topVDist[k - 1]; k--) {
-              const td = topVDist[k - 1];
-              topVDist[k - 1] = topVDist[k];
-              topVDist[k] = td;
-              const ti = topVIdx[k - 1];
-              topVIdx[k - 1] = topVIdx[k];
-              topVIdx[k] = ti;
+            const dx = p[0] - fv.x;
+            const dy = p[1] - fv.y;
+            const dz = p[2] - fv.z;
+            const distSq = dx * dx + dy * dy + dz * dz;
+            if (distSq > maxDistSq) continue;
+            if (distSq < topVDist[5]) {
+              topVDist[5] = distSq;
+              topVIdx[5] = vi;
+              for (let k = 5; k > 0 && topVDist[k] < topVDist[k - 1]; k--) {
+                const td = topVDist[k - 1];
+                topVDist[k - 1] = topVDist[k];
+                topVDist[k] = td;
+                const ti = topVIdx[k - 1];
+                topVIdx[k - 1] = topVIdx[k];
+                topVIdx[k] = ti;
+              }
             }
           }
         }
       }
     }
+  };
+
+  scanRadius(0.026);
+  if (topVIdx[2] < 0) {
+    scanRadius(0.052);
   }
 
   let vwSum = 0;

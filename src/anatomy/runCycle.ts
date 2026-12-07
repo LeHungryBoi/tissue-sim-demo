@@ -18,7 +18,7 @@ export interface RigPoseResult {
   boneUpDirs: Float32Array;
 }
 
-function makeBasisMatrix4(
+export function makeBasisMatrix4(
   origin: Vec3,
   dirY: Vec3,
   frontHint: Vec3,
@@ -86,7 +86,7 @@ function invertRigidMatrix4(m: Float32Array, mOff: number, out: Float32Array, oO
   out[oOff + 15] = 1;
 }
 
-function mulMat4(
+export function mulMat4(
   a: Float32Array,
   aOff: number,
   b: Float32Array,
@@ -110,19 +110,19 @@ function mulMat4(
   }
 }
 
-function rotateX(v: Vec3, angle: number): Vec3 {
+export function rotateX(v: Vec3, angle: number): Vec3 {
   const c = Math.cos(angle);
   const s = Math.sin(angle);
   return [v[0], v[1] * c - v[2] * s, v[1] * s + v[2] * c];
 }
 
-function rotateY(v: Vec3, angle: number): Vec3 {
+export function rotateY(v: Vec3, angle: number): Vec3 {
   const c = Math.cos(angle);
   const s = Math.sin(angle);
   return [v[0] * c + v[2] * s, v[1], -v[0] * s + v[2] * c];
 }
 
-function rotateZ(v: Vec3, angle: number): Vec3 {
+export function rotateZ(v: Vec3, angle: number): Vec3 {
   const c = Math.cos(angle);
   const s = Math.sin(angle);
   return [v[0] * c - v[1] * s, v[0] * s + v[1] * c, v[2]];

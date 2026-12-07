@@ -183,46 +183,60 @@ export function generateFatVoxels(
         const uLegL = (x - hipLPos[0]) * thighDirL[0] + (y - hipLPos[1]) * thighDirL[1] + (z - hipLPos[2]) * thighDirL[2];
         const uLegR = (x - hipRPos[0]) * thighDirR[0] + (y - hipRPos[1]) * thighDirR[1] + (z - hipRPos[2]) * thighDirR[2];
 
+        const torsoBones = new Set(['b_pelvisL', 'b_pelvisR', 'b_lumbar', 'b_thorax', 'b_sternum', 'b_neckBase', 'b_neckCut']);
+        const thoraxZ = jointMap.get('thorax')!.position[2];
+        const thoraxY = jointMap.get('thorax')!.position[1];
+
         for (let bi = 0; bi < boneSegments.length; bi++) {
           const seg = boneSegments[bi];
           const bid = seg.id;
           if (bestBranchId === 'skin_arm_L') {
             if (
               !armLBones.has(bid) &&
-              !(uArmL < 0.085 && (bid === 'b_clavL' || bid === 'b_scapL' || bid === 'b_thorax'))
+              !(uArmL < 0.115 && (bid === 'b_clavL' || bid === 'b_scapL' || bid === 'b_thorax'))
             ) {
               continue;
             }
           } else if (bestBranchId === 'skin_arm_R') {
             if (
               !armRBones.has(bid) &&
-              !(uArmR < 0.085 && (bid === 'b_clavR' || bid === 'b_scapR' || bid === 'b_thorax'))
+              !(uArmR < 0.115 && (bid === 'b_clavR' || bid === 'b_scapR' || bid === 'b_thorax'))
             ) {
               continue;
             }
           } else if (bestBranchId === 'skin_leg_L') {
-            if (!legLBones.has(bid) && !(uLegL < 0.11 && !armLBones.has(bid) && !armRBones.has(bid) && !legRBones.has(bid))) {
+            if (!legLBones.has(bid) && !(uLegL < 0.135 && !armLBones.has(bid) && !armRBones.has(bid) && !legRBones.has(bid))) {
               continue;
             }
           } else if (bestBranchId === 'skin_leg_R') {
-            if (!legRBones.has(bid) && !(uLegR < 0.11 && !armLBones.has(bid) && !armRBones.has(bid) && !legLBones.has(bid))) {
+            if (!legRBones.has(bid) && !(uLegR < 0.135 && !armLBones.has(bid) && !armRBones.has(bid) && !legLBones.has(bid))) {
               continue;
             }
           } else {
             if (armLBones.has(bid) || armRBones.has(bid)) continue;
-            if (legLBones.has(bid) && (x < 0.015 || uLegL < -0.02)) continue;
-            if (legRBones.has(bid) && (x > -0.015 || uLegR < -0.02)) continue;
+            if (legLBones.has(bid) && (x < 0.02 || uLegL < 0.0 || (z < hipLPos[2] - 0.03 && y > hipLPos[1] - 0.03))) continue;
+            if (legRBones.has(bid) && (x > -0.02 || uLegR < 0.0 || (z < hipRPos[2] - 0.03 && y > hipRPos[1] - 0.03))) continue;
+            if (
+              (bid === 'b_clavL' || bid === 'b_clavR' || bid === 'b_scapL' || bid === 'b_scapR') &&
+              (y < thoraxY + 0.02 || Math.abs(x) < 0.07 || ((bid === 'b_scapL' || bid === 'b_scapR') && z > thoraxZ + 0.05) || ((bid === 'b_clavL' || bid === 'b_clavR') && z < thoraxZ - 0.02))
+            ) {
+              continue;
+            }
           }
           allowedSet.add(bid);
           const { distSq, point } = closestPointOnSegment(p, seg.a, seg.b);
-          if (distSq < bestDistSq) {
+          const metricSq =
+            bestBranchId === 'skin_torso' && torsoBones.has(bid)
+              ? (y - point[1]) * (y - point[1]) + 0.25 * (x - point[0]) * (x - point[0]) + 0.14 * (z - point[2]) * (z - point[2])
+              : distSq;
+          if (metricSq < bestDistSq) {
             secondDistSq = bestDistSq;
             secondBone = bestBone;
-            bestDistSq = distSq;
+            bestDistSq = metricSq;
             bestBone = bi;
             bestSegPoint = point;
-          } else if (distSq < secondDistSq) {
-            secondDistSq = distSq;
+          } else if (metricSq < secondDistSq) {
+            secondDistSq = metricSq;
             secondBone = bi;
           }
         }
@@ -240,10 +254,10 @@ export function generateFatVoxels(
         }
 
         // Smooth blend weight between primary muscle bone and secondary adjacent bone
-        const wA = Math.exp(-bestDistSq / (2 * 0.075 * 0.075));
-        const wB = Math.exp(-secondDistSq / (2 * 0.075 * 0.075));
+        const wA = Math.exp(-bestDistSq / (2 * 0.095 * 0.095));
+        const wB = Math.exp(-secondDistSq / (2 * 0.095 * 0.095));
         const primaryBoneWeight =
-          primaryBone === secondaryBone ? 1.0 : Math.max(0.55, wA / (wA + wB + 1e-6));
+          primaryBone === secondaryBone ? 1.0 : Math.max(0.50, wA / (wA + wB + 1e-6));
 
         // Outward normal from muscle/bone surface into fat
         let muscleNormal: Vec3 = nearestMuscle.normal;

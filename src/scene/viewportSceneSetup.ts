@@ -446,6 +446,8 @@ export function createAnatomyViewportScene({
     pokePhase: 1.5,
     wasSimActive: false,
     tissueSettling: false,
+    lastPoseCheckKey: '',
+    poseCheckSettleFrames: 0,
     brushOuterSphere: gizmo.brushOuterSphere,
     brushWireSphere: gizmo.brushWireSphere,
     brushInnerSphere: gizmo.brushInnerSphere,

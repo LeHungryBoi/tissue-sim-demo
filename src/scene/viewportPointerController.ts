@@ -156,7 +156,7 @@ export function attachViewportPointerController(
       return;
     }
 
-    if (p.mode === 'preview') {
+    if (p.mode === 'preview' || p.mode === 'poseCheck') {
       const hit = raycastSkinSurface();
       if (hit) {
         updateInteractivePoke(hit, p.poke.force);
@@ -233,7 +233,7 @@ export function attachViewportPointerController(
     if (!sr) return;
     const p = getProps();
 
-    if (getInteractivePoke()?.active && p.mode === 'preview') {
+    if (getInteractivePoke()?.active && (p.mode === 'preview' || p.mode === 'poseCheck')) {
       const hit = raycastSkinSurface();
       if (hit) updateInteractivePoke(hit, p.poke.force);
       renderer.domElement.style.cursor = 'pointer';

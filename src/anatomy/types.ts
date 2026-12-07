@@ -6,7 +6,26 @@
  */
 export type Vec3 = [number, number, number];
 
-export type EditMode = 'preview' | 'armature' | 'muscle' | 'skin' | 'paint' | 'inspect';
+export type EditMode =
+  | 'preview'
+  | 'armature'
+  | 'muscle'
+  | 'skin'
+  | 'paint'
+  | 'inspect'
+  | 'poseCheck';
+
+export type StaticPoseId =
+  | 'armUpBack'
+  | 'strideLeft'
+  | 'strideRight'
+  | 'armReachBack'
+  | 'customPhase';
+
+export interface StaticPoseSettings {
+  poseId: StaticPoseId;
+  phase: number;
+}
 
 export type WheelTarget = 'depth' | 'radius' | 'falloff' | 'stiffness' | 'strength';
 

@@ -10,6 +10,7 @@ import { ControlDockMuscle } from './ControlDockMuscle';
 import { ControlDockSkin } from './ControlDockSkin';
 import { ControlDockPaint } from './ControlDockPaint';
 import { ControlDockInspect } from './ControlDockInspect';
+import { ControlDockPoseCheck } from './ControlDockPoseCheck';
 import type {
   ActiveSelection,
   BrushSettings,
@@ -24,6 +25,7 @@ import type {
   SkeletonBone,
   SkinBranch,
   SkinInspectMode,
+  StaticPoseSettings,
   VertexInspectInfo,
   VoxelStats,
   WheelTarget,
@@ -36,6 +38,9 @@ export interface ControlDockProps {
   onChangeMode: (mode: EditMode) => void;
   runSettings: RunSettings;
   onUpdateRunSettings: (patch: Partial<RunSettings>) => void;
+  staticPose: StaticPoseSettings;
+  onUpdateStaticPose: (patch: Partial<StaticPoseSettings>) => void;
+  onSettleStaticPose: () => void;
   fatPhysics: FatPhysicsSettings;
   onUpdateFatPhysics: (patch: Partial<FatPhysicsSettings>) => void;
   fatSolver: FatSolverMode;
@@ -112,6 +117,7 @@ export interface ControlDockProps {
 
 const MODE_TABS: { id: EditMode; label: string }[] = [
   { id: 'preview', label: 'Run & Skin' },
+  { id: 'poseCheck', label: 'Pose Check' },
   { id: 'armature', label: 'Armature' },
   { id: 'muscle', label: 'Muscle Lattice' },
   { id: 'skin', label: 'Skin Cage' },
@@ -331,6 +337,7 @@ export function ControlDock(props: ControlDockProps) {
 
         {/* Bottom Rows: Mode-Specific Controls */}
         {mode === 'preview' && <ControlDockPreview {...props} />}
+        {mode === 'poseCheck' && <ControlDockPoseCheck {...props} />}
         {mode === 'armature' && <ControlDockArmature {...props} />}
         {mode === 'muscle' && <ControlDockMuscle {...props} />}
         {mode === 'skin' && <ControlDockSkin {...props} />}

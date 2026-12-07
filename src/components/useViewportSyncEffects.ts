@@ -32,9 +32,13 @@ export function useViewportSyncEffects(
     if (!props.runSettings.playing && props.poke.preset !== 'none') {
       sr.pokePhase = Math.max(sr.pokePhase, 1.4);
     }
+    if (props.mode === 'poseCheck') {
+      sr.poseCheckSettleFrames = Math.max(sr.poseCheckSettleFrames, 18);
+      sr.tissueSettling = true;
+    }
     updateBrushGizmo(lastSurfaceHitRef.current);
     sr.requestRender();
-  }, [props.mode, props.brush, props.runSettings, props.fatPhysics, props.poke]);
+  }, [props.mode, props.brush, props.runSettings, props.fatPhysics, props.poke, props.staticPose]);
 
   useEffect(() => {
     const sr = sceneRefs.current;
@@ -67,7 +71,14 @@ export function useViewportSyncEffects(
     const poseActive =
       p.runSettings.playing &&
       (p.mode === 'preview' || p.mode === 'armature' || p.mode === 'inspect');
-    syncArmatureRuntime(sr, props.joints, props.bones, poseActive, !isSoftwareGl);
+    syncArmatureRuntime(
+      sr,
+      props.joints,
+      props.bones,
+      poseActive,
+      !isSoftwareGl,
+      p.mode === 'poseCheck' ? p.staticPose ?? { poseId: 'armUpBack', phase: 0 } : null,
+    );
     sr.requestRender();
   }, [props.joints, props.bones]);
 

@@ -954,14 +954,14 @@ export function buildEnvelopedSkinSurface(
     [1.50, 0.72],
     [2.0, 1.0],
   ]);
-  const bellyY = 0.964 - highBellyWeight * 0.020;
-  const bellyRx = 0.145 * sf.pelvisScaleX + highBellyWeight * 0.072;
-  const bellyRy = 0.084 + highBellyWeight * 0.032;
-  const bellyRz = 0.068 + highBellyWeight * 0.065;
+  const bellyY = 1.006 - highBellyWeight * 0.010;
+  const bellyRx = 0.145 * sf.pelvisScaleX + highBellyWeight * 0.068;
+  const bellyRy = 0.106 + highBellyWeight * 0.056;
+  const bellyRz = 0.066 + highBellyWeight * 0.040;
   const bellyCenterZ =
     (torsoSlices ? evalTorsoSliceCenterZ(bellyY, torsoSlices) : 0.006) +
-    0.058 +
-    highBellyWeight * 0.056;
+    0.046 +
+    highBellyWeight * 0.030;
 
   let _torsoExactMuscle = Infinity;
   const evalTorso = (p: Vec3): number => {
@@ -990,10 +990,10 @@ export function buildEnvelopedSkinSurface(
         dEnv = smoothMin(dEnv, Math.min(dChestL, dChestR), kChestTorso);
       }
 
-      // Soft lower-belly apron fullness for high fat presets (natural anterior drape without boxy waist)
-      if (highBellyWeight > 0.01 && py > 0.78 && py < 1.15 && pz > sliceCz - 0.01) {
-        const dBelly = evalTeardropCheekSDF(px, py, pz, 0, bellyY, bellyCenterZ, bellyRx, bellyRy, bellyRz, 0.24);
-        dEnv = smoothMin(dEnv, dBelly, 0.046 + highBellyWeight * 0.022);
+      // Soft rounded abdominal drape for high fat presets (continuous convexity from upper belly to pelvis)
+      if (highBellyWeight > 0.01 && py > 0.78 && py < 1.22 && pz > sliceCz - 0.01) {
+        const dBelly = evalTeardropCheekSDF(px, py, pz, 0, bellyY, bellyCenterZ, bellyRx, bellyRy, bellyRz, 0.0);
+        dEnv = smoothMin(dEnv, dBelly, 0.068 + highBellyWeight * 0.026);
       }
     } else {
       const dOsteo = evalCompiledOsteoSDF(p, torsoCaps, torsoEllipsoids);
@@ -1257,29 +1257,33 @@ export function buildEnvelopedSkinSurface(
     const uShin = (x - knee[0]) * sDir[0] + (y - knee[1]) * sDir[1] + (z - knee[2]) * sDir[2];
     const hipCreaseY = getHipCreaseY(vp);
 
-    const isMedialGluteBack = z < hip[2] - 0.015 && Math.abs(x) < 0.046 && y > hip[1] - 0.095;
+    const isHighGluteMound = z < hip[2] - 0.028 && y > hip[1] - 0.025;
+    const isMedialGluteBack = z < hip[2] - 0.015 && Math.abs(x) < 0.056 && y > hip[1] - 0.115;
+    const shoulderCollarSpan = 0.125 + Math.min(fatExtra, 2.0) * 0.032;
+    const hipCollarSpan = 0.110 + Math.min(fatExtra, 2.0) * 0.042;
     if (
       dArmB < dTorsoB &&
       dArmB < dLegB &&
       uArm > -0.055 &&
-      dArmAxis < 0.15 + fatExtra * 0.05 + musShift * 0.03
+      dArmAxis < 0.16 + fatExtra * 0.065 + musShift * 0.03
     ) {
       if (uFore > 0.008) {
         vertexZones[v] = isLeft ? SKIN_ZONE_FOREARM_L : SKIN_ZONE_FOREARM_R;
-      } else if (uArm < 0.115 + Math.min(fatExtra, 2.0) * 0.014) {
+      } else if (uArm < shoulderCollarSpan) {
         vertexZones[v] = isLeft ? SKIN_ZONE_SHOULDER_L : SKIN_ZONE_SHOULDER_R;
       } else {
         vertexZones[v] = isLeft ? SKIN_ZONE_UPPER_ARM_L : SKIN_ZONE_UPPER_ARM_R;
       }
     } else if (
       !isMedialGluteBack &&
+      !isHighGluteMound &&
       dLegB < dTorsoB &&
       dLegB < dArmB &&
-      (uLeg > -0.045 || y < hipCreaseY - 0.016)
+      (uLeg > -0.035 || y < hipCreaseY - 0.018)
     ) {
       if (uShin > 0.008) {
         vertexZones[v] = isLeft ? SKIN_ZONE_SHIN_L : SKIN_ZONE_SHIN_R;
-      } else if (uLeg < 0.095 + Math.min(fatExtra, 2.0) * 0.014) {
+      } else if (uLeg < hipCollarSpan || y > hipCreaseY - 0.045) {
         vertexZones[v] = isLeft ? SKIN_ZONE_HIP_CREASE_L : SKIN_ZONE_HIP_CREASE_R;
       } else {
         vertexZones[v] = isLeft ? SKIN_ZONE_THIGH_L : SKIN_ZONE_THIGH_R;

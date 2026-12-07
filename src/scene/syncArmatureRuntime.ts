@@ -6,8 +6,14 @@
  */
 import * as THREE from 'three';
 import { createRunRigCache, evaluateRunPose, type RunRigCache } from '../anatomy/runCycle';
+import { evaluateStaticPose } from '../anatomy/staticPoses';
 import { createOsteologyProxies } from '../anatomy/skeleton';
-import type { OsteologyProxy, SkeletonBone, SkeletonJoint } from '../anatomy/types';
+import type {
+  OsteologyProxy,
+  SkeletonBone,
+  SkeletonJoint,
+  StaticPoseSettings,
+} from '../anatomy/types';
 import { buildAllOsteologyMeshes } from './armatureGeometry';
 import type { OsteoMeshRuntimeEntry } from '../components/viewportRuntimeTypes';
 
@@ -40,6 +46,7 @@ export function syncArmatureRuntime(
   bones: SkeletonBone[],
   poseActive: boolean,
   castShadow: boolean,
+  staticPose?: StaticPoseSettings | null,
 ): void {
   sr.boneIndexById.clear();
   const boneById = new Map<string, SkeletonBone>();
@@ -65,7 +72,11 @@ export function syncArmatureRuntime(
   sr.osteoProxies = createOsteologyProxies(joints);
   sr.rigCache = createRunRigCache(joints, bones);
 
-  const pose = poseActive ? evaluateRunPose(sr.rigCache, sr.runPhase, true) : null;
+  const pose = staticPose
+    ? evaluateStaticPose(sr.rigCache, staticPose)
+    : poseActive
+      ? evaluateRunPose(sr.rigCache, sr.runPhase, true)
+      : null;
   const restById = new Map<string, SkeletonJoint>();
   for (const j of joints) restById.set(j.id, j);
 

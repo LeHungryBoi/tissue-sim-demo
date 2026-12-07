@@ -57,6 +57,14 @@ export const Viewport3D = forwardRef<ViewportHandle, Viewport3DProps>(function V
       sr.wasSimActive = false;
       sr.requestRender();
     },
+    settleStaticPose: () => {
+      const sr = sceneRefs.current;
+      if (!sr) return;
+      sr.lastPoseCheckKey = '';
+      sr.poseCheckSettleFrames = 18;
+      sr.tissueSettling = true;
+      sr.requestRender();
+    },
     captureScreenshot: () => {
       const sr = sceneRefs.current;
       if (!sr) return null;

@@ -33,15 +33,18 @@ export function integrateViscoelasticVoxels(
     const fasciaBias = Math.max(0, (fv.fasciaStiffness ?? 0.30) - 0.30);
     const stiff = clamp(fv.stiffness + fasciaBias * 0.28, 0, 0.96);
     const compliance = (1.0 - stiff * 0.88) * jScale;
+    const thicknessNorm = Math.min(1.0, Math.max(0.0, (fv.muscleDist - 0.004) / 0.11));
+    // Thick subcutaneous fat relies on XPBD volume/stretch + skin tension rather than rigid bone anchors
+    const thicknessAnchorScale = 1.0 - 0.42 * thicknessNorm;
     const omega =
       ((28.0 + stiff * 48.0) / Math.sqrt(0.55 + 0.45 * softScale)) *
-      (1.0 - 0.18 * couplingStrength);
+      (1.0 - 0.22 * couplingStrength) *
+      thicknessAnchorScale;
     const omegaSq = omega * omega;
     const zeta = computeFatDampingRatio(dampRatioBase, stiff) * (running ? 0.62 : 1.0);
     const damping = 2.0 * zeta * omega;
-    const thicknessNorm = Math.min(1.0, Math.max(0.0, (fv.muscleDist - 0.004) / 0.11));
     const depthGain = 0.18 + 1.45 * thicknessNorm;
-    const skinPullGain = omegaSq * (0.42 + 0.68 * couplingStrength) * (1.0 - stiff * 0.72);
+    const skinPullGain = omegaSq * (0.65 + 0.95 * couplingStrength) * (1.0 - stiff * 0.68);
     let fx = -sim.accelX[i] * compliance * depthGain * 1.65 + sim.skinPullForce[i3] * skinPullGain;
     let fy = -sim.accelY[i] * compliance * depthGain * 2.15 + sim.skinPullForce[i3 + 1] * skinPullGain;
     let fz = -sim.accelZ[i] * compliance * depthGain * 1.65 + sim.skinPullForce[i3 + 2] * skinPullGain;

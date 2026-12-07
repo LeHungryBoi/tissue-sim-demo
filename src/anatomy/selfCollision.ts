@@ -364,9 +364,23 @@ export function resolveFatVoxelSelfCollisions(
       const [dSq, qx, qy, qz] = closestDistSqToCapsule(px, py, pz, cap);
       if (dSq >= minR * minR) continue;
 
+      let socketFade = 1.0;
+      if (partA === COLLISION_PART_TORSO) {
+        if (cap.partId === COLLISION_PART_THIGH_L) {
+          socketFade = clamp((Math.hypot(px - ctx.hipL[0], py - ctx.hipL[1], pz - ctx.hipL[2]) - 0.16) / 0.14, 0, 1);
+        } else if (cap.partId === COLLISION_PART_THIGH_R) {
+          socketFade = clamp((Math.hypot(px - ctx.hipR[0], py - ctx.hipR[1], pz - ctx.hipR[2]) - 0.16) / 0.14, 0, 1);
+        } else if (cap.partId === COLLISION_PART_ARM_L) {
+          socketFade = clamp((Math.hypot(px - ctx.shoulderL[0], py - ctx.shoulderL[1], pz - ctx.shoulderL[2]) - 0.15) / 0.13, 0, 1);
+        } else if (cap.partId === COLLISION_PART_ARM_R) {
+          socketFade = clamp((Math.hypot(px - ctx.shoulderR[0], py - ctx.shoulderR[1], pz - ctx.shoulderR[2]) - 0.15) / 0.13, 0, 1);
+        }
+      }
+      if (socketFade <= 1e-4) continue;
+
       const d = Math.sqrt(dSq);
-      const rawPen = (minR - d) * stiffnessScale;
-      const pen = Math.min(rawPen, 0.036);
+      const rawPen = (minR - d) * stiffnessScale * socketFade;
+      const pen = Math.min(rawPen, 0.026);
       if (pen <= 1e-5) continue;
 
       let nx = d > 1e-5 ? (px - qx) / d : -wnx;
@@ -562,22 +576,23 @@ export function applySurfaceCreaseAndSelfCollision(
       } else if (partA === COLLISION_PART_TORSO) {
         if (cap.partId === COLLISION_PART_THIGH_L) {
           const dH = Math.hypot(px - ctx.hipL[0], py - ctx.hipL[1], pz - ctx.hipL[2]);
-          socketFade = clamp((dH - 0.16) / 0.12, 0, 1);
+          socketFade = clamp((dH - 0.18) / 0.15, 0, 1);
         } else if (cap.partId === COLLISION_PART_THIGH_R) {
           const dH = Math.hypot(px - ctx.hipR[0], py - ctx.hipR[1], pz - ctx.hipR[2]);
-          socketFade = clamp((dH - 0.16) / 0.12, 0, 1);
+          socketFade = clamp((dH - 0.18) / 0.15, 0, 1);
         } else if (cap.partId === COLLISION_PART_ARM_L) {
           const dS = Math.hypot(px - ctx.shoulderL[0], py - ctx.shoulderL[1], pz - ctx.shoulderL[2]);
-          socketFade = clamp((dS - 0.15) / 0.11, 0, 1);
+          socketFade = clamp((dS - 0.17) / 0.14, 0, 1);
         } else if (cap.partId === COLLISION_PART_ARM_R) {
           const dS = Math.hypot(px - ctx.shoulderR[0], py - ctx.shoulderR[1], pz - ctx.shoulderR[2]);
-          socketFade = clamp((dS - 0.15) / 0.11, 0, 1);
+          socketFade = clamp((dS - 0.17) / 0.14, 0, 1);
         }
       }
       if (socketFade <= 1e-4) continue;
 
       const d = Math.sqrt(dSq);
-      const push = clamp(minR - d, 0, 0.028) * socketFade;
+      const maxPush = partA === COLLISION_PART_TORSO ? 0.016 : 0.024;
+      const push = clamp(minR - d, 0, maxPush) * socketFade;
       if (partA === COLLISION_PART_TORSO) {
         // Compute local outward direction from posed spine centerline so limb presses torso inward
         const tSp = clamp(((px - spAx) * spBx + (py - spAy) * spBy + (pz - spAz) * spBz) / spLenSq, 0, 1);

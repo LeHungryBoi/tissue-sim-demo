@@ -107,6 +107,9 @@ export function useViewportSceneMount({
             (p.mode === 'preview' &&
               (p.poke.preset !== 'none' ||
                 Boolean(interactivePokeRef.current?.active) ||
+                Boolean(sceneRefs.current?.tissueSettling))) ||
+            (p.mode === 'poseCheck' &&
+              (Boolean(interactivePokeRef.current?.active) ||
                 Boolean(sceneRefs.current?.tissueSettling)));
 
           const done = () => {

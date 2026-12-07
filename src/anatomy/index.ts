@@ -28,6 +28,8 @@ export type {
   SkinBranch,
   SkinInspectMode,
   SkinRing,
+  StaticPoseId,
+  StaticPoseSettings,
   UnifiedSkinMeshData,
   Vec3,
   VoxelStats,
@@ -90,3 +92,8 @@ export {
   type LegacyWebGpuFatSimulation,
 } from './legacyWebGpuSoftBody';
 export type { RunRigCache } from './runCycle';
+export {
+  evaluateStaticPose,
+  STATIC_POSE_PRESETS,
+  type StaticPosePresetInfo,
+} from './staticPoses';

@@ -27,6 +27,7 @@ import {
   type RunSettings,
   type SkinBranch,
   type SkinInspectMode,
+  type StaticPoseSettings,
   type UnifiedSkinMeshData,
   type Vec3,
   type VoxelStats,
@@ -91,6 +92,10 @@ export function useAnatomyEditorState() {
     playing: urlDefaults.playing,
     speed: 1.0,
     jiggleScale: 1.05,
+  });
+  const [staticPose, setStaticPose] = useState<StaticPoseSettings>({
+    poseId: urlDefaults.poseId,
+    phase: urlDefaults.phase,
   });
   const [fatPhysics, setFatPhysics] = useState<FatPhysicsSettings>({ ...DEFAULT_FAT_PHYSICS });
   const [fatSolver, setFatSolver] = useState<FatSolverMode>('xpbd');
@@ -438,6 +443,12 @@ export function useAnatomyEditorState() {
   const handleStepZoom = useCallback((dir: -1 | 1) => {
     viewportRef.current?.stepZoom(dir);
   }, []);
+  const handleUpdateStaticPose = useCallback((patch: Partial<StaticPoseSettings>) => {
+    setStaticPose((prev) => ({ ...prev, ...patch }));
+  }, []);
+  const handleSettleStaticPose = useCallback(() => {
+    viewportRef.current?.settleStaticPose?.();
+  }, []);
 
   return {
     urlDefaults,
@@ -461,6 +472,9 @@ export function useAnatomyEditorState() {
     fatOpacity,
     runSettings,
     setRunSettings,
+    staticPose,
+    handleUpdateStaticPose,
+    handleSettleStaticPose,
     fatPhysics,
     setFatPhysics,
     fatSolver,

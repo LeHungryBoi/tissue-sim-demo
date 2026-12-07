@@ -8,7 +8,8 @@ import * as THREE from 'three';
 import { deformFasciaMesh } from '../anatomy/fascia';
 import { buildMuscleLatticeLines, buildMuscleMeshData } from '../anatomy/muscles';
 import { createMuscleSimBuffers, deformMuscleMeshData } from '../anatomy/musclePhysics';
-import { evaluateRunPose } from '../anatomy/runCycle';
+import { evaluateRunPose, type RigPoseResult } from '../anatomy/runCycle';
+import { evaluateStaticPose } from '../anatomy/staticPoses';
 import { buildAdhesionPreviewLines } from '../anatomy/fatDistribution';
 import { createFatSimBuffers, deformSkinMesh } from '../anatomy/softBody';
 import { stiffnessToRgb } from '../anatomy/voxelizer';
@@ -30,11 +31,20 @@ function getModeDefaultFatOpacity(mode: Viewport3DProps['mode']): number {
   return 0.92;
 }
 
-function isRunPoseActive(p: Pick<Viewport3DProps, 'mode' | 'runSettings'>): boolean {
-  return (
+function evaluateActivePoseForRuntime(
+  sr: AnatomyViewportSceneRuntime,
+  p: Pick<Viewport3DProps, 'mode' | 'runSettings' | 'staticPose'>,
+): RigPoseResult | null {
+  if (p.mode === 'poseCheck') {
+    return evaluateStaticPose(sr.rigCache, p.staticPose ?? { poseId: 'armUpBack', phase: 0 });
+  }
+  if (
     p.runSettings.playing &&
     (p.mode === 'preview' || p.mode === 'armature' || p.mode === 'inspect')
-  );
+  ) {
+    return evaluateRunPose(sr.rigCache, sr.runPhase, true);
+  }
+  return null;
 }
 
 export function syncVisibilityAndInspectForRuntime(
@@ -44,7 +54,8 @@ export function syncVisibilityAndInspectForRuntime(
   const effectiveSkinOpacity = props.skinOpacity;
   const opaqueSkin = props.layers.skin && effectiveSkinOpacity >= 0.98;
   const isInspect = props.mode === 'inspect';
-  const hideInteriorUnderOpaqueSkin = opaqueSkin && (props.mode === 'preview' || isInspect);
+  const hideInteriorUnderOpaqueSkin =
+    opaqueSkin && (props.mode === 'preview' || isInspect || props.mode === 'poseCheck');
   sr.armatureGroup.visible = props.layers.skeleton && !hideInteriorUnderOpaqueSkin;
   sr.muscleGroup.visible = props.layers.muscles && !hideInteriorUnderOpaqueSkin;
   sr.fasciaGroup.visible = props.layers.fascia && !hideInteriorUnderOpaqueSkin;
@@ -170,8 +181,8 @@ export function rebuildMuscleMeshesForRuntime(
     });
   });
 
-  if (isRunPoseActive(props)) {
-    const pose = evaluateRunPose(sr.rigCache, sr.runPhase, true);
+  const activePose = evaluateActivePoseForRuntime(sr, props);
+  if (activePose) {
     props.muscles.forEach((m, muscleIndex) => {
       const entry = sr.muscleMeshes.get(m.id);
       if (!entry) return;
@@ -180,7 +191,7 @@ export function rebuildMuscleMeshesForRuntime(
         muscleIndex,
         m,
         sr.boneIndexById,
-        pose.boneSkinMatrices,
+        activePose.boneSkinMatrices,
         sr.muscleSimBuffers,
         entry.posBuffer,
         entry.normBuffer,
@@ -285,11 +296,11 @@ export function rebuildSkinMeshForRuntime(
     props.skinWireframe || (props.mode === 'inspect' && props.inspectWireframe),
   );
 
-  if (isRunPoseActive(props)) {
-    const pose = evaluateRunPose(sr.rigCache, sr.runPhase, true);
+  const activePose = evaluateActivePoseForRuntime(sr, props);
+  if (activePose) {
     deformSkinMesh(
       props.unifiedSkin,
-      pose.boneSkinMatrices,
+      activePose.boneSkinMatrices,
       sr.simBuffers.voxelDisp,
       posBuf,
       normBuf,
@@ -351,11 +362,11 @@ export function rebuildFasciaMeshForRuntime(
   mesh.renderOrder = 2;
   mesh.frustumCulled = false;
 
-  if (isRunPoseActive(props)) {
-    const pose = evaluateRunPose(sr.rigCache, sr.runPhase, true);
+  const activePose = evaluateActivePoseForRuntime(sr, props);
+  if (activePose) {
     deformFasciaMesh(
       fasciaData,
-      pose.boneSkinMatrices,
+      activePose.boneSkinMatrices,
       sr.muscleSimBuffers,
       null,
       posBuf,
@@ -390,7 +401,7 @@ export function syncSkinCageTransforms(
 
 export function rebuildSkinCageLinesForRuntime(
   sr: AnatomyViewportSceneRuntime,
-  props: Pick<Viewport3DProps, 'joints' | 'bodyFat' | 'mode' | 'runSettings'>,
+  props: Pick<Viewport3DProps, 'joints' | 'bodyFat' | 'mode' | 'runSettings' | 'staticPose'>,
 ): void {
   while (sr.skinCageGroup.children.length > 0) {
     const ch = sr.skinCageGroup.children[0] as THREE.Mesh | THREE.LineSegments;
@@ -420,13 +431,8 @@ export function rebuildSkinCageLinesForRuntime(
     sr.skinCageGroup.add(lines);
   }
 
-  const poseActive = isRunPoseActive(props);
-  if (poseActive) {
-    const pose = evaluateRunPose(sr.rigCache, sr.runPhase, true);
-    syncSkinCageTransforms(sr.skinCageGroup, pose.boneSkinMatrices);
-  } else {
-    syncSkinCageTransforms(sr.skinCageGroup, null);
-  }
+  const activePose = evaluateActivePoseForRuntime(sr, props);
+  syncSkinCageTransforms(sr.skinCageGroup, activePose ? activePose.boneSkinMatrices : null);
 }
 
 export function rebuildFatVoxelsForRuntime(
@@ -463,7 +469,7 @@ export function rebuildFatVoxelsForRuntime(
 
   const dummy = new THREE.Object3D();
   const color = new THREE.Color();
-  const pose = isRunPoseActive(props) ? evaluateRunPose(sr.rigCache, sr.runPhase, true) : null;
+  const pose = evaluateActivePoseForRuntime(sr, props);
 
   for (let i = 0; i < voxels.length; i++) {
     const v = voxels[i];

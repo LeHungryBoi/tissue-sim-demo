@@ -255,7 +255,7 @@ export function deformSkinMesh(
     }
   }
 
-  applySkinMembraneStretchCoupling(skinData, outPositions, 3);
+  applySkinMembraneStretchCoupling(skinData, outPositions, 24);
 
   applySurfaceCreaseAndSelfCollision(
     selfCollision,
@@ -266,7 +266,7 @@ export function deformSkinMesh(
     skinData.restPositions,
   );
 
-  applySkinMembraneStretchCoupling(skinData, outPositions, 3);
+  applySkinMembraneStretchCoupling(skinData, outPositions, 16);
 
   computeVertexNormalsFast(outPositions, indices, outNormals);
 }

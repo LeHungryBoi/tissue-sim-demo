@@ -13,6 +13,7 @@ import {
   stepMuscleSimulation,
 } from '../anatomy/musclePhysics';
 import { evaluateRunPose } from '../anatomy/runCycle';
+import { evaluateStaticPose } from '../anatomy/staticPoses';
 import {
   computeCyclePoke,
   deformSkinMesh,
@@ -91,13 +92,16 @@ export async function stepAnatomyViewportFrame({
   }
 
   const simDt = isSoftwareGl ? 0.032 : Math.min(Math.max(dt, 0.001), 0.05);
+  const poseCheckActive = p.mode === 'poseCheck';
   const runActive =
+    !poseCheckActive &&
     p.runSettings.playing &&
     (p.mode === 'preview' || p.mode === 'armature' || p.mode === 'inspect');
 
   // Optional runner oval locomotion: track camera alongside the runner in world space
   if (sr.characterRoot) {
-    const editingMode = p.mode === 'muscle' || p.mode === 'skin' || p.mode === 'paint';
+    const recenterRoot =
+      poseCheckActive || p.mode === 'muscle' || p.mode === 'skin' || p.mode === 'paint';
     if (runActive) {
       sr.travelPhase = (sr.travelPhase + simDt * p.runSettings.speed * 0.22) % (Math.PI * 2);
       const theta = sr.travelPhase;
@@ -116,7 +120,7 @@ export async function stepAnatomyViewportFrame({
       sr.camera.position.x += deltaX;
       sr.camera.position.z += deltaZ;
       sr.camera.lookAt(sr.controls.target);
-    } else if (editingMode) {
+    } else if (recenterRoot) {
       const deltaX = -sr.characterRoot.position.x;
       const deltaZ = -sr.characterRoot.position.z;
       sr.characterRoot.position.set(0, 0, 0);
@@ -130,11 +134,26 @@ export async function stepAnatomyViewportFrame({
     sr.characterRoot.updateMatrixWorld(true);
   }
 
+  if (poseCheckActive) {
+    const poseKey = `${p.staticPose?.poseId ?? 'armUpBack'}:${(p.staticPose?.phase ?? 0).toFixed(4)}`;
+    if (sr.lastPoseCheckKey !== poseKey) {
+      sr.lastPoseCheckKey = poseKey;
+      resetFatSimBuffers(sr.simBuffers);
+      if (sr.legacySimBuffers) resetLegacyFatSimBuffers(sr.legacySimBuffers);
+      resetMuscleSimBuffers(sr.muscleSimBuffers);
+      sr.poseCheckSettleFrames = 18;
+      sr.tissueSettling = true;
+    }
+  } else {
+    sr.lastPoseCheckKey = '';
+    sr.poseCheckSettleFrames = 0;
+  }
+
   const cyclePokeActive = p.mode === 'preview' && p.poke.preset !== 'none';
-  const manualPoke = p.mode === 'preview' ? interactivePoke : null;
+  const manualPoke = p.mode === 'preview' || poseCheckActive ? interactivePoke : null;
   const manualPokeActive = Boolean(manualPoke && manualPoke.active);
   const simActive =
-    runActive || cyclePokeActive || manualPokeActive || sr.tissueSettling;
+    runActive || poseCheckActive || cyclePokeActive || manualPokeActive || sr.tissueSettling;
 
   const transitioningToRest = !simActive && sr.wasSimActive;
   if (transitioningToRest) {
@@ -158,7 +177,9 @@ export async function stepAnatomyViewportFrame({
   }
   sr.wasSimActive = simActive;
 
-  const pose = evaluateRunPose(sr.rigCache, sr.runPhase, runActive);
+  const pose = poseCheckActive
+    ? evaluateStaticPose(sr.rigCache, p.staticPose ?? { poseId: 'armUpBack', phase: 0 })
+    : evaluateRunPose(sr.rigCache, sr.runPhase, runActive);
   updateSelfCollisionContext(
     sr.selfCollisionContext,
     pose.jointPositions,
@@ -281,8 +302,10 @@ export async function stepAnatomyViewportFrame({
   if (isDisposed() || sr.simGeneration !== frameSimGen || getProps().voxels !== frameVoxels) {
     return;
   }
-  sr.tissueSettling =
-    maxDisp > 0.0005 && (cyclePokeActive || manualPokeActive || sr.tissueSettling || runActive);
+  if (sr.poseCheckSettleFrames > 0) sr.poseCheckSettleFrames -= 1;
+  sr.tissueSettling = poseCheckActive
+    ? sr.poseCheckSettleFrames > 0 || (maxDisp > 0.0005 && sr.tissueSettling)
+    : maxDisp > 0.0005 && (cyclePokeActive || manualPokeActive || sr.tissueSettling || runActive);
 
   if (sr.skinMesh && sr.skinPosBuffer && sr.skinNormBuffer) {
     deformSkinMesh(

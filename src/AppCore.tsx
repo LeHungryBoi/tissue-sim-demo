@@ -24,6 +24,7 @@ export default function AppCore({ Viewport }: { Viewport: ViewportComponent }) {
     viewportRef: s.viewportRef,
     state: {
       mode: s.mode,
+      staticPose: s.staticPose,
       bodyFat: s.bodyFat,
       fatRounding: s.fatRounding,
       muscleMass: s.muscleMass,
@@ -41,6 +42,7 @@ export default function AppCore({ Viewport }: { Viewport: ViewportComponent }) {
       onChangeSkeletonScale: s.handleChangeSkeletonScale,
       onChangeFatOpacity: s.handleChangeFatOpacity,
       onChangeMode: s.handleChangeMode,
+      onUpdateStaticPose: s.handleUpdateStaticPose,
       onSetRunning: (playing) => s.setRunSettings((r) => ({ ...r, playing })),
       onSetGreySkin: s.setGreySkin,
       onSetSkinWireframe: s.setSkinWireframe,
@@ -101,6 +103,7 @@ export default function AppCore({ Viewport }: { Viewport: ViewportComponent }) {
         inspectedVertexIdx={s.inspectedVertexIdx}
         onInspectVertex={s.setInspectedVertexIdx}
         runSettings={s.runSettings}
+        staticPose={s.staticPose}
         fatPhysics={s.fatPhysics}
         fatSolver={s.fatSolver}
         legacyBulge={s.legacyBulge}
@@ -127,6 +130,9 @@ export default function AppCore({ Viewport }: { Viewport: ViewportComponent }) {
         onChangeMode={s.handleChangeMode}
         runSettings={s.runSettings}
         onUpdateRunSettings={(patch) => s.setRunSettings((r) => ({ ...r, ...patch }))}
+        staticPose={s.staticPose}
+        onUpdateStaticPose={s.handleUpdateStaticPose}
+        onSettleStaticPose={s.handleSettleStaticPose}
         fatPhysics={s.fatPhysics}
         onUpdateFatPhysics={(patch) => s.setFatPhysics((fp) => ({ ...fp, ...patch }))}
         fatSolver={s.fatSolver}

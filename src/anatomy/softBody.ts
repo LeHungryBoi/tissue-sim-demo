@@ -312,7 +312,7 @@ export function stepFatSimulation(
       resolveFatVoxelSelfCollisions(selfCollision, sim, voxels, 0.72);
     }
     if (couplingStrength > 1e-4) {
-      solveXpbdFatConstraints(sim, voxels, subDt, softScale, couplingStrength, 5);
+      solveXpbdFatConstraints(sim, voxels, subDt, softScale, couplingStrength, 7);
     }
   }
   if (selfCollision) {
@@ -345,7 +345,7 @@ export function stepFatSimulation(
     const effStiff = clamp(fv.stiffness + fasciaBias * 0.25, 0, 0.96);
     const stiffnessRetention = 1.0 - effStiff * 0.85;
     const reachScale = Math.max(0.4 * Math.min(1, softScale / 0.25), jScale);
-    const localMaxDisp = Math.min(0.088, Math.min(0.078, 0.006 + fv.muscleDist * 1.15) * reachScale * stiffnessRetention);
+    const localMaxDisp = Math.min(0.150, Math.min(0.145, 0.006 + fv.muscleDist * 1.25) * reachScale * stiffnessRetention);
     const dLen = Math.hypot(dx, dy, dz);
     if (dLen > localMaxDisp) {
       const s = localMaxDisp / dLen;

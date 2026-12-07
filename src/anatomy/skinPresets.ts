@@ -105,9 +105,16 @@ export function createDefaultSkinBranches(
   const bellyFrontAdd = evalProgressBlend(bf, [
     [0.0, 0.040 * 0.62],
     [0.10, 0.040],
-    [1.0, 0.040 * 2.062 + 0.068 * 1.062],
-    [1.50, 0.040 * 2.652 + 0.075 * 1.652],
-    [2.0, 0.040 * 3.242 + 0.080 * 2.242],
+    [1.0, 0.040 * 2.062 + 0.056 * 1.062],
+    [1.50, 0.040 * 2.652 + 0.053 * 1.652],
+    [2.0, 0.040 * 3.242 + 0.050 * 2.242],
+  ]);
+  const hipFrontAdd = evalProgressBlend(bf, [
+    [0.0, 0.056 * 0.0],
+    [0.10, 0.0],
+    [1.0, 0.056 * 0.96 + 0.016],
+    [1.50, 0.056 * 1.50 + 0.032],
+    [2.0, 0.056 * 2.02 + 0.046],
   ]);
   const bellySideAdd = evalProgressBlend(bf, [
     [0.0, 0.025 * 0.62],
@@ -127,9 +134,9 @@ export function createDefaultSkinBranches(
   const upperWaistFrontAdd = evalProgressBlend(bf, [
     [0.0, 0.036 * 0.62],
     [0.10, 0.036],
-    [1.0, 0.036 * 2.062 + 0.040 * 1.062],
-    [1.50, 0.036 * 2.652 + 0.036 * 1.652],
-    [2.0, 0.036 * 3.242 + 0.032 * 2.242],
+    [1.0, 0.036 * 2.062 + 0.044 * 1.062],
+    [1.50, 0.036 * 2.652 + 0.043 * 1.652],
+    [2.0, 0.036 * 3.242 + 0.041 * 2.242],
   ]);
   // Restrain midline sternal chest[0]/upperChest[0] while bilateral pectoral mounds in skinEnvelope provide full side-by-side chest size
   const sternumFrontAdd = evalProgressBlend(bf, [
@@ -189,7 +196,7 @@ export function createDefaultSkinBranches(
         axis: [0, 1, 0],
         frontRef: [0, 0, 1],
         radii: [
-          0.066 + 0.028 * f + 0.009 * mBase + 0.056 * fatExtra + 0.018 * musShift,
+          0.066 + 0.028 * f + 0.009 * mBase + hipFrontAdd + 0.018 * musShift,
           0.078 + 0.026 * f + 0.013 * mBase + 0.044 * fatExtra + 0.015 * musShift,
           0.124 + 0.026 * f + 0.013 * mBase + 0.044 * fatExtra + 0.014 * musShift,
           0.124 + 0.026 * f + 0.013 * mBase + 0.044 * fatExtra + 0.014 * musShift,

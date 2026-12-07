@@ -142,6 +142,7 @@ export function bindSkinMeshVertices(
     return [bx / l, by / l, bz / l];
   };
 
+  const jThorax = jointMap.get('thorax')!.position;
   const jClavicleL = jointMap.get('clavicleL')!.position;
   const jClavicleR = jointMap.get('clavicleR')!.position;
 
@@ -258,25 +259,70 @@ export function bindSkinMeshVertices(
     skinZones[v] = zoneId;
     const allowedMask = zoneBoneMask[zoneId];
 
-    // Compute continuous weights STRICTLY inside `zoneId` using `allowedMask`
+    // Compute continuous weights inside `zoneId` using `allowedMask`
     rawBoneW.fill(0);
     let wTotal = 0;
 
-    const addMaskedTorsoWeights = (mask: number, scale: number) => {
+    const addMaskedTorsoWeights = (mask: number, scale: number, isLimbCollar = false) => {
       if (scale <= 1e-5) return;
       let tSum = 0;
       torsoTmpW.fill(0);
+      const isShoulderCollar =
+        zoneId === SKIN_ZONE_SHOULDER_L ||
+        zoneId === SKIN_ZONE_SHOULDER_R ||
+        zoneId === SKIN_ZONE_UPPER_ARM_L ||
+        zoneId === SKIN_ZONE_UPPER_ARM_R;
+
       for (let bi = 0; bi < boneSegments.length; bi++) {
         if ((mask & (1 << bi)) === 0) continue;
         const seg = boneSegments[bi];
+        // Strictly keep pelvis/clavicle/scapula ipsilateral and exclude distal limb bones from trunk fallback
+        if (seg.id === 'b_upperArmL' || seg.id === 'b_upperArmR' || seg.id === 'b_thighL' || seg.id === 'b_thighR') {
+          continue;
+        }
         if (seg.id === 'b_pelvisL' && p[0] < -0.025) continue;
         if (seg.id === 'b_pelvisR' && p[0] > 0.025) continue;
         if (seg.id === 'b_clavL' && p[0] < -0.025) continue;
         if (seg.id === 'b_clavR' && p[0] > 0.025) continue;
         if (seg.id === 'b_scapL' && p[0] < -0.025) continue;
         if (seg.id === 'b_scapR' && p[0] > 0.025) continue;
-        const { distSq } = closestPointOnSegment(p, seg.a, seg.b);
-        const w = Math.exp(-distSq / twoSigmaSqBone);
+
+        const { distSq, point } = closestPointOnSegment(p, seg.a, seg.b);
+
+        if (seg.id === 'b_clavL' || seg.id === 'b_clavR' || seg.id === 'b_scapL' || seg.id === 'b_scapR') {
+          // Scapula & clavicle must ONLY drive upper lateral shoulder ridge/axilla, NEVER pecs, lower ribcage, or mid-back
+          const ax = Math.abs(p[0]);
+          const yGate = smoothstepZone(jThorax[1] + 0.015, jShoulderL[1] - 0.015, p[1]);
+          const xGate = isShoulderCollar ? smoothstepZone(0.03, 0.12, ax) : smoothstepZone(0.05, 0.19, ax);
+          const antGate =
+            seg.id === 'b_scapL' || seg.id === 'b_scapR'
+              ? 1.0 - smoothstepZone(jThorax[2] + 0.02, jThorax[2] + 0.085, p[2])
+              : smoothstepZone(jThorax[2] - 0.02, jThorax[2] + 0.04, p[2]);
+          const gate = yGate * xGate * antGate * (isLimbCollar ? 0.56 : 0.34);
+          if (gate <= 1e-4) continue;
+          const w = Math.exp(-distSq / (2 * 0.085 * 0.085)) * gate;
+          torsoTmpW[bi] = w;
+          tSum += w;
+          continue;
+        }
+
+        if (seg.id === 'b_neckBase' || seg.id === 'b_neckCut') {
+          const neckYGate = smoothstepZone(jThorax[1] + 0.08, jThorax[1] + 0.18, p[1]);
+          const neckXGate = 1.0 - smoothstepZone(0.085, 0.165, Math.abs(p[0]));
+          const neckGate = neckYGate * neckXGate;
+          if (neckGate <= 1e-4) continue;
+          const w = Math.exp(-distSq / twoSigmaSqBone) * neckGate;
+          torsoTmpW[bi] = w;
+          tSum += w;
+          continue;
+        }
+
+        // Axial-weighted spine/trunk distance prevents front-belly/back-fat shear across Z & X thickness
+        const dx = p[0] - point[0];
+        const dy = p[1] - point[1];
+        const dz = p[2] - point[2];
+        const spineMetricSq = dy * dy + 0.22 * dx * dx + 0.12 * dz * dz;
+        const w = Math.exp(-spineMetricSq / twoSigmaSqBone);
         torsoTmpW[bi] = w;
         tSum += w;
       }
@@ -297,7 +343,35 @@ export function bindSkinMeshVertices(
       zoneId === SKIN_ZONE_CHEST_THORAX ||
       zoneId === SKIN_ZONE_TRAPS_NECK
     ) {
-      addMaskedTorsoWeights(allowedMask, 1.0);
+      let limbBleed = 0;
+      let bleedBone = 0;
+      const latMask = smoothstepZone(0.06, 0.22, Math.abs(p[0]));
+      if (zoneId === SKIN_ZONE_PELVIS_ABDOMEN && latMask > 1e-4) {
+        // Taper thigh weight smoothly up across the lateral hip saddle so wide body types don't form a crease cliff
+        const upperSpan = 0.15 + Math.max(0, Math.abs(p[0]) - 0.18) * 0.28;
+        const tHip = 1.0 - smoothstepZone(hipCreaseY - 0.04, hipCreaseY + upperSpan, p[1]);
+        limbBleed = 0.44 * tHip * latMask;
+        bleedBone = isLeftSide ? biThighL : biThighR;
+      } else if (
+        (zoneId === SKIN_ZONE_CHEST_THORAX || zoneId === SKIN_ZONE_TRAPS_NECK) &&
+        latMask > 1e-4
+      ) {
+        const tArm = 1.0 - smoothstepZone(-0.04, 0.25, -dShoulder);
+        // Keep arm weight bleed well above waist/lower-rib border (sh[1]-0.13) so back lat fat has no horizontal cliff
+        const vertGate = smoothstepZone(sh[1] - 0.13, sh[1] - 0.005, p[1]) * (1.0 - smoothstepZone(sh[1] + 0.06, sh[1] + 0.15, p[1]));
+        // Concentrate bleed on lateral deltoid/axilla column; keep anterior breast & posterior scapular rib fat torso-stable
+        const latSideCol = smoothstepZone(0.14, 0.26, Math.abs(p[0]));
+        const apAtten = 1.0 - 0.55 * smoothstepZone(0.06, 0.16, Math.abs(p[2] - sh[2]));
+        limbBleed = 0.24 * tArm * vertGate * latMask * (0.45 + 0.55 * latSideCol) * apAtten;
+        bleedBone = isLeftSide ? biUpperL : biUpperR;
+      }
+      if (limbBleed > 0.002) {
+        rawBoneW[bleedBone] += limbBleed;
+        wTotal += limbBleed;
+        addMaskedTorsoWeights(allowedMask, 1.0 - limbBleed, false);
+      } else {
+        addMaskedTorsoWeights(allowedMask, 1.0, false);
+      }
     } else if (
       zoneId === SKIN_ZONE_SHOULDER_L ||
       zoneId === SKIN_ZONE_SHOULDER_R ||
@@ -306,11 +380,18 @@ export function bindSkinMeshVertices(
     ) {
       const isL = zoneId === SKIN_ZONE_SHOULDER_L || zoneId === SKIN_ZONE_UPPER_ARM_L;
       const isShoulder = zoneId === SKIN_ZONE_SHOULDER_L || zoneId === SKIN_ZONE_SHOULDER_R;
+      const axialTorso = 1.0 - smoothstepZone(-0.03, 0.26, dShoulder);
+      const sdfTorso = 1.0 - smoothstepZone(-0.06, 0.18, armVsTorsoDiff);
+      // Inferior axillary wall & posterior lat fold below shoulder pivot transition smoothly into ribcage weights so zone 4 <-> zone 2 has no horizontal shelf
+      const axillaLatGate = 1.0 - smoothstepZone(Math.abs(sh[0]) + 0.04, Math.abs(sh[0]) + 0.16, Math.abs(p[0]));
+      const axillaApGate = smoothstepZone(0.015, 0.085, Math.abs(p[2] - sh[2]));
+      const infWallT = smoothstepZone(sh[1] - 0.01, sh[1] - 0.115, p[1]);
+      const underarmTorso = infWallT * Math.min(0.94, 0.54 + 0.40 * Math.max(axillaLatGate, axillaApGate));
       const torsoFrac = isShoulder
-        ? 1.0 - smoothstepZone(-0.022, 0.088, armVsTorsoDiff)
-        : 0;
+        ? Math.min(0.95, Math.max(underarmTorso, 0.44 * sdfTorso + 0.56 * axialTorso + underarmTorso * 0.30))
+        : 0.32 * (1.0 - smoothstepZone(0.05, 0.25, dShoulder));
       const limbShare = 1.0 - torsoFrac;
-      const foreFrac = !isShoulder ? smoothstepZone(-0.085, 0.085, dElbow) : 0;
+      const foreFrac = !isShoulder ? smoothstepZone(-0.125, 0.125, dElbow) : 0;
       const upperShare = limbShare * (1.0 - foreFrac);
       const foreShare = limbShare * foreFrac;
       rawBoneW[isL ? biUpperL : biUpperR] += upperShare;
@@ -320,12 +401,12 @@ export function bindSkinMeshVertices(
         wTotal += foreShare;
       }
       if (torsoFrac > 0.001) {
-        addMaskedTorsoWeights(allowedMask, torsoFrac);
+        addMaskedTorsoWeights(allowedMask, torsoFrac, true);
       }
       void dShBisect;
     } else if (zoneId === SKIN_ZONE_FOREARM_L || zoneId === SKIN_ZONE_FOREARM_R) {
       const isL = zoneId === SKIN_ZONE_FOREARM_L;
-      const foreFrac = smoothstepZone(-0.085, 0.085, dElbow);
+      const foreFrac = smoothstepZone(-0.125, 0.125, dElbow);
       const wFore = foreFrac;
       const wUpper = 1.0 - foreFrac;
       rawBoneW[isL ? biForeL : biForeR] += wFore;
@@ -339,11 +420,16 @@ export function bindSkinMeshVertices(
     ) {
       const isL = zoneId === SKIN_ZONE_HIP_CREASE_L || zoneId === SKIN_ZONE_THIGH_L;
       const isHipCollar = zoneId === SKIN_ZONE_HIP_CREASE_L || zoneId === SKIN_ZONE_HIP_CREASE_R;
+      const sdfTorso = 1.0 - smoothstepZone(-0.045, 0.155, legVsTorsoDiff);
+      const axialTorso = 1.0 - smoothstepZone(-0.015, 0.255, dHip);
+      const yTorso = smoothstepZone(hipCreaseY - 0.145, hipCreaseY + 0.045, p[1]);
+      // Protect upper posterior glutes smoothly without steep local gradients on wide outer saddles
+      const postGluteBoost = p[2] < hp[2] - 0.03 ? 0.22 * smoothstepZone(hp[1] - 0.11, hp[1] + 0.02, p[1]) : 0;
       const torsoFrac = isHipCollar
-        ? 1.0 - smoothstepZone(-0.020, 0.082, legVsTorsoDiff)
-        : 0;
+        ? Math.min(0.94, Math.max(yTorso, 0.40 * sdfTorso + 0.60 * axialTorso) + postGluteBoost)
+        : 0.34 * (1.0 - smoothstepZone(0.05, 0.28, dHip));
       const limbShare = 1.0 - torsoFrac;
-      const shinFrac = !isHipCollar ? smoothstepZone(-0.068, 0.068, dKnee) : 0;
+      const shinFrac = !isHipCollar ? smoothstepZone(-0.105, 0.105, dKnee) : 0;
       const thighShare = limbShare * (1.0 - shinFrac);
       const shinShare = limbShare * shinFrac;
       rawBoneW[isL ? biThighL : biThighR] += thighShare;
@@ -353,11 +439,11 @@ export function bindSkinMeshVertices(
         wTotal += shinShare;
       }
       if (torsoFrac > 0.001) {
-        addMaskedTorsoWeights(allowedMask, torsoFrac);
+        addMaskedTorsoWeights(allowedMask, torsoFrac, true);
       }
     } else {
       const isL = zoneId === SKIN_ZONE_SHIN_L;
-      const shinFrac = smoothstepZone(-0.068, 0.068, dKnee);
+      const shinFrac = smoothstepZone(-0.105, 0.105, dKnee);
       const wShin = shinFrac;
       const wThigh = 1.0 - shinFrac;
       rawBoneW[isL ? biShinL : biShinR] += wShin;
@@ -427,6 +513,7 @@ export function bindSkinMeshVertices(
     boneIndices,
     boneWeights,
     fatMobility,
+    extracted.positions,
   );
 
   return { boneIndices, boneWeights, skinZones, voxelIndices, voxelWeights, fatMobility };

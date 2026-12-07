@@ -100,6 +100,8 @@ export interface AnatomyViewportSceneRuntime {
   pokePhase: number;
   wasSimActive: boolean;
   tissueSettling: boolean;
+  lastPoseCheckKey: string;
+  poseCheckSettleFrames: number;
   brushOuterSphere: THREE.Mesh;
   brushWireSphere: THREE.Mesh;
   brushInnerSphere: THREE.Mesh;

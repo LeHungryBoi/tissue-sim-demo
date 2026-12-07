@@ -14,9 +14,13 @@ interface SkinEdgeCache {
   edgeA: Uint32Array;
   edgeB: Uint32Array;
   restLen: Float32Array;
+  restLenSq: Float32Array;
   posedPos: Float32Array;
   accum: Float32Array;
   weightSum: Float32Array;
+  activeVertA: Uint8Array;
+  activeVertB: Uint8Array;
+  activeEdges: Uint32Array;
 }
 
 const _skinEdgeCache = new WeakMap<UnifiedSkinMeshData, SkinEdgeCache>();
@@ -61,15 +65,25 @@ function getSkinEdgeCache(skinData: UnifiedSkinMeshData): SkinEdgeCache {
     addEdge(c, a);
   }
 
+  const restLen = new Float32Array(restLens);
+  const restLenSq = new Float32Array(restLen.length);
+  for (let i = 0; i < restLen.length; i++) {
+    restLenSq[i] = restLen[i] * restLen[i];
+  }
+
   const cache: SkinEdgeCache = {
     vertexCount: vCount,
     edgeCount: edgesA.length,
     edgeA: new Uint32Array(edgesA),
     edgeB: new Uint32Array(edgesB),
-    restLen: new Float32Array(restLens),
+    restLen,
+    restLenSq,
     posedPos: new Float32Array(vCount * 3),
     accum: new Float32Array(vCount * 3),
     weightSum: new Float32Array(vCount),
+    activeVertA: new Uint8Array(vCount),
+    activeVertB: new Uint8Array(vCount),
+    activeEdges: new Uint32Array(edgesA.length),
   };
   _skinEdgeCache.set(skinData, cache);
   return cache;
@@ -247,7 +261,7 @@ export function computeSkinToFatCoupling(
     const strain = (curLen - restLen[e]) / restLen[e];
     if (strain > -0.018 && strain < 0.018) continue;
 
-    const pullScale = (clamp(strain, -0.45, 0.85) * 0.030) / curLen;
+    const pullScale = (clamp(strain, -0.55, 1.35) * 0.082) / curLen;
     const fx = dx * pullScale;
     const fy = dy * pullScale;
     const fz = dz * pullScale;
@@ -293,7 +307,7 @@ export function computeSkinToFatCoupling(
     }
   }
 
-  const maxPull = 0.036;
+  const maxPull = 0.105;
   for (let i = 0; i < nVox; i++) {
     const w = _voxelWeightAccum[i];
     if (w <= 1e-5) continue;
@@ -317,23 +331,80 @@ export function computeSkinToFatCoupling(
 
 /**
  * Fat <-> Skin tangential membrane strain relaxation: redistributes localized over-stretch
- * or over-compression across neighboring triangles weighted by subcutaneous fat mobility.
+ * or over-compression across neighboring triangles using alternating Gauss-Seidel PBD constraints
+ * weighted by subcutaneous fat mobility so bony anchors hold while soft adipose skin slides naturally.
  */
 export function applySkinMembraneStretchCoupling(
   skinData: UnifiedSkinMeshData,
   outPositions: Float32Array,
-  iterations = 5,
+  iterations = 20,
 ): void {
   const cache = getSkinEdgeCache(skinData);
-  const { edgeCount, edgeA, edgeB, restLen, accum, weightSum } = cache;
-  const vCount = cache.vertexCount;
+  const { edgeCount, edgeA, edgeB, restLen, restLenSq, activeVertA, activeVertB, activeEdges } = cache;
   const { fatMobility } = skinData;
 
-  for (let iter = 0; iter < iterations; iter++) {
-    accum.fill(0);
-    weightSum.fill(0);
+  activeVertA.fill(0);
+  for (let e = 0; e < edgeCount; e++) {
+    const a = edgeA[e];
+    const b = edgeB[e];
+    const a3 = a * 3;
+    const b3 = b * 3;
+    const dx = outPositions[b3] - outPositions[a3];
+    const dy = outPositions[b3 + 1] - outPositions[a3 + 1];
+    const dz = outPositions[b3 + 2] - outPositions[a3 + 2];
+    const dSq = dx * dx + dy * dy + dz * dz;
+    const rSq = restLenSq[e];
+    if (dSq > 1.44 * rSq || dSq < 0.52 * rSq) {
+      activeVertA[a] = 1;
+      activeVertA[b] = 1;
+    }
+  }
 
-    for (let e = 0; e < edgeCount; e++) {
+  // Expand 2 rings around high-strain folds so mobile adjacent skin can feed slack smoothly
+  activeVertB.set(activeVertA);
+  for (let e = 0; e < edgeCount; e++) {
+    const a = edgeA[e];
+    const b = edgeB[e];
+    if (activeVertA[a] || activeVertA[b]) {
+      activeVertB[a] = 1;
+      activeVertB[b] = 1;
+    }
+  }
+  activeVertA.set(activeVertB);
+  for (let e = 0; e < edgeCount; e++) {
+    const a = edgeA[e];
+    const b = edgeB[e];
+    if (activeVertB[a] || activeVertB[b]) {
+      activeVertA[a] = 1;
+      activeVertA[b] = 1;
+    }
+  }
+
+  let activeCount = 0;
+  for (let e = 0; e < edgeCount; e++) {
+    const a = edgeA[e];
+    const b = edgeB[e];
+    if (activeVertA[a] || activeVertA[b]) {
+      activeEdges[activeCount++] = e;
+      continue;
+    }
+    const a3 = a * 3;
+    const b3 = b * 3;
+    const dx = outPositions[b3] - outPositions[a3];
+    const dy = outPositions[b3 + 1] - outPositions[a3 + 1];
+    const dz = outPositions[b3 + 2] - outPositions[a3 + 2];
+    const dSq = dx * dx + dy * dy + dz * dz;
+    const rSq = restLenSq[e];
+    if (dSq > 1.12 * rSq) {
+      activeEdges[activeCount++] = e;
+    }
+  }
+  if (activeCount === 0) return;
+
+  for (let iter = 0; iter < iterations; iter++) {
+    const forward = (iter & 1) === 0;
+    for (let step = 0; step < activeCount; step++) {
+      const e = activeEdges[forward ? step : activeCount - 1 - step];
       const a = edgeA[e];
       const b = edgeB[e];
       const a3 = a * 3;
@@ -341,48 +412,83 @@ export function applySkinMembraneStretchCoupling(
       const dx = outPositions[b3] - outPositions[a3];
       const dy = outPositions[b3 + 1] - outPositions[a3 + 1];
       const dz = outPositions[b3 + 2] - outPositions[a3 + 2];
-      const curLen = Math.hypot(dx, dy, dz);
-      if (curLen < 1e-6) continue;
+      const dSq = dx * dx + dy * dy + dz * dz;
+      const rSq = restLenSq[e];
+      if (dSq < 1e-12 || (dSq <= 1.08 * rSq && dSq >= 0.25 * rSq)) continue;
 
+      const curLen = Math.sqrt(dSq);
       const rest = restLen[e];
       const ratio = curLen / rest;
       let targetLen: number;
-      if (ratio > 1.015) {
-        targetLen = rest * (1.0 + (ratio - 1.0) * 0.24);
-      } else if (ratio < 0.85) {
-        targetLen = rest * (1.0 - (1.0 - ratio) * 0.42);
+      let stiff: number;
+      if (ratio > 1.48) {
+        // J-curve dermal collagen lock: redistribute severe joint/crease over-stretch cleanly into mobile adipose tissue
+        targetLen = rest * (1.40 + Math.min(0.16, (ratio - 1.40) * 0.04));
+        stiff = 0.90;
+      } else if (ratio > 1.24) {
+        targetLen = rest * (1.20 + (ratio - 1.20) * 0.25);
+        stiff = 0.58;
+      } else if (ratio > 1.03) {
+        targetLen = rest * (1.0 + (ratio - 1.0) * 0.45);
+        stiff = 0.16;
+      } else if (ratio < 0.48) {
+        // Real skin gathers smoothly under flexion; only prevent near-zero triangle collapse without buckling creases outward
+        targetLen = rest * 0.50;
+        stiff = 0.24;
       } else {
         continue;
       }
 
-      const diff = (curLen - targetLen) / curLen;
-      const wa = 0.25 + 0.75 * fatMobility[a];
-      const wb = 0.25 + 0.75 * fatMobility[b];
+      const corr = ((curLen - targetLen) / curLen) * stiff;
+      const wa = 0.12 + 0.88 * fatMobility[a];
+      const wb = 0.12 + 0.88 * fatMobility[b];
       const wSum = wa + wb || 1;
       const fa = wa / wSum;
       const fb = wb / wSum;
 
-      const cx = dx * diff;
-      const cy = dy * diff;
-      const cz = dz * diff;
-      accum[a3] += cx * fa;
-      accum[a3 + 1] += cy * fa;
-      accum[a3 + 2] += cz * fa;
+      outPositions[a3] += dx * corr * fa;
+      outPositions[a3 + 1] += dy * corr * fa;
+      outPositions[a3 + 2] += dz * corr * fa;
+      outPositions[b3] -= dx * corr * fb;
+      outPositions[b3 + 1] -= dy * corr * fb;
+      outPositions[b3 + 2] -= dz * corr * fb;
+    }
+  }
+
+  // Smooth jagged high-frequency washboard crinkles strictly inside active strained/compressed crease halos
+  const { accum, weightSum } = cache;
+  for (let pass = 0; pass < 2; pass++) {
+    accum.fill(0);
+    weightSum.fill(0);
+    for (let step = 0; step < activeCount; step++) {
+      const e = activeEdges[step];
+      const a = edgeA[e];
+      const b = edgeB[e];
+      if (!activeVertA[a] && !activeVertA[b]) continue;
+      const a3 = a * 3;
+      const b3 = b * 3;
+      accum[a3] += outPositions[b3];
+      accum[a3 + 1] += outPositions[b3 + 1];
+      accum[a3 + 2] += outPositions[b3 + 2];
       weightSum[a] += 1;
-      accum[b3] -= cx * fb;
-      accum[b3 + 1] -= cy * fb;
-      accum[b3 + 2] -= cz * fb;
+      accum[b3] += outPositions[a3];
+      accum[b3 + 1] += outPositions[a3 + 1];
+      accum[b3 + 2] += outPositions[a3 + 2];
       weightSum[b] += 1;
     }
-
-    for (let v = 0; v < vCount; v++) {
+    const gain = pass === 0 ? 0.30 : -0.18;
+    for (let v = 0; v < cache.vertexCount; v++) {
+      if (!activeVertA[v]) continue;
       const cnt = weightSum[v];
       if (cnt === 0) continue;
+      const mob = fatMobility[v];
+      if (mob < 0.05) continue;
       const v3 = v * 3;
-      const inv = 0.72 / cnt;
-      outPositions[v3] += accum[v3] * inv;
-      outPositions[v3 + 1] += accum[v3 + 1] * inv;
-      outPositions[v3 + 2] += accum[v3 + 2] * inv;
+      const inv = 1 / cnt;
+      const k = gain * (0.4 + 0.6 * mob);
+      outPositions[v3] += (accum[v3] * inv - outPositions[v3]) * k;
+      outPositions[v3 + 1] += (accum[v3 + 1] * inv - outPositions[v3 + 1]) * k;
+      outPositions[v3 + 2] += (accum[v3 + 2] * inv - outPositions[v3 + 2]) * k;
     }
   }
 }

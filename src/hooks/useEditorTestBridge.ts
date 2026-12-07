@@ -3,6 +3,8 @@ import type {
   CameraPreset,
   EditMode,
   SkinBranch,
+  StaticPoseId,
+  StaticPoseSettings,
 } from '../anatomy';
 import type { ViewportHandle } from '../components/viewportTypes';
 
@@ -14,13 +16,30 @@ export interface EditorUrlDefaults {
   fatOpacity: number | null;
   skinOpacity: number | null;
   mode: EditMode;
+  poseId: StaticPoseId;
+  phase: number;
   playing: boolean;
   greySkin: boolean;
   skinWireframe: boolean;
   camera: CameraPreset | null;
 }
 
-const VALID_MODES = new Set<EditMode>(['preview', 'armature', 'muscle', 'skin', 'paint', 'inspect']);
+const VALID_MODES = new Set<EditMode>([
+  'preview',
+  'armature',
+  'muscle',
+  'skin',
+  'paint',
+  'inspect',
+  'poseCheck',
+]);
+const VALID_POSES = new Set<StaticPoseId>([
+  'armUpBack',
+  'strideLeft',
+  'strideRight',
+  'armReachBack',
+  'customPhase',
+]);
 const VALID_CAMERAS = new Set<CameraPreset>(['front', 'threeQuarter', 'right', 'top']);
 
 export function parseEditorUrlDefaults(): EditorUrlDefaults {
@@ -33,6 +52,8 @@ export function parseEditorUrlDefaults(): EditorUrlDefaults {
       fatOpacity: null,
       skinOpacity: null,
       mode: 'preview',
+      poseId: 'armUpBack',
+      phase: 0,
       playing: true,
       greySkin: false,
       skinWireframe: false,
@@ -53,6 +74,7 @@ export function parseEditorUrlDefaults(): EditorUrlDefaults {
     return Number.isFinite(v) ? Math.max(min, Math.min(max, v)) : null;
   };
   const modeParam = q.get('mode') as EditMode | null;
+  const poseParam = q.get('pose') as StaticPoseId | null;
   const camParam = q.get('camera') as CameraPreset | null;
   const runParam = q.get('running');
   const skelScale =
@@ -67,6 +89,8 @@ export function parseEditorUrlDefaults(): EditorUrlDefaults {
     fatOpacity: optNum('fatOpacity', 0, 1),
     skinOpacity: optNum('skinOpacity', 0.08, 1),
     mode: modeParam && VALID_MODES.has(modeParam) ? modeParam : 'preview',
+    poseId: poseParam && VALID_POSES.has(poseParam) ? poseParam : 'armUpBack',
+    phase: num('phase', 0, 0, Math.PI * 2),
     playing: runParam === null ? true : runParam === '1' || runParam === 'true',
     greySkin: q.get('grey') === '1' || q.get('grey') === 'true',
     skinWireframe: q.get('wireframe') === '1' || q.get('wireframe') === 'true',
@@ -82,6 +106,7 @@ export interface EditorBridgeApi {
     skeletonScale?: number;
     fatOpacity?: number;
     mode?: EditMode;
+    poseId?: StaticPoseId;
     running?: boolean;
     greySkin?: boolean;
     skinWireframe?: boolean;
@@ -95,6 +120,7 @@ export interface EditorBridgeApi {
   rebuild: () => void;
   getState: () => {
     mode: EditMode;
+    staticPose: StaticPoseSettings;
     bodyFat: number;
     fatRounding: number;
     muscleMass: number;
@@ -112,6 +138,7 @@ export function useEditorTestBridge(params: {
   viewportRef: React.RefObject<ViewportHandle | null>;
   state: {
     mode: EditMode;
+    staticPose: StaticPoseSettings;
     bodyFat: number;
     fatRounding: number;
     muscleMass: number;
@@ -129,6 +156,7 @@ export function useEditorTestBridge(params: {
     onChangeSkeletonScale: (v: number) => void;
     onChangeFatOpacity: (v: number) => void;
     onChangeMode: (m: EditMode) => void;
+    onUpdateStaticPose: (patch: Partial<StaticPoseSettings>) => void;
     onSetRunning: (playing: boolean) => void;
     onSetGreySkin: (v: boolean) => void;
     onSetSkinWireframe: (v: boolean) => void;
@@ -156,6 +184,14 @@ export function useEditorTestBridge(params: {
       setParams: (opts) => {
         const cur = latestRef.current;
         if (opts.mode !== undefined) cur.handlers.onChangeMode(opts.mode);
+        if (opts.poseId !== undefined || opts.phase !== undefined) {
+          if (cur.state.mode === 'poseCheck' || opts.mode === 'poseCheck' || opts.poseId !== undefined) {
+            cur.handlers.onUpdateStaticPose({
+              ...(opts.poseId !== undefined ? { poseId: opts.poseId } : {}),
+              ...(opts.phase !== undefined ? { phase: opts.phase } : {}),
+            });
+          }
+        }
         if (opts.bodyFat !== undefined) cur.handlers.onChangeBodyFat(opts.bodyFat);
         if (opts.fatRounding !== undefined) cur.handlers.onChangeFatRounding(opts.fatRounding);
         if (opts.muscleMass !== undefined) cur.handlers.onChangeMuscleMass(opts.muscleMass);
@@ -182,6 +218,7 @@ export function useEditorTestBridge(params: {
         const s = latestRef.current.state;
         return {
           mode: s.mode,
+          staticPose: s.staticPose,
           bodyFat: s.bodyFat,
           fatRounding: s.fatRounding,
           muscleMass: s.muscleMass,

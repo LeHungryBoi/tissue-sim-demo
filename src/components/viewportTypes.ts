@@ -21,6 +21,7 @@ import type {
   SkeletonJoint,
   SkinBranch,
   SkinInspectMode,
+  StaticPoseSettings,
   UnifiedSkinMeshData,
   Vec3,
   WheelTarget,
@@ -37,6 +38,7 @@ export interface ViewportHandle {
   }) => void;
   stepZoom: (dir: -1 | 1) => void;
   setRunPhase?: (phase: number) => void;
+  settleStaticPose?: () => void;
   captureScreenshot?: () => string | null;
 }
 
@@ -67,6 +69,7 @@ export interface Viewport3DProps {
   inspectedVertexIdx?: number | null;
   onInspectVertex?: (vertexIdx: number | null) => void;
   runSettings: RunSettings;
+  staticPose?: StaticPoseSettings;
   fatPhysics: FatPhysicsSettings;
   fatSolver: FatSolverMode;
   legacyBulge: number;

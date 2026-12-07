@@ -42,7 +42,8 @@
 - 常量：`DEFAULT_FAT_PHYSICS`（XPBD 默认 `{ softness: 1.4, damping: 0.9, coupling: 0.80 }`）、`DEFAULT_LEGACY_FAT_PHYSICS`（Legacy 默认 `{ bulge }`）。
 - 缓冲重置/生命周期：`resetFatSimBuffers(sim)`、`resetMuscleSimBuffers(sim)`、`createSelfCollisionContext()`、`updateSelfCollisionContext(...)`、`createLegacyFatSimBuffers(voxels)`、`createWebGpuFatSimulation(...)`、`createLegacyWebGpuFatSimulation(...)`。
 - 数学工具：`clamp(value, min, max)`（底层比例插值另由引擎内部 `evalProgressBlend` 分段曲线支持）。
-- 领域类型：完整类型均从 `../anatomy` 导出（含 `EditMode`、`LayerVisibility`、`RunSettings`、`FatPhysicsSettings`、`PokeSettings`、`BrushSettings`、`CameraPreset`、`SkinInspectMode`、`MuscleDef`、`SkinBranch`、`UnifiedSkinMeshData`、`FasciaMeshData`、`FatVoxel`、`VoxelStats`、`SelfCollisionContext` 等）。
+- 静态极值姿势检查：`evaluateStaticPose(cache: RunRigCache, settings: StaticPoseSettings): RigPoseResult` 与预设表 `STATIC_POSE_PRESETS`（支持 `armUpBack`、`strideLeft`、`strideRight`、`armReachBack`、`customPhase`）。
+- 领域类型：完整类型均从 `../anatomy` 导出（含 `EditMode`、`StaticPoseId`、`StaticPoseSettings`、`LayerVisibility`、`RunSettings`、`FatPhysicsSettings`、`PokeSettings`、`BrushSettings`、`CameraPreset`、`SkinInspectMode`、`MuscleDef`、`SkinBranch`、`UnifiedSkinMeshData`、`FasciaMeshData`、`FatVoxel`、`VoxelStats`、`SelfCollisionContext` 等）。
 
 ---
 
@@ -53,7 +54,7 @@
 - `createAnatomyViewportScene({ variant: 'editor' | 'runner', container, initialProps, isSoftwareGl, requestRender, onContextLost, onContextRestored })`
   返回 `{ runtime, dispose }`；初始化渲染器、灯光、舞台（底座或奔跑地面网格）、材质（含关节透明软骨材质 `cartilageMat`）、gizmo、骨科骨架（含股骨髁、胫骨平台、髌骨、半月板与软骨）、初始模拟与相机控制器。
 - `createFrameStepScratch()` 与 `stepAnatomyViewportFrame({ sr, getProps, isDisposed, interactivePoke, dt, isSoftwareGl, scratch })`
-  单帧执行奔跑轨迹、步态姿态、肌肉动力学与软体求解（WebGPU 优先，失败自动回退 CPU）并就地更新网格缓冲。
+  单帧执行奔跑轨迹、步态姿态或 `poseCheck` 静态极值姿势（支持组织稳定步进）、肌肉动力学与软体求解（WebGPU 优先，失败自动回退 CPU）并就地更新网格缓冲。
 - `attachViewportPointerController(runtime, callbacks)`
   绑定射线拾取、画笔喷涂、控制手柄拖拽与移动端触控点击检视，返回清理函数。
 - 图层与手柄同步：
@@ -70,5 +71,5 @@
   - URL 参数：`fat`、`muscle`、`fatRounding`、`skeletonScale`/`skelScale`、`view`（`skin`/`cage`/`muscles`/`anatomy`/`fascia`/`skeleton`/`combined`）、`camera`、`region`（含 `chestFront`、`kneeLeft` 等 15 组区域镜头）、`target`、`radius`、`polar`、`azimuth`、`pose`、`phase`、`frame`、`opacity`、`fatOpacity`、`fatVoxels`、`grey`、`wireframe`、`quality`、`relief`、`smoothing`、`bump`。
   - 全局 API：`window.__somaVisual = { setParams, setCamera, setCameraView, setRegionView, setFrame, listMuscles, getStats }`。
 - **主编辑器（`index.html` / `useEditorTestBridge.ts`）**：
-  - URL 参数：`fat`、`muscle`、`fatRounding`、`skeletonScale`/`skelScale`、`fatOpacity`、`skinOpacity`、`mode`、`camera`、`running`、`grey`、`wireframe`。
+  - URL 参数：`fat`、`muscle`、`fatRounding`、`skeletonScale`/`skelScale`、`fatOpacity`、`skinOpacity`、`mode`（含 `poseCheck`）、`pose`（`armUpBack`/`strideLeft`/`strideRight`/`armReachBack`/`customPhase`）、`phase`、`camera`、`running`、`grey`、`wireframe`。
   - 全局 API：`window.__somaEditor = { setParams, selectSkinRing, updateSkinRadius, rebuild, getState }`。
