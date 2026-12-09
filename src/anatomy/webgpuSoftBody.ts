@@ -28,6 +28,8 @@ import {
   WEBGPU_FAT_OUTPUT_FLOATS,
   WEBGPU_FAT_PARTICLE_FLOATS,
   WEBGPU_FAT_SHADER,
+  WEBGPU_FAT_SOLVER_ITERS,
+  WEBGPU_FAT_SUBSTEPS,
 } from './webgpuSoftBodyShader';
 
 const WORKGROUP_SIZE = 64;
@@ -263,8 +265,8 @@ class WebGpuFatSimulationImpl implements WebGpuFatSimulation {
     }
 
     const dt = Math.min(Math.max(dtRaw, 0.004), 0.04);
-    const subSteps = 2;
-    const solverIterations = 5;
+    const substeps = WEBGPU_FAT_SUBSTEPS;
+    const solverIterations = WEBGPU_FAT_SOLVER_ITERS;
     const mCount = externalMuscleCouplingBuf
       ? Math.min(256, externalMuscleCount)
       : muscleSim
@@ -273,7 +275,7 @@ class WebGpuFatSimulationImpl implements WebGpuFatSimulation {
     const params = this.paramsScratch;
     params[0] = dt;
     params[1] = 1 / dt;
-    params[2] = dt / subSteps;
+    params[2] = dt / substeps;
     const softScale = Math.max(0, Math.min(4.0, fatPhysics.softness));
     params[3] = Math.max(0, jiggleScale) * softScale;
     params[4] = softScale;
@@ -354,17 +356,16 @@ class WebGpuFatSimulationImpl implements WebGpuFatSimulation {
       );
     }
 
+    const pass = encoder.beginComputePass();
+    pass.setBindGroup(0, this.bindGroup);
     const dispatch = (computePipeline: any, itemCount = this.count) => {
       if (itemCount <= 0) return;
-      const pass = encoder.beginComputePass();
       pass.setPipeline(computePipeline);
-      pass.setBindGroup(0, this.bindGroup);
       pass.dispatchWorkgroups(Math.ceil(itemCount / WORKGROUP_SIZE));
-      pass.end();
     };
 
     dispatch(this.pipelines.prepare);
-    for (let s = 0; s < subSteps; s++) {
+    for (let substep = 0; substep < substeps; substep++) {
       dispatch(this.pipelines.integrate);
       dispatch(this.pipelines.couple);
       if (params[6] > 1e-4) {
@@ -379,6 +380,7 @@ class WebGpuFatSimulationImpl implements WebGpuFatSimulation {
       }
     }
     dispatch(this.pipelines.finish);
+    pass.end();
   }
 
   async step(

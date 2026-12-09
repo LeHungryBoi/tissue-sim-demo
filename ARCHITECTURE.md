@@ -99,10 +99,11 @@
 - **皮肤、脂肪场与体素化** (`skinEnvelope.ts`, `surfaceNets.ts`, `skin.ts`, `skinPresets.ts`, `skinMesh.ts`, `skinMeshVertexBindings.ts`, `skinZoneRules.ts`, `skinVoxelBinding.ts`, `skinBindingSmoothing.ts`, `voxelizer.ts`, `fatDistribution.ts`)：
   - 基于 Surface Nets 的连续包络与解剖细节混合外皮，针对高体脂塑造自然的腹部悬垂脂垫（pannus）、三头肌后侧脂肪堆积与独立双侧胸部乳房体积（胸骨中线粘连凹槽与胸下皱襞）。
   - **5 个独立解剖区隔**（躯干、左右臂、左右腿）严格隔离蒙皮权重与体素绑定；经 48 轮区隔内 Laplacian 扩散与 C0 软阈值修剪，彻底根除关节过度弯曲时的撕裂跳变。
-- **软组织求解器与 GPU 统一计算管线** (`softBody.ts`, `xpbdFatSolver.ts`, `softBodyTopology.ts`, `skinStretchCoupling.ts`, `selfCollision.ts`, `webgpuDevice.ts`, `webgpuMuscleSim.ts`, `webgpuSkinDeform.ts`, `webgpuSoftBody.ts`, `legacyWebGpuSoftBody.ts`, `webgpuFramePipeline.ts`, `runCycle.ts`, `staticPoses.ts`)：
-  - 核心求解器采用基于扩展位置动力学（XPBD）的四面体/晶格弹性软体物理（默认耦合度 `0.80`，5 次约束迭代），以及基于 CSR 拓扑的真皮膜 PBD 拉伸约束与体素/表面胶囊体自碰撞。
-  - **GPU-First 全管线调度** (`webgpuFramePipeline.ts`)：在单个 `GPUCommandEncoder` 与单次回读内串行调度「肌肉收缩与骨科推斥 → 皮肤-脂肪真皮应变耦合 → XPBD/Legacy 脂肪求解与体素自碰撞 + `maxDisp` 归约 → 皮肤与筋膜 DQS/混合/平滑/PBD/自碰撞/法线 → 219 块肌肉网格顶点与法线形变」；当 WebGPU 不可用、设备丢失或着色器校验失败时自动无缝回退至等价 CPU 路径。
-  - `selfCollision.ts` 提供胶囊体碰撞代理、脂肪凹陷与臀沟防撕裂钳制；`staticPoses.ts` 提供 7 组独立极限姿态评估。
+- **软组织求解器、WASM 内核与 GPU 统一计算管线** (`softBody.ts`, `xpbdFatSolver.ts`, `softBodyTopology.ts`, `skinStretchCoupling.ts`, `selfCollision.ts`, `wasmEmit.ts`, `simWasmKernels.ts`, `simWasmFatKernels.ts`, `simWasmMeshKernels.ts`, `simWasmMuscleKernel.ts`, `webgpuDevice.ts`, `webgpuMuscleSim.ts`, `webgpuSkinDeform.ts`, `webgpuSoftBody.ts`, `legacyWebGpuSoftBody.ts`, `webgpuFramePipeline.ts`, `runCycle.ts`, `staticPoses.ts`)：
+  - 核心求解器采用 `CUBE2` 四面体/晶格拓扑（每个体素立方体 2 个中心对角四面体）与扩展位置动力学（XPBD），默认耦合度 `0.80`（正向增强锚点刚度并收敛位移上限）、平滑加速度限幅（`20 / 30 / 20 m/s²`）与渐进式胶原牵拉软膝上限（超出 `75%` 局部上限平滑饱和，硬上限 `88mm`）；CPU 路径采用融合双半步隐式欧拉积分、3 轮 Jacobi 约束迭代（按整帧 `dt` 折算速度回写；紧致 24B 边 / 40B 四面体布局）、活跃边压缩 Gauss-Seidel PBD 真皮膜拉伸（皮肤前/后各 6 轮、筋膜后置 2 轮）与 2 帧步幅的皮肤-脂肪应变牵引。
+  - **零依赖运行时 WebAssembly `f32` 内核** (`wasmEmit.ts`, `simWasm*.ts`)：在 CPU 路径下即时生成并执行 13 个 `f32` 导出内核（脂肪融合积分/渐进软膝钳制与后处理、边与四面体 Jacobi、DQS 单骨快路径蒙皮、折痕松弛、活跃边拉伸、预扩展 AABB 胶囊推斥、共享 8MB 池的肌肉形变与法线旋转），并保留数值等价的 JS 回退实现。
+  - **GPU-First 全质量计算管线** (`webgpuFramePipeline.ts`)：在单个 `GPUCommandEncoder` 与单次回读内串行调度「肌肉收缩、每帧骨科 SDF 推斥与 `computeMuscleNormals` 平滑三角面积加权法线 → 每帧皮肤-脂肪真皮应变耦合（去重骨骼 DQ 上传）→ XPBD 脂肪求解（2 子步 × 5 轮 Jacobi + 6 邻域 `couple` 位移/速度耦合）+ 平方距离 `maxDisp` 归约 → 皮肤（含 `meshSmoothFatDisp` 1 环 Laplacian 位移平滑）与筋膜全质量形变（完整 4 骨 DQS、Pass 1 `16` 轮 / Pass 2 `10` 轮 Jacobi 拉伸 + `1.03..1.24` 低拉伸带 + 2 环活跃晕圈 Taubin 平滑、8 轮折痕松弛、自碰撞与臀沟钳制及法线重建）」，计算着色器统一使用 `@workgroup_size(64)`（归约 `256`）；当 WebGPU 不可用、设备丢失或着色器校验失败时自动无缝回退至 CPU/WASM 路径。
+  - `selfCollision.ts` 提供胶囊体碰撞代理（预扩展 AABB）、脂肪凹陷与臀沟防撕裂钳制；`staticPoses.ts` 提供 7 组独立极限姿态评估。
 - **组织密度与体成分重量基准** (`bodyWeight.ts`, `anatomy.invariants.test.ts`)：
   - 严格根据国际医学密度标准（骨骼 1850 kg/m³、肌肉 1060 kg/m³、脂肪 916 kg/m³）从三维几何体素中实时积分计算体成分重量。
 
@@ -166,10 +167,13 @@
    - `npm run bench`：阶段级逐项剖析解剖构建（`buildAnatomySnapshot`）与帧级模拟（`stepAnatomyViewportFrame`）的耗时。
    - 对骨架、肌肉网格、外皮生成、体素化、筋膜生成、XPBD 与 Legacy 求解器进行毫秒级性能测量。
 
-3. **视觉测试基准与 CI 截屏工具 (`tools/visual-inspector/`)**
+3. **奔跑外皮顶点偏差对比工具 (`tools/compare-skin-run.ts`)**
+   - `npm run compare-skin`：录制或对比奔跑动画采样帧中的外皮网格顶点位置（基线存档位于 `tests/baselines/highfat_190_80.sksn`），输出欧氏误差、相对软组织位移 RMS/均值/最差帧百分比、阶段耗时加速比及 ≤10% 通过判定。
+
+4. **视觉测试基准与 CI 截屏工具 (`tools/visual-inspector/`)**
    - 本地基于 Playwright 的无头截屏诊断工具，自动加载 `/visual.html` 与主界面，输出各组织图层对照截图至 `.playwright-cli/`。
 
-4. **物理体成分漂移隔离网 (`tests/fixtures/body-weight-reference.json`, `src/anatomy/anatomy.invariants.test.ts`)**
+5. **物理体成分漂移隔离网 (`tests/fixtures/body-weight-reference.json`, `src/anatomy/anatomy.invariants.test.ts`)**
    - 执行 `npm test`：对网格各体型网格点进行体成分（骨骼/肌肉/脂肪）质量积分校验，漂移容差严格锁定在 8% 以内。
    - 保护解剖形变算法调整时不发生物理质量失真漂移。
 

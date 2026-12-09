@@ -273,29 +273,25 @@ export function buildMuscleMeshData(
 export function computeSmoothNormals(
   positions: Float32Array,
   indices: Uint16Array | Uint32Array,
+  outNormals?: Float32Array,
 ): Float32Array {
-  const normals = new Float32Array(positions.length);
-  for (let i = 0; i < indices.length; i += 3) {
+  const normals = outNormals ?? new Float32Array(positions.length);
+  if (outNormals) normals.fill(0);
+  const idxLen = indices.length;
+  for (let i = 0; i < idxLen; i += 3) {
     const ia = indices[i] * 3;
     const ib = indices[i + 1] * 3;
     const ic = indices[i + 2] * 3;
 
-    const ax = positions[ia],
-      ay = positions[ia + 1],
-      az = positions[ia + 2];
-    const bx = positions[ib],
-      by = positions[ib + 1],
-      bz = positions[ib + 2];
-    const cx = positions[ic],
-      cy = positions[ic + 1],
-      cz = positions[ic + 2];
-
-    const e1x = bx - ax,
-      e1y = by - ay,
-      e1z = bz - az;
-    const e2x = cx - ax,
-      e2y = cy - ay,
-      e2z = cz - az;
+    const ax = positions[ia];
+    const ay = positions[ia + 1];
+    const az = positions[ia + 2];
+    const e1x = positions[ib] - ax;
+    const e1y = positions[ib + 1] - ay;
+    const e1z = positions[ib + 2] - az;
+    const e2x = positions[ic] - ax;
+    const e2y = positions[ic + 1] - ay;
+    const e2z = positions[ic + 2] - az;
 
     const nx = e1y * e2z - e1z * e2y;
     const ny = e1z * e2x - e1x * e2z;
@@ -312,16 +308,17 @@ export function computeSmoothNormals(
     normals[ic + 2] += nz;
   }
 
-  for (let i = 0; i < normals.length; i += 3) {
-    const l = Math.sqrt(
-      normals[i] * normals[i] +
-        normals[i + 1] * normals[i + 1] +
-        normals[i + 2] * normals[i + 2],
-    );
+  const nLen = normals.length;
+  for (let i = 0; i < nLen; i += 3) {
+    const nx = normals[i];
+    const ny = normals[i + 1];
+    const nz = normals[i + 2];
+    const l = Math.sqrt(nx * nx + ny * ny + nz * nz);
     if (l > 1e-8) {
-      normals[i] /= l;
-      normals[i + 1] /= l;
-      normals[i + 2] /= l;
+      const inv = 1 / l;
+      normals[i] = nx * inv;
+      normals[i + 1] = ny * inv;
+      normals[i + 2] = nz * inv;
     } else {
       normals[i + 1] = 1;
     }

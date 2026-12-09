@@ -13,8 +13,9 @@
 | **人体质量密度与物理不变量** | `src/anatomy/bodyWeight.ts` | `npm test`, `anatomy.invariants.test.ts` | 骨骼/肌肉/脂肪 kg/m³ 真实医学密度与体成分重量积分 |
 | **全身体型解剖装配顺序** | `src/anatomy/anatomyBuilder.ts` | `src/anatomy/index.ts` | `buildProportionalAnatomy` 与 `buildAnatomySnapshot` |
 | **体素化与皮下脂肪网格** | `src/anatomy/voxelizer.ts` | `src/anatomy/fatDistribution.ts` | 空间哈希网格、脂肪体素采样与球形刚度笔刷 |
-| **XPBD 软组织物理求解器** | `src/anatomy/xpbdFatSolver.ts` | `src/anatomy/softBody.ts` | 默认 XPBD 求解器（四面体/晶格约束、阻尼与松弛） |
-| **WebGPU 全管线 GPU 优先调度** | `src/anatomy/webgpuFramePipeline.ts` | `src/anatomy/webgpuDevice.ts` | 单编码器调度肌肉/耦合/脂肪/皮肤/筋膜 GPU 计算与 CPU 回退 |
+| **XPBD 软组织物理求解器** | `src/anatomy/xpbdFatSolver.ts` | `src/anatomy/softBody.ts` | 默认 XPBD 求解器（`CUBE2` 拓扑、融合双半步积分、3 轮 Jacobi 约束） |
+| **零依赖 WASM f32 物理内核** | `src/anatomy/simWasmKernels.ts` | `src/anatomy/wasmEmit.ts` | CPU 端脂肪 XPBD、皮肤/筋膜 DQS/折痕/拉伸/自碰撞与肌肉形变 WASM 内核 |
+| **WebGPU 全管线 GPU 优先调度** | `src/anatomy/webgpuFramePipeline.ts` | `src/anatomy/webgpuDevice.ts` | 单编码器、每阶段单 Compute Pass 调度肌肉/耦合/脂肪/皮肤/筋膜与 CPU 回退 |
 | **单帧物理步进调度** | `src/anatomy/softBody.ts` | `src/anatomy/webgpuSoftBody.ts` | CPU 软体步进、自碰撞代理与物理上下文维护 |
 | **皮下珠光筋膜鞘与刚度场** | `src/anatomy/fascia.ts` | `src/anatomy/fasciaTracts.ts` | 基于包络外皮内缩生成的筋膜网格、双向层级钳制 |
 | **肌肉几何生成与截面** | `src/anatomy/muscleGeometry.ts` | `src/anatomy/muscles.ts` | 3~4 站点的截面椭圆放样网格构建 |
@@ -36,6 +37,7 @@
 | **主编辑器状态与防抖重建** | `src/hooks/useAnatomyEditorState.ts` | `src/AppCore.tsx` | 体型切换原子状态、防抖异步重建、静态姿势检查 |
 | **CLI 自动化状态检视工具** | `tools/inspect-sim.mjs` | `docs/simulation-api.md` | 单命令指定体型/姿势/图层/透明度/部位截图并输出 JSON |
 | **CPU 性能阶段级剖析** | `tools/perf-benchmark.ts` | `package.json` (`npm run bench`) | 解剖构建与帧级模拟阶段耗时基准分析 |
+| **奔跑外皮顶点偏差对比工具** | `tools/compare-skin-run.ts` | `package.json` (`npm run compare-skin`) | 录制/对比奔跑动画外皮网格逐帧顶点位置偏差（默认 ≤10% 门限） |
 
 ---
 
@@ -135,11 +137,11 @@
 | `src/anatomy/musclePresetsArm.ts` | 192 | 🟢 合规 | 手臂与前臂肌群截面预设（肱二头肌、肱三头肌等） |
 | `src/anatomy/musclePresetHelpers.ts` | 73 | 🟢 合规 | 肌肉截面预设计算与比例插值辅助函数 |
 | `src/anatomy/muscleGeometry.ts` | 330 | 🟢 合规 | 肌肉 3D 截面放样网格几何生成 |
-| `src/anatomy/musclePhysics.ts` | 415 | 🟢 合规 | 双四元数蒙皮（DQS）、主动向心收缩发力与骨科推斥动力学 |
-| `src/anatomy/muscleDeformation.ts` | 284 | 🟢 合规 | 肌肉网格顶点形变缓冲计算与就地更新 |
+| `src/anatomy/musclePhysics.ts` | 482 | 🟢 合规 | 双四元数蒙皮（DQS）、主动向心收缩发力与骨科推斥动力学（推斥 3 帧步幅缓存） |
+| `src/anatomy/muscleDeformation.ts` | 479 | 🟢 合规 | 肌肉网格顶点与法线形变（共享 8MB WASM 池 + 零分配 subarray 视图，含 JS 回退） |
 | `src/anatomy/muscleSdf.ts` | 250 | 🟢 合规 | 肌肉椭圆体 SDF 场求值器（用于外皮间隙计算） |
 | `src/anatomy/muscleAxialParam.ts` | 49 | 🟢 合规 | 肌肉沿长轴方向参数化插值工具 |
-| `src/anatomy/fascia.ts` | 595 | 🟡 临界 | 珠光皮下筋膜网格生成、水密流形内缩与自碰撞舒缓 |
+| `src/anatomy/fascia.ts` | 655 | 🟡 临界 | 珠光皮下筋膜网格生成、水密流形内缩与精简自碰撞/拉伸舒缓 |
 | `src/anatomy/fasciaTracts.ts` | 152 | 🟢 合规 | 筋膜束、骨筋膜室刚度场及肌肉/外皮双向钳制规则 |
 | `src/anatomy/skin.ts` | 210 | 🟢 合规 | 皮肤截面控制环初始化与节点拖拽应用 |
 | `src/anatomy/skinPresets.ts` | 600 | 🟡 临界 | 各体型外皮截面预设参数（瘦削、标准、超重及高体型悬垂） |
@@ -153,25 +155,30 @@
 | `src/anatomy/skinWeightInspect.ts` | 304 | 🟢 合规 | 顶点骨骼权重热力图着色计算与骨骼标签格式化 |
 | `src/anatomy/skinSdf.ts` | 344 | 🟢 合规 | 外皮 SDF 场求值器与截面环距离场映射 |
 | `src/anatomy/meshSdf.ts` | 367 | 🟢 合规 | 任意三角网格的三维带符号距离场（SDF）计算器 |
-| `src/anatomy/skinStretchCoupling.ts` | 591 | 🟡 临界 | 2 环活跃应变邻域提取、Gauss-Seidel PBD 真皮膜拉伸约束与牵引力 |
-| `src/anatomy/skinDeformation.ts` | 272 | 🟢 合规 | 外皮网格顶点形变写回与切线空间更新 |
+| `src/anatomy/skinStretchCoupling.ts` | 1114 | 🟡 临界 | 活跃边压缩 Gauss-Seidel PBD 真皮膜拉伸约束与 2 帧步幅皮肤-脂肪应变牵引 |
+| `src/anatomy/skinDeformation.ts` | 111 | 🟢 合规 | 外皮网格顶点形变调度（前/后各 6 轮拉伸、4 轮折痕松弛、自碰撞与法线） |
 | `src/anatomy/voxelizer.ts` | 479 | 🟢 合规 | 空间体素网格生成、脂肪体素采样、体素统计与球形刚度笔刷 |
 | `src/anatomy/fatDistribution.ts` | 358 | 🟢 合规 | 皮下脂肪厚度场分布、粘连线定义与体型厚度系数映射 |
-| `src/anatomy/softBody.ts` | 490 | 🟢 合规 | 软组织模拟主调度器、自碰撞上下文维护与缓冲生命周期管理 |
-| `src/anatomy/xpbdFatSolver.ts` | 351 | 🟢 合规 | 基于 XPBD 的四面体晶格软体物理求解器（阻尼、刚度、约束求解） |
-| `src/anatomy/softBodyTopology.ts` | 249 | 🟢 合规 | 软组织四面体/晶格拓扑结构与边约束构建 |
-| `src/anatomy/selfCollision.ts` | 1013 | 🟡 临界 | 实时胶囊体碰撞代理、脂肪凹陷、关节窝防穿透与臀沟防撕裂钳制 |
+| `src/anatomy/softBody.ts` | 736 | 🟡 临界 | 软组织模拟主调度器、自碰撞上下文维护与渐进软膝上限后处理 |
+| `src/anatomy/xpbdFatSolver.ts` | 947 | 🟡 临界 | XPBD 软体物理求解器（24B 边/40B 四面体紧致布局、正向耦合刚度、3 轮 Jacobi） |
+| `src/anatomy/softBodyTopology.ts` | 307 | 🟢 合规 | 软组织 `CUBE2` 晶格拓扑（2 中心四面体/体素立方体）与边约束构建 |
+| `src/anatomy/wasmEmit.ts` | 294 | 🟢 合规 | 零依赖运行时 WebAssembly 二进制字节码发射器（LEB128、函数/内存构造） |
+| `src/anatomy/simWasmKernels.ts` | 1069 | 🟡 临界 | WASM 物理模块装配与 13 个 f32 导出内核（边/四面体 Jacobi、拉伸 GS、胶囊推斥） |
+| `src/anatomy/simWasmFatKernels.ts` | 685 | 🟡 临界 | WASM 脂肪融合双半步积分、渐进软膝钳制与后处理/速度回写内核 |
+| `src/anatomy/simWasmMeshKernels.ts` | 511 | 🟡 临界 | WASM 网格 DQS 蒙皮（单骨快路径）、脂肪位移叠加与折痕松弛内核 |
+| `src/anatomy/simWasmMuscleKernel.ts` | 249 | 🟢 合规 | WASM 肌肉批量形变与法线旋转内核（36B/顶点、刚体 3x3 预计算、Bhaskara 正弦） |
+| `src/anatomy/selfCollision.ts` | 1121 | 🟡 临界 | 实时胶囊体碰撞代理（预扩展 AABB + WASM 推斥）、脂肪凹陷与臀沟钳制 |
 | `src/anatomy/pokeProbe.ts` | 136 | 🟢 合规 | 交互式按压探针物理模型与脂肪凹陷驱动 |
 | `src/anatomy/runCycle.ts` | 414 | 🟢 合规 | 奔跑轨迹动画参数、肩肱节律驱动与关节旋转四元数计算 |
 | `src/anatomy/staticPoses.ts` | 394 | 🟢 合规 | 7 组独立静态极限姿势评估器（`armUpBack`、`strideLeft` 等） |
 | `src/anatomy/webgpuDevice.ts` | 350 | 🟢 合规 | 共享 `GPUDevice` 单例、双四元数打包、自碰撞 Uniform 与 CSR 图构建工具 |
-| `src/anatomy/webgpuFramePipeline.ts` | 691 | 🟡 临界 | WebGPU 全流程统一计算调度器（单编码器 + 单次暂存回读 + `maxDisp` 归约） |
-| `src/anatomy/webgpuMuscleSim.ts` | 261 | 🟢 合规 | WebGPU 肌肉动力学与 219 块肌肉网格批量形变计算管线 |
-| `src/anatomy/webgpuMuscleShader.ts` | 553 | 🟡 临界 | WebGPU 肌肉收缩、骨科 SDF 滑移推斥与网格顶点/法线 WGSL 着色器 |
-| `src/anatomy/webgpuSkinDeform.ts` | 355 | 🟢 合规 | WebGPU 皮肤-脂肪膜耦合与外皮/筋膜完整形变计算管线 |
-| `src/anatomy/webgpuSkinDeformShader.ts` | 932 | 🟡 临界 | WebGPU 真皮膜耦合与 DQS/平滑/PBD/自碰撞/法线 WGSL 着色器 |
-| `src/anatomy/webgpuSoftBody.ts` | 513 | 🟡 临界 | WebGPU 硬件加速 XPBD 软组织求解器计算管线（支持联合命令编码） |
-| `src/anatomy/webgpuSoftBodyShader.ts` | 620 | 🟡 临界 | WebGPU WGSL 计算着色器源代码（XPBD 四面体弹性、体素自碰撞与外皮耦合） |
+| `src/anatomy/webgpuFramePipeline.ts` | 692 | 🟡 临界 | WebGPU 全流程统一计算调度器（单编码器 + 单次回读 + 平方距离 `maxDisp` 归约） |
+| `src/anatomy/webgpuMuscleSim.ts` | 259 | 🟢 合规 | WebGPU 肌肉动力学与 219 块肌肉批量形变（每帧推斥、`computeMuscleNormals`、`wg=64`） |
+| `src/anatomy/webgpuMuscleShader.ts` | 564 | 🟡 临界 | WebGPU 肌肉收缩、骨科 SDF 推斥、顶点形变与三角面积加权平滑法线 WGSL |
+| `src/anatomy/webgpuSkinDeform.ts` | 384 | 🟢 合规 | WebGPU 每帧皮肤-脂肪耦合与全质量外皮/筋膜形变（16+10 拉伸、2 环晕圈、8 折痕） |
+| `src/anatomy/webgpuSkinDeformShader.ts` | 951 | 🟡 临界 | WebGPU 全质量真皮膜耦合、4 骨 DQS、`meshSmoothFatDisp`、晕圈 Taubin 平滑与法线 WGSL |
+| `src/anatomy/webgpuSoftBody.ts` | 515 | 🟡 临界 | WebGPU XPBD 软组织求解器（2 子步 × 5 轮迭代 + 6 邻域 `couple`、`wg=64`） |
+| `src/anatomy/webgpuSoftBodyShader.ts` | 680 | 🟡 临界 | WebGPU XPBD WGSL（单子步积分、`couple`、正向耦合刚度与渐进软膝上限） |
 | `src/anatomy/legacyFatSolver.ts` | 199 | 🟢 合规 | *历史遗留* Legacy 弹性求解器（保留用于对照页） |
 | `src/anatomy/legacySoftBody.ts` | 265 | 🟢 合规 | *历史遗留* Legacy 软体模拟调度（保留用于对照页） |
 | `src/anatomy/legacyWebGpuSoftBody.ts` | 368 | 🟢 合规 | *历史遗留* Legacy WebGPU 求解管线（支持联合命令编码） |
@@ -182,6 +189,7 @@
 
 | 路径 | 行数 | 状态 | 职责描述 |
 |---|---|---|---|
+| `tools/compare-skin-run.ts` | 947 | 🟡 临界 | 奔跑动画外皮顶点位置录制与基线偏差对比工具（`npm run compare-skin`，≤10% 判定） |
 | `tools/inspect-sim.mjs` | 428 | 🟢 合规 | 细粒度 CLI 仿真与姿态检视工具（支持体型、姿态、多角度扫掠、部位聚焦、单命令截图） |
 | `tools/perf-benchmark.ts` | 683 | 🟡 临界 | CPU 阶段级性能基准（`npm run bench`），精确测量装配与每帧模拟毫秒数 |
 | `tools/snapshot-body-weight.ts` | 67 | 🟢 合规 | 体成分重量基准网格生成器（生成 `body-weight-reference.json`） |
@@ -215,21 +223,27 @@
 - 🔴 **已超硬上限（需优先模块化拆分）**：
   - `src/anatomy/skinEnvelope.ts` (1311 行)：承担了外皮包络、乳房/胸下皱襞分离、躯干单调切片表与腹部悬垂脂垫过多职责，应将乳房几何与腹壁悬垂拆分为独立子模块。
 - 🟡 **超出软上限（建议注意职责隔离）**：
-  - `src/anatomy/selfCollision.ts` (1013 行)
-  - `src/anatomy/webgpuSkinDeformShader.ts` (932 行)
-  - `src/anatomy/webgpuFramePipeline.ts` (691 行)
+  - `src/anatomy/selfCollision.ts` (1121 行)
+  - `src/anatomy/skinStretchCoupling.ts` (1114 行)
+  - `src/anatomy/simWasmKernels.ts` (1069 行)
+  - `tools/compare-skin-run.ts` (947 行)
+  - `src/anatomy/xpbdFatSolver.ts` (945 行)
+  - `src/anatomy/webgpuSkinDeformShader.ts` (803 行)
+  - `src/anatomy/softBody.ts` (723 行)
+  - `src/anatomy/webgpuFramePipeline.ts` (692 行)
   - `tools/perf-benchmark.ts` (683 行)
-  - `src/anatomy/webgpuSoftBodyShader.ts` (620 行)
+  - `src/anatomy/simWasmFatKernels.ts` (672 行)
+  - `src/anatomy/fascia.ts` (655 行)
+  - `src/anatomy/webgpuSoftBodyShader.ts` (648 行)
   - `src/anatomy/skinPresets.ts` (600 行)
-  - `src/anatomy/fascia.ts` (595 行)
-  - `src/anatomy/skinStretchCoupling.ts` (591 行)
   - `src/anatomy/skinMeshVertexBindings.ts` (555 行)
-  - `src/anatomy/webgpuMuscleShader.ts` (553 行)
   - `src/hooks/useAnatomyEditorState.ts` (546 行)
   - `src/scene/armatureGeometry.ts` (544 行)
   - `src/anatomy/muscles.ts` (526 行)
   - `src/scene/viewportLayerSync.ts` (522 行)
-  - `src/anatomy/webgpuSoftBody.ts` (513 行)
+  - `src/anatomy/webgpuMuscleShader.ts` (518 行)
+  - `src/anatomy/simWasmMeshKernels.ts` (511 行)
+  - `src/anatomy/webgpuSoftBody.ts` (509 行)
   - `src/scene/viewportFrameStep.ts` (509 行)
 - 🟢 **完全合规**：其余 75+ 个源文件均维持在 500 行以内，结构精炼。
 
@@ -245,8 +259,9 @@ npm test
 npm run lint
 npm run build
 
-# 3. CPU 性能阶段级基准分析
+# 3. CPU 性能阶段级基准分析与奔跑外皮偏差对比
 npm run bench -- --presets all --solver both --frames 50
+npm run compare-skin -- --compare tests/baselines/highfat_190_80.sksn
 
 # 4. Agent / 开发者单命令精准检视 (以 90% 皮肤透明度聚焦观察胸部与举臂)
 node tools/inspect-sim.mjs --pose armUpBack --arm-deg 135 --fat 1.5 --muscle 1.8 --skin-opacity 0.9 --region chestFront

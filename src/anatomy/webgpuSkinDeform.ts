@@ -55,10 +55,10 @@ function getMeshDeformPipelines(device: any) {
       stretchMarkActive: mk('stretchMarkActive'),
       stretchExpandAB: mk('stretchExpandAB'),
       stretchExpandBA: mk('stretchExpandBA'),
-      stretchJacobiAB: mk('stretchJacobiAB'),
-      stretchJacobiBA: mk('stretchJacobiBA'),
       stretchHaloAB: mk('stretchHaloAB'),
       stretchHaloBA: mk('stretchHaloBA'),
+      stretchJacobiAB: mk('stretchJacobiAB'),
+      stretchJacobiBA: mk('stretchJacobiBA'),
       creaseDetect: mk('creaseDetect'),
       creaseRelax0AB: mk('creaseRelax0AB'),
       creaseRelaxNAB: mk('creaseRelaxNAB'),
@@ -95,6 +95,7 @@ export class WebGpuMeshDeformer {
   private boundFatRef: any = null;
   private boundMuscleRef: any = null;
   private bindGroup: any = null;
+  private dqUploadedForFrame = false;
   private disposed = false;
 
   constructor(
@@ -192,30 +193,34 @@ export class WebGpuMeshDeformer {
     p[7] = fatDispVec4Offset;
     p[8] = hasSelfCollision ? 1 : 0;
     this.device.queue.writeBuffer(this.paramsBuffer, 0, p);
-    this.device.queue.writeBuffer(this.boneDqBuffer, 0, boneDualQuats);
+    if (!this.dqUploadedForFrame) {
+      this.device.queue.writeBuffer(this.boneDqBuffer, 0, boneDualQuats);
+    }
+    this.dqUploadedForFrame = false;
     if (selfCollisionUniform) {
       this.device.queue.writeBuffer(this.selfCollisionBuffer, 0, selfCollisionUniform);
     }
   }
 
-  private dispatch(encoder: any, pipeline: any, itemCount: number, bindGroup = this.bindGroup): void {
-    if (itemCount <= 0) return;
-    const pass = encoder.beginComputePass();
-    pass.setPipeline(pipeline);
-    pass.setBindGroup(0, bindGroup);
-    pass.dispatchWorkgroups(Math.ceil(itemCount / WORKGROUP_SIZE));
-    pass.end();
+  /**
+   * Resets per-frame DQ upload flag after a simulation reset.
+   */
+  resetCouplingThrottle(): void {
+    this.dqUploadedForFrame = false;
   }
 
   /**
-   * Encodes GPU skin-to-fat coupling (writes `this.skinPullBuffer` for the fat solver).
+   * Encodes GPU skin-to-fat coupling every frame (writes `this.skinPullBuffer` for the fat solver)
+   * so membrane strain vectors stay strictly in phase with the live pose at all run speeds.
    */
   encodeSkinToFatCoupling(
     encoder: any,
     boneDualQuats: Float32Array,
     active: boolean,
   ): void {
+    this.dqUploadedForFrame = false;
     if (this.disposed || this.isFascia || this.voxelCount === 0) return;
+
     const p = this.couplingParamsScratch;
     p[0] = this.vCount;
     p[1] = this.voxelCount;
@@ -228,15 +233,28 @@ export class WebGpuMeshDeformer {
     p[8] = 0;
     this.device.queue.writeBuffer(this.couplingParamsBuffer, 0, p);
     this.device.queue.writeBuffer(this.boneDqBuffer, 0, boneDualQuats);
-    if (active) {
-      this.dispatch(encoder, this.pipelines.skinCouplingPose, this.vCount, this.couplingBindGroup);
-      this.dispatch(encoder, this.pipelines.skinCouplingStrain, this.vCount, this.couplingBindGroup);
+    this.dqUploadedForFrame = true;
+
+    const vGroups = Math.ceil(this.vCount / WORKGROUP_SIZE);
+    const voxGroups = Math.ceil(this.voxelCount / WORKGROUP_SIZE);
+    const pass = encoder.beginComputePass();
+    pass.setBindGroup(0, this.couplingBindGroup);
+    if (active && vGroups > 0) {
+      pass.setPipeline(this.pipelines.skinCouplingPose);
+      pass.dispatchWorkgroups(vGroups);
+      pass.setPipeline(this.pipelines.skinCouplingStrain);
+      pass.dispatchWorkgroups(vGroups);
     }
-    this.dispatch(encoder, this.pipelines.skinCouplingScatter, this.voxelCount, this.couplingBindGroup);
+    if (voxGroups > 0) {
+      pass.setPipeline(this.pipelines.skinCouplingScatter);
+      pass.dispatchWorkgroups(voxGroups);
+    }
+    pass.end();
   }
 
   /**
-   * Encodes full skin or fascia deformation (DQS, fat/muscle blend, stretch PBD, creases, self-collision, normals).
+   * Encodes full skin or fascia deformation (DQS, smoothed fat blend, 16-step stretch PBD + halo,
+   * 8-pass crease relax, self-collision & cleft clamp, 10-step stretch PBD + halo, smooth normals).
    */
   encodeDeform(
     encoder: any,
@@ -263,52 +281,63 @@ export class WebGpuMeshDeformer {
       selfCollisionUniform ?? undefined,
     );
 
-    this.dispatch(encoder, this.pipelines.meshDeformInit, this.vCount);
-    if (!active) return;
+    const wg = Math.ceil(this.vCount / WORKGROUP_SIZE);
+    const pl = this.pipelines;
+    const pass = encoder.beginComputePass();
+    pass.setBindGroup(0, this.bindGroup);
+    const run = (computePipeline: any) => {
+      pass.setPipeline(computePipeline);
+      pass.dispatchWorkgroups(wg);
+    };
+
+    run(pl.meshDeformInit);
+    if (!active) {
+      pass.end();
+      return;
+    }
 
     if (!this.isFascia && hasFatDisp) {
-      this.dispatch(encoder, this.pipelines.meshSmoothFatDisp, this.vCount);
+      run(pl.meshSmoothFatDisp);
     }
 
-    // Pass 1 stretch coupling (16 Jacobi iterations -> even -> result in posA) + 2 halo smooth passes
-    this.dispatch(encoder, this.pipelines.stretchMarkActive, this.vCount);
-    this.dispatch(encoder, this.pipelines.stretchExpandAB, this.vCount);
-    this.dispatch(encoder, this.pipelines.stretchExpandBA, this.vCount);
+    // Pass 1 stretch: 16 Jacobi steps + 2-ring active halo Taubin smooth (ends in posA)
+    run(pl.stretchMarkActive);
+    run(pl.stretchExpandAB);
+    run(pl.stretchExpandBA);
     for (let it = 0; it < 8; it++) {
-      this.dispatch(encoder, this.pipelines.stretchJacobiAB, this.vCount);
-      this.dispatch(encoder, this.pipelines.stretchJacobiBA, this.vCount);
+      run(pl.stretchJacobiAB);
+      run(pl.stretchJacobiBA);
     }
-    this.dispatch(encoder, this.pipelines.stretchHaloAB, this.vCount);
-    this.dispatch(encoder, this.pipelines.stretchHaloBA, this.vCount);
+    run(pl.stretchHaloAB);
+    run(pl.stretchHaloBA);
 
-    // Crease relaxation (8 passes: 0 AB + 7 alternating -> ends in posA)
-    this.dispatch(encoder, this.pipelines.creaseDetect, this.vCount);
-    this.dispatch(encoder, this.pipelines.creaseRelax0AB, this.vCount);
-    this.dispatch(encoder, this.pipelines.creaseRelaxNBA, this.vCount);
-    this.dispatch(encoder, this.pipelines.creaseRelaxNAB, this.vCount);
-    this.dispatch(encoder, this.pipelines.creaseRelaxNBA, this.vCount);
-    this.dispatch(encoder, this.pipelines.creaseRelaxNAB, this.vCount);
-    this.dispatch(encoder, this.pipelines.creaseRelaxNBA, this.vCount);
-    this.dispatch(encoder, this.pipelines.creaseRelaxNAB, this.vCount);
-    this.dispatch(encoder, this.pipelines.creaseRelaxNBA, this.vCount);
+    // Crease relaxation (8 passes -> ends in posA)
+    run(pl.creaseDetect);
+    run(pl.creaseRelax0AB);
+    run(pl.creaseRelaxNBA);
+    for (let it = 0; it < 3; it++) {
+      run(pl.creaseRelaxNAB);
+      run(pl.creaseRelaxNBA);
+    }
 
     // Self-collision capsules & gluteal cleft clamp (in-place on posA)
     if (selfCollisionUniform) {
-      this.dispatch(encoder, this.pipelines.capsuleSelfCollisionAndCleft, this.vCount);
+      run(pl.capsuleSelfCollisionAndCleft);
     }
 
-    // Pass 2 stretch coupling (10 Jacobi iterations + 2 halo smooth passes -> ends in posA)
-    this.dispatch(encoder, this.pipelines.stretchMarkActive, this.vCount);
-    this.dispatch(encoder, this.pipelines.stretchExpandAB, this.vCount);
-    this.dispatch(encoder, this.pipelines.stretchExpandBA, this.vCount);
+    // Pass 2 stretch: 10 Jacobi steps + 2-ring active halo Taubin smooth (ends in posA)
+    run(pl.stretchMarkActive);
+    run(pl.stretchExpandAB);
+    run(pl.stretchExpandBA);
     for (let it = 0; it < 5; it++) {
-      this.dispatch(encoder, this.pipelines.stretchJacobiAB, this.vCount);
-      this.dispatch(encoder, this.pipelines.stretchJacobiBA, this.vCount);
+      run(pl.stretchJacobiAB);
+      run(pl.stretchJacobiBA);
     }
-    this.dispatch(encoder, this.pipelines.stretchHaloAB, this.vCount);
-    this.dispatch(encoder, this.pipelines.stretchHaloBA, this.vCount);
+    run(pl.stretchHaloAB);
+    run(pl.stretchHaloBA);
 
-    this.dispatch(encoder, this.pipelines.computeMeshNormals, this.vCount);
+    run(pl.computeMeshNormals);
+    pass.end();
   }
 
   unpackReadback(

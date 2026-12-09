@@ -47,7 +47,7 @@ export class WebGpuMusclePipeline {
   private readonly bindGroup: any;
   private readonly stepPipeline: any;
   private readonly deformPipeline: any;
-  private readonly normalsPipeline: any;
+  private readonly normalPipeline: any;
   private readonly initialStates: Float32Array;
   private readonly ranges: MuscleMeshRange[];
   private readonly boneTransformScratch = new Float32Array(32 * 16 + 32 * 8);
@@ -115,7 +115,7 @@ export class WebGpuMusclePipeline {
     const layout = device.createPipelineLayout({ bindGroupLayouts: [bgl] });
     this.stepPipeline = device.createComputePipeline({ layout, compute: { module, entryPoint: 'stepMuscles' } });
     this.deformPipeline = device.createComputePipeline({ layout, compute: { module, entryPoint: 'deformMuscles' } });
-    this.normalsPipeline = device.createComputePipeline({ layout, compute: { module, entryPoint: 'computeMuscleNormals' } });
+    this.normalPipeline = device.createComputePipeline({ layout, compute: { module, entryPoint: 'computeMuscleNormals' } });
     this.bindGroup = device.createBindGroup({
       layout: bgl,
       entries: [
@@ -174,6 +174,8 @@ export class WebGpuMusclePipeline {
     p[15] = 0;
     p[16] = this.totalVerts;
     p[17] = active ? 1 : 0;
+    p[18] = 0;
+    p[19] = 0;
     this.device.queue.writeBuffer(this.paramsBuffer, 0, p);
 
     this.boneTransformScratch.set(
@@ -186,29 +188,25 @@ export class WebGpuMusclePipeline {
     );
     this.device.queue.writeBuffer(this.boneTransformBuffer, 0, this.boneTransformScratch);
 
-    if (this.muscleCount > 0) {
+    const runStep = this.muscleCount > 0;
+    const runDeform = deformMeshes && this.totalVerts > 0;
+    if (runStep || runDeform) {
       const pass = encoder.beginComputePass();
-      pass.setPipeline(this.stepPipeline);
       pass.setBindGroup(0, this.bindGroup);
-      pass.dispatchWorkgroups(Math.ceil(this.muscleCount / WORKGROUP_SIZE));
-      pass.end();
-    }
-
-    if (deformMeshes && this.totalVerts > 0) {
-      const wg = Math.ceil(this.totalVerts / WORKGROUP_SIZE);
-      const pass1 = encoder.beginComputePass();
-      pass1.setPipeline(this.deformPipeline);
-      pass1.setBindGroup(0, this.bindGroup);
-      pass1.dispatchWorkgroups(wg);
-      pass1.end();
-
-      if (active) {
-        const pass2 = encoder.beginComputePass();
-        pass2.setPipeline(this.normalsPipeline);
-        pass2.setBindGroup(0, this.bindGroup);
-        pass2.dispatchWorkgroups(wg);
-        pass2.end();
+      if (runStep) {
+        pass.setPipeline(this.stepPipeline);
+        pass.dispatchWorkgroups(Math.ceil(this.muscleCount / WORKGROUP_SIZE));
       }
+      if (runDeform) {
+        const vGroups = Math.ceil(this.totalVerts / WORKGROUP_SIZE);
+        pass.setPipeline(this.deformPipeline);
+        pass.dispatchWorkgroups(vGroups);
+        if (active) {
+          pass.setPipeline(this.normalPipeline);
+          pass.dispatchWorkgroups(vGroups);
+        }
+      }
+      pass.end();
     }
   }
 

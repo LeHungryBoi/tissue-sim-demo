@@ -5,7 +5,7 @@
  * To change fascia stiffness/tract SDF rules, edit fasciaTracts.ts; not this file.
  */
 import { evaluateFasciaTractInfo } from './fasciaTracts';
-import { clamp } from './math';
+import { clamp, getSharedBoneDualQuats } from './math';
 import { buildMeshSDF, evaluateMeshSDF } from './meshSdf';
 import type { MuscleSimBuffers } from './musclePhysics';
 import { buildMuscleSDFProxies } from './muscleSdf';
@@ -26,7 +26,7 @@ import {
   SKIN_ZONE_FOREARM_R,
   SKIN_ZONE_TRAPS_NECK,
 } from './skinMeshVertexBindings';
-import { applySkinMembraneStretchCoupling } from './skinStretchCoupling';
+import { applySkinMembraneStretchCoupling, getSkinEdgeCache } from './skinStretchCoupling';
 import { computeVertexNormalsFast } from './surfaceNets';
 import type {
   FasciaMeshData,
@@ -53,7 +53,6 @@ export interface UnifiedFasciaBuildOptions {
   precomputedSkin?: EnvelopedSkinSurface;
 }
 
-const _dqFascia = new Float32Array(32 * 8);
 
 /**
  * Builds the continuous, watertight superficial/subsurface fascia sheath directly beneath the
@@ -428,55 +427,7 @@ export function deformFasciaMesh(
     return;
   }
 
-  const boneCount = Math.min(32, (boneSkinMatrices.length / 16) | 0);
-  for (let b = 0; b < boneCount; b++) {
-    const mOff = b * 16;
-    const dOff = b * 8;
-    const m0 = boneSkinMatrices[mOff + 0], m1 = boneSkinMatrices[mOff + 1], m2 = boneSkinMatrices[mOff + 2];
-    const m4 = boneSkinMatrices[mOff + 4], m5 = boneSkinMatrices[mOff + 5], m6 = boneSkinMatrices[mOff + 6];
-    const m8 = boneSkinMatrices[mOff + 8], m9 = boneSkinMatrices[mOff + 9], m10 = boneSkinMatrices[mOff + 10];
-    const tx = boneSkinMatrices[mOff + 12], ty = boneSkinMatrices[mOff + 13], tz = boneSkinMatrices[mOff + 14];
-
-    const trace = m0 + m5 + m10;
-    let qx = 0, qy = 0, qz = 0, qw = 1;
-    if (trace > 0) {
-      const s = 0.5 / Math.sqrt(trace + 1.0);
-      qw = 0.25 / s;
-      qx = (m6 - m9) * s;
-      qy = (m8 - m2) * s;
-      qz = (m1 - m4) * s;
-    } else if (m0 > m5 && m0 > m10) {
-      const s = 2.0 * Math.sqrt(Math.max(1e-8, 1.0 + m0 - m5 - m10));
-      qw = (m6 - m9) / s;
-      qx = 0.25 * s;
-      qy = (m4 + m1) / s;
-      qz = (m8 + m2) / s;
-    } else if (m5 > m10) {
-      const s = 2.0 * Math.sqrt(Math.max(1e-8, 1.0 + m5 - m0 - m10));
-      qw = (m8 - m2) / s;
-      qx = (m4 + m1) / s;
-      qy = 0.25 * s;
-      qz = (m9 + m6) / s;
-    } else {
-      const s = 2.0 * Math.sqrt(Math.max(1e-8, 1.0 + m10 - m0 - m5));
-      qw = (m1 - m4) / s;
-      qx = (m8 + m2) / s;
-      qy = (m9 + m6) / s;
-      qz = 0.25 * s;
-    }
-    const qInvLen = 1.0 / (Math.hypot(qx, qy, qz, qw) || 1);
-    qx *= qInvLen; qy *= qInvLen; qz *= qInvLen; qw *= qInvLen;
-
-    _dqFascia[dOff + 0] = qx;
-    _dqFascia[dOff + 1] = qy;
-    _dqFascia[dOff + 2] = qz;
-    _dqFascia[dOff + 3] = qw;
-    _dqFascia[dOff + 4] = 0.5 * (tx * qw + ty * qz - tz * qy);
-    _dqFascia[dOff + 5] = 0.5 * (-tx * qz + ty * qw + tz * qx);
-    _dqFascia[dOff + 6] = 0.5 * (tx * qy - ty * qx + tz * qw);
-    _dqFascia[dOff + 7] = -0.5 * (tx * qx + ty * qy + tz * qz);
-  }
-
+  const { dq, boneCount } = getSharedBoneDualQuats(boneSkinMatrices);
   const {
     restPositions,
     restNormals,
@@ -491,37 +442,104 @@ export function deformFasciaMesh(
     fatMobility,
   } = fasciaData;
   const vCount = restPositions.length / 3;
+  const edgeCache = getSkinEdgeCache(fasciaData);
+  const wasm = edgeCache.wasm;
+  const workPos = wasm ? wasm.pos : outPositions;
+  const mCount = muscleSim ? muscleSim.muscleCount : 0;
+  const mBulges = muscleSim ? muscleSim.contractionBulges : null;
+  const mPoke = muscleSim ? muscleSim.pokeIndent : null;
+  const mLag = muscleSim ? muscleSim.bellyLag : null;
 
-  for (let v = 0; v < vCount; v++) {
+  const canWasmDqs = Boolean(
+    wasm &&
+      wasm.hasDqs &&
+      boneCount * 8 <= wasm.dq.length &&
+      (!mBulges || (wasm.hasMuscle && mCount <= wasm.musCapacity)) &&
+      (!voxelDisp || (wasm.kVox === 4 && voxelDisp.length >= wasm.voxDispCount * 3)),
+  );
+
+  if (canWasmDqs && wasm) {
+    wasm.dq.set(dq.subarray(0, boneCount * 8));
+    let useMus = 0;
+    if (mBulges && mPoke && mLag && mCount > 0) {
+      const ms = wasm.musState;
+      for (let m = 0; m < mCount; m++) {
+        const o4 = m * 4;
+        const o3 = m * 3;
+        ms[o4] = mBulges[m] * 0.0035 - mPoke[m] * 0.25;
+        ms[o4 + 1] = mLag[o3];
+        ms[o4 + 2] = mLag[o3 + 1];
+        ms[o4 + 3] = mLag[o3 + 2];
+      }
+      useMus = 1;
+    }
+    wasm.arena.exports.evalDqsBlend(
+      wasm.dqsVertsPtr,
+      wasm.dqPtr,
+      wasm.posPtr,
+      vCount,
+      useMus,
+      wasm.musVertsPtr,
+      wasm.musStatePtr,
+      mCount,
+    );
+    if (voxelDisp) {
+      wasm.voxDisp.set(voxelDisp.subarray(0, wasm.voxDispCount * 3));
+      wasm.arena.exports.addFatDisp(wasm.posPtr, wasm.voxBindPtr, wasm.voxDispPtr, vCount, 4);
+    }
+  } else for (let v = 0; v < vCount; v++) {
     const v3 = v * 3;
     const rx = restPositions[v3];
     const ry = restPositions[v3 + 1];
     const rz = restPositions[v3 + 2];
-    const nx = restNormals[v3];
-    const ny = restNormals[v3 + 1];
-    const nz = restNormals[v3 + 2];
 
     const v4 = v * 4;
-    const b0Off = boneIndices[v4] * 8;
-    const r0x = _dqFascia[b0Off + 0], r0y = _dqFascia[b0Off + 1];
-    const r0z = _dqFascia[b0Off + 2], r0w = _dqFascia[b0Off + 3];
+    const bw0 = boneWeights[v4];
+    const d0 = boneIndices[v4] * 8;
+    const r0x = dq[d0];
+    const r0y = dq[d0 + 1];
+    const r0z = dq[d0 + 2];
+    const r0w = dq[d0 + 3];
 
-    let brx = 0, bry = 0, brz = 0, brw = 0;
-    let bdx = 0, bdy = 0, bdz = 0, bdw = 0;
-    for (let k = 0; k < 4; k++) {
-      const bw = boneWeights[v4 + k];
-      if (bw <= 0.0001) continue;
-      const dOff = boneIndices[v4 + k] * 8;
-      const qrx = _dqFascia[dOff + 0], qry = _dqFascia[dOff + 1];
-      const qrz = _dqFascia[dOff + 2], qrw = _dqFascia[dOff + 3];
-      const sign = r0x * qrx + r0y * qry + r0z * qrz + r0w * qrw < 0 ? -bw : bw;
-      brx += qrx * sign; bry += qry * sign; brz += qrz * sign; brw += qrw * sign;
-      bdx += _dqFascia[dOff + 4] * sign; bdy += _dqFascia[dOff + 5] * sign;
-      bdz += _dqFascia[dOff + 6] * sign; bdw += _dqFascia[dOff + 7] * sign;
+    let brx = r0x * bw0;
+    let bry = r0y * bw0;
+    let brz = r0z * bw0;
+    let brw = r0w * bw0;
+    let bdx = dq[d0 + 4] * bw0;
+    let bdy = dq[d0 + 5] * bw0;
+    let bdz = dq[d0 + 6] * bw0;
+    let bdw = dq[d0 + 7] * bw0;
+
+    const bw1 = boneWeights[v4 + 1];
+    if (bw1 > 0.0001) {
+      const d1 = boneIndices[v4 + 1] * 8;
+      const qx = dq[d1], qy = dq[d1 + 1], qz = dq[d1 + 2], qw = dq[d1 + 3];
+      const s1 = r0x * qx + r0y * qy + r0z * qz + r0w * qw < 0 ? -bw1 : bw1;
+      brx += qx * s1; bry += qy * s1; brz += qz * s1; brw += qw * s1;
+      bdx += dq[d1 + 4] * s1; bdy += dq[d1 + 5] * s1; bdz += dq[d1 + 6] * s1; bdw += dq[d1 + 7] * s1;
+
+      const bw2 = boneWeights[v4 + 2];
+      if (bw2 > 0.0001) {
+        const d2 = boneIndices[v4 + 2] * 8;
+        const q2x = dq[d2], q2y = dq[d2 + 1], q2z = dq[d2 + 2], q2w = dq[d2 + 3];
+        const s2 = r0x * q2x + r0y * q2y + r0z * q2z + r0w * q2w < 0 ? -bw2 : bw2;
+        brx += q2x * s2; bry += q2y * s2; brz += q2z * s2; brw += q2w * s2;
+        bdx += dq[d2 + 4] * s2; bdy += dq[d2 + 5] * s2; bdz += dq[d2 + 6] * s2; bdw += dq[d2 + 7] * s2;
+
+        const bw3 = boneWeights[v4 + 3];
+        if (bw3 > 0.0001) {
+          const d3 = boneIndices[v4 + 3] * 8;
+          const q3x = dq[d3], q3y = dq[d3 + 1], q3z = dq[d3 + 2], q3w = dq[d3 + 3];
+          const s3 = r0x * q3x + r0y * q3y + r0z * q3z + r0w * q3w < 0 ? -bw3 : bw3;
+          brx += q3x * s3; bry += q3y * s3; brz += q3z * s3; brw += q3w * s3;
+          bdx += dq[d3 + 4] * s3; bdy += dq[d3 + 5] * s3; bdz += dq[d3 + 6] * s3; bdw += dq[d3 + 7] * s3;
+        }
+      }
+      const rLen = Math.sqrt(brx * brx + bry * bry + brz * brz + brw * brw);
+      const normR = rLen > 0 ? 1.0 / rLen : 1.0;
+      brx *= normR; bry *= normR; brz *= normR; brw *= normR;
+      bdx *= normR; bdy *= normR; bdz *= normR; bdw *= normR;
     }
-    const normR = 1.0 / (Math.sqrt(brx * brx + bry * bry + brz * brz + brw * brw) || 1);
-    brx *= normR; bry *= normR; brz *= normR; brw *= normR;
-    bdx *= normR; bdy *= normR; bdz *= normR; bdw *= normR;
 
     const tx = 2.0 * (-bdw * brx + bdx * brw - bdy * brz + bdz * bry);
     const ty = 2.0 * (-bdw * bry + bdx * brz + bdy * brw - bdz * brx);
@@ -535,34 +553,65 @@ export function deformFasciaMesh(
     let wy = ry + 2.0 * (brz * ux - brx * uz) + ty;
     let wz = rz + 2.0 * (brx * uy - bry * ux) + tz;
 
-    // Subtle muscle bulge so subsurface fascia stays tucked cleanly beneath outer skin
-    const nux = bry * nz - brz * ny + brw * nx;
-    const nuy = brz * nx - brx * nz + brw * ny;
-    const nuz = brx * ny - bry * nx + brw * nz;
-    const wnx = nx + 2.0 * (bry * nuz - brz * nuy);
-    const wny = ny + 2.0 * (brz * nux - brx * nuz);
-    const wnz = nz + 2.0 * (brx * nuy - bry * nux);
-
     const mi = muscleIndices[v];
-    if (muscleSim && mi >= 0 && mi < muscleSim.muscleCount) {
+    if (mBulges && mi >= 0 && mi < mCount) {
       const mw = muscleWeights[v];
-      const bulgeShift = (muscleSim.contractionBulges[mi] * 0.0035 - muscleSim.pokeIndent[mi] * 0.25) * mw;
-      wx += wnx * bulgeShift + muscleSim.bellyLag[mi * 3] * (mw * 0.14);
-      wy += wny * bulgeShift + muscleSim.bellyLag[mi * 3 + 1] * (mw * 0.14);
-      wz += wnz * bulgeShift + muscleSim.bellyLag[mi * 3 + 2] * (mw * 0.14);
+      if (mw > 1e-4) {
+        const bulgeShift = (mBulges[mi] * 0.0035 - mPoke![mi] * 0.25) * mw;
+        if (bulgeShift > 1e-6 || bulgeShift < -1e-6) {
+          const nx = restNormals[v3];
+          const ny = restNormals[v3 + 1];
+          const nz = restNormals[v3 + 2];
+          const nux = bry * nz - brz * ny + brw * nx;
+          const nuy = brz * nx - brx * nz + brw * ny;
+          const nuz = brx * ny - bry * nx + brw * nz;
+          wx += (nx + 2.0 * (bry * nuz - brz * nuy)) * bulgeShift;
+          wy += (ny + 2.0 * (brz * nux - brx * nuz)) * bulgeShift;
+          wz += (nz + 2.0 * (brx * nuy - bry * nux)) * bulgeShift;
+        }
+        const lw = mw * 0.14;
+        const m3 = mi * 3;
+        wx += mLag![m3] * lw;
+        wy += mLag![m3 + 1] * lw;
+        wz += mLag![m3 + 2] * lw;
+      }
     }
 
     if (voxelDisp) {
-      // Follow overlying adipose/skin displacement closely to stay flush beneath skin
-      let fx = 0, fy = 0, fz = 0;
-      for (let k = 0; k < 4; k++) {
-        const vi = voxelIndices[v4 + k];
-        if (vi < 0) break;
-        const vw = voxelWeights[v4 + k];
-        const vi3 = vi * 3;
-        fx += voxelDisp[vi3] * vw;
-        fy += voxelDisp[vi3 + 1] * vw;
-        fz += voxelDisp[vi3 + 2] * vw;
+      let fx = 0;
+      let fy = 0;
+      let fz = 0;
+      const vi0 = voxelIndices[v4];
+      if (vi0 >= 0) {
+        const vw0 = voxelWeights[v4];
+        const o0 = vi0 * 3;
+        fx += voxelDisp[o0] * vw0;
+        fy += voxelDisp[o0 + 1] * vw0;
+        fz += voxelDisp[o0 + 2] * vw0;
+        const vi1 = voxelIndices[v4 + 1];
+        if (vi1 >= 0) {
+          const vw1 = voxelWeights[v4 + 1];
+          const o1 = vi1 * 3;
+          fx += voxelDisp[o1] * vw1;
+          fy += voxelDisp[o1 + 1] * vw1;
+          fz += voxelDisp[o1 + 2] * vw1;
+          const vi2 = voxelIndices[v4 + 2];
+          if (vi2 >= 0) {
+            const vw2 = voxelWeights[v4 + 2];
+            const o2 = vi2 * 3;
+            fx += voxelDisp[o2] * vw2;
+            fy += voxelDisp[o2 + 1] * vw2;
+            fz += voxelDisp[o2 + 2] * vw2;
+            const vi3 = voxelIndices[v4 + 3];
+            if (vi3 >= 0) {
+              const vw3 = voxelWeights[v4 + 3];
+              const o3 = vi3 * 3;
+              fx += voxelDisp[o3] * vw3;
+              fy += voxelDisp[o3 + 1] * vw3;
+              fz += voxelDisp[o3 + 2] * vw3;
+            }
+          }
+        }
       }
       const mob = fatMobility ? fatMobility[v] : 1.0;
       const fasciaFlex = 0.94 * mob * (1.0 - tractStrength[v] * 0.06);
@@ -571,25 +620,36 @@ export function deformFasciaMesh(
       wz += fz * fasciaFlex;
     }
 
-    outPositions[v3] = wx;
-    outPositions[v3 + 1] = wy;
-    outPositions[v3 + 2] = wz;
+    workPos[v3] = wx;
+    workPos[v3 + 1] = wy;
+    workPos[v3 + 2] = wz;
   }
-
-  applySkinMembraneStretchCoupling(fasciaData, outPositions, 12);
 
   if (fasciaData.skinZones) {
     applySurfaceCreaseAndSelfCollision(
       selfCollision,
       fasciaData.skinZones,
-      outPositions,
+      workPos,
       indices,
       true,
-      fasciaData.restPositions,
+      restPositions,
+      wasm,
     );
   }
 
-  applySkinMembraneStretchCoupling(fasciaData, outPositions, 8);
+  applySkinMembraneStretchCoupling(fasciaData, workPos, 1, 1.6, 0, true);
 
-  computeVertexNormalsFast(outPositions, indices, outNormals);
+  if (wasm) {
+    wasm.arena.exports.computeNormals(
+      wasm.posPtr,
+      wasm.triByteIdxPtr,
+      wasm.normPtr,
+      vCount,
+      wasm.triCount,
+    );
+    outPositions.set(wasm.pos);
+    outNormals.set(wasm.norm);
+  } else {
+    computeVertexNormalsFast(outPositions, indices, outNormals);
+  }
 }

@@ -19,6 +19,7 @@ import {
   deformSkinMesh,
   resetFatSimBuffers,
   stepFatSimulation,
+  syncFatVoxelStiffness,
   updateSelfCollisionContext,
   type ActivePokeInput,
   type FatSimBuffers,
@@ -376,6 +377,10 @@ export async function stepAnatomyViewportFrame({
         activePoke,
       );
     } else {
+      if (sr.voxelStiffnessDirty) {
+        syncFatVoxelStiffness(sr.simBuffers, frameVoxels);
+        sr.voxelStiffnessDirty = false;
+      }
       computeSkinToFatCoupling(
         p.unifiedSkin,
         pose.boneSkinMatrices,

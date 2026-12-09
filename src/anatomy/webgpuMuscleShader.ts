@@ -75,9 +75,9 @@ struct OsteoHeader {
 @group(0) @binding(5) var<storage, read_write> muscleCoupling: array<vec4<f32>>;
 // Static vertex data (2 vec4s per vert): [restPos.xyz, axialT], [restNorm.xyz, f32(muscleIdx)]
 @group(0) @binding(6) var<storage, read> meshVerts: array<vec4<f32>>;
-// CSR tri adjacency: [vCount, triOffsets(vCount+1), triPartners...]
+// Triangle CSR for smooth deformed normal recomputation: [totalVerts, offBase, partBase, 0, ...offsets, ...partners]
 @group(0) @binding(7) var<storage, read> meshTriCsr: array<u32>;
-// Output: [0..totalVerts*2) interleaved or separate: pos (vec4) at v*2, norm (vec4) at v*2+1
+// Output: [0..totalVerts*2) interleaved: pos (vec4) at v*2, norm (vec4) at v*2+1
 @group(0) @binding(8) var<storage, read_write> meshOut: array<vec4<f32>>;
 
 fn getBoneMatrix(b: u32) -> mat4x4<f32> {
@@ -344,14 +344,15 @@ fn deformMuscles(@builtin(global_invocation_id) gid: vec3<u32>) {
   let tShaped = clamp(axialT - flexBias * 0.14 * sin(3.14159265 * axialT), 0.0, 1.0);
   let env = sin(3.14159265 * tShaped);
   let radialOffset = env * (bulge * 0.024 - pokeIn);
+  let n = v1.xyz;
+  let nu = cross(br.xyz, n) + br.w * n;
+  let wn = n + 2.0 * cross(br.xyz, nu);
   if (abs(radialOffset) > 1e-6) {
-    let n = v1.xyz;
-    let nu = cross(br.xyz, n) + br.w * n;
-    let wn = n + 2.0 * cross(br.xyz, nu);
     w += wn * radialOffset;
   }
   w += (st.s1.xyz + st.s5.xyz) * env;
   meshOut[v * 2u] = vec4<f32>(w, 1.0);
+  meshOut[v * 2u + 1u] = vec4<f32>(wn, 0.0);
 }
 
 @compute @workgroup_size(64)
@@ -360,20 +361,23 @@ fn computeMuscleNormals(@builtin(global_invocation_id) gid: vec3<u32>) {
   let totalVerts = u32(params.totalVerts + 0.5);
   if (v >= totalVerts || params.isActive < 0.5) { return; }
 
-  let start = meshTriCsr[1u + v];
-  let end = meshTriCsr[1u + v + 1u];
-  let partnerBase = 1u + totalVerts + 1u;
+  let offBase = meshTriCsr[1u];
+  let partBase = meshTriCsr[2u];
+  let start = meshTriCsr[offBase + v];
+  let end = meshTriCsr[offBase + v + 1u];
   let pA = meshOut[v * 2u].xyz;
   var nSum = vec3<f32>(0.0);
   for (var idx: u32 = start; idx < end; idx = idx + 1u) {
-    let b = meshTriCsr[partnerBase + idx * 2u];
-    let c = meshTriCsr[partnerBase + idx * 2u + 1u];
+    let b = meshTriCsr[partBase + idx * 2u];
+    let c = meshTriCsr[partBase + idx * 2u + 1u];
     let pB = meshOut[b * 2u].xyz;
     let pC = meshOut[c * 2u].xyz;
     nSum += cross(pB - pA, pC - pA);
   }
   let len = length(nSum);
-  meshOut[v * 2u + 1u] = select(vec4<f32>(0.0, 1.0, 0.0, 0.0), vec4<f32>(nSum / len, 0.0), len > 1e-8);
+  if (len > 1e-8) {
+    meshOut[v * 2u + 1u] = vec4<f32>(nSum / len, 0.0);
+  }
 }
 `;
 
@@ -508,7 +512,7 @@ export function packBatchedMuscleMeshes(
   ranges: MuscleMeshRange[];
 } {
   let totalVerts = 0;
-  let totalIdx = 0;
+  let totalIndices = 0;
   const ranges: MuscleMeshRange[] = [];
   for (const m of muscles) {
     const data = restMeshes.get(m.id);
@@ -516,10 +520,10 @@ export function packBatchedMuscleMeshes(
     const vCount = data.positions.length / 3;
     ranges.push({ muscleId: m.id, vertexOffset: totalVerts, vertexCount: vCount });
     totalVerts += vCount;
-    totalIdx += data.indices.length;
+    totalIndices += data.indices.length;
   }
   const verts = new Float32Array(Math.max(1, totalVerts) * WEBGPU_MUSCLE_VERT_FLOATS);
-  const globalIndices = new Uint32Array(totalIdx);
+  const allIndices = new Uint32Array(totalIndices);
   let vCursor = 0;
   let iCursor = 0;
   for (let mi = 0; mi < muscles.length; mi++) {
@@ -538,16 +542,23 @@ export function packBatchedMuscleMeshes(
       verts[o + 6] = data.normals[v3 + 2];
       verts[o + 7] = mi;
     }
-    for (let k = 0; k < data.indices.length; k++) {
-      globalIndices[iCursor + k] = data.indices[k] + vCursor;
+    const idx = data.indices;
+    for (let k = 0; k < idx.length; k++) {
+      allIndices[iCursor + k] = idx[k] + vCursor;
     }
+    iCursor += idx.length;
     vCursor += vCount;
-    iCursor += data.indices.length;
   }
-  const { triOffsets, triPartners } = buildVertexTriCsr(totalVerts, globalIndices);
-  const triCsr = new Uint32Array(1 + triOffsets.length + triPartners.length);
+  const { triOffsets, triPartners } = buildVertexTriCsr(totalVerts, allIndices);
+  const headerWords = 4;
+  const offBase = headerWords;
+  const partBase = offBase + triOffsets.length;
+  const triCsr = new Uint32Array(Math.max(headerWords + 4, partBase + triPartners.length));
   triCsr[0] = totalVerts;
-  triCsr.set(triOffsets, 1);
-  triCsr.set(triPartners, 1 + triOffsets.length);
+  triCsr[1] = offBase;
+  triCsr[2] = partBase;
+  triCsr[3] = 0;
+  triCsr.set(triOffsets, offBase);
+  triCsr.set(triPartners, partBase);
   return { totalVerts, verts, triCsr, ranges };
 }

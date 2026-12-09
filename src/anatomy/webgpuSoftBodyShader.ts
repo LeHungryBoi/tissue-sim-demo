@@ -5,10 +5,19 @@
  * To change how the shader is dispatched, edit webgpuSoftBody.ts; not this file.
  */
 import type { FatSimBuffers } from './softBody';
+import {
+  FAT_XPBD_TET_ALPHA_SCALE,
+  FAT_XPBD_TET_SCALE,
+} from './xpbdFatSolver';
 
 export const WEBGPU_FAT_PARTICLE_FLOATS = 28;
 export const WEBGPU_FAT_ANCHOR_FLOATS = 20;
 export const WEBGPU_FAT_OUTPUT_FLOATS = 12;
+export const WEBGPU_FAT_SUBSTEPS = 2;
+export const WEBGPU_FAT_SOLVER_ITERS = 5;
+
+const wgslF32 = (v: number) => (Number.isInteger(v) ? `${v}.0` : `${v}`);
+const MAX_STEP_CORR = 0.022 * WEBGPU_FAT_SOLVER_ITERS;
 
 export const WEBGPU_FAT_SHADER = /* wgsl */ `
 struct Params {
@@ -40,6 +49,15 @@ const PART_THIGH_L: u32 = 5u;
 const PART_THIGH_R: u32 = 6u;
 const PART_SHIN_L: u32 = 7u;
 const PART_SHIN_R: u32 = 8u;
+
+// Full 2-substep x 5-iter Jacobi XPBD constants (tet factors calibrated for CUBE2 topology)
+const EDGE_ALPHA_SCALE: f32 = 1.0;
+const TET_ALPHA_SCALE: f32 = ${wgslF32(FAT_XPBD_TET_ALPHA_SCALE)};
+const TET_SCALE: f32 = ${wgslF32(FAT_XPBD_TET_SCALE)};
+const JACOBI_D_SCALE: f32 = 0.50;
+const MAX_ITER_CORR: f32 = 0.012;
+const VEL_TRANSFER: f32 = 0.22;
+const MAX_STEP_CORR: f32 = ${wgslF32(MAX_STEP_CORR)};
 
 fn smoothLimit(value: f32, limit: f32) -> f32 {
   return value * limit / sqrt(limit * limit + value * value);
@@ -200,9 +218,9 @@ fn prepare(@builtin(global_invocation_id) gid: vec3<u32>) {
     let sv = anchors[i].prevVel.xyz * (1.0 - velocityAlpha) + av * velocityAlpha;
     let rawAcceleration = (sv - anchors[i].prevVel.xyz) * params.invDt;
     anchors[i].accel = vec4<f32>(
-      smoothLimit(rawAcceleration.x, 24.0),
-      smoothLimit(rawAcceleration.y, 36.0),
-      smoothLimit(rawAcceleration.z, 24.0), 0.0);
+      smoothLimit(rawAcceleration.x, 20.0),
+      smoothLimit(rawAcceleration.y, 30.0),
+      smoothLimit(rawAcceleration.z, 20.0), 0.0);
     anchors[i].prevPos = vec4<f32>(world, 1.0);
     anchors[i].prevVel = vec4<f32>(sv, 0.0);
   }
@@ -212,30 +230,34 @@ fn integrate(@builtin(global_invocation_id) gid: vec3<u32>) {
   let i = gid.x;
   if (i >= u32(params.count)) { return; }
   if (params.softScale <= 1e-4 || params.jiggleScale <= 1e-4) {
+    particles[i].disp = vec4<f32>(0.0);
+    particles[i].vel = vec4<f32>(0.0);
     particles[i].scratchDisp = vec4<f32>(0.0);
     particles[i].scratchVel = vec4<f32>(0.0);
     return;
   }
   let vd = voxelData[i * 4u];
   let baseStiff = voxelData[i * 4u + 1u].w;
-  let fasciaStiff = voxelData[i * 4u + 3u].y;
+  let coupling = voxelData[i * 4u + 3u];
+  let fasciaStiff = coupling.y;
   let stiff = clamp(baseStiff + max(0.0, fasciaStiff - 0.30) * params.fasciaBiasScale, 0.0, 0.96);
   let acceleration = anchors[i].accel.xyz;
   let compliance = (1.0 - stiff * 0.88) * params.jiggleScale;
   let thicknessNorm = clamp((vd.w - 0.004) / 0.11, 0.0, 1.0);
-  let thicknessAnchorScale = 1.0 - 0.42 * thicknessNorm;
+  let thicknessAnchorScale = 1.0 - 0.34 * thicknessNorm;
   let omega = ((28.0 + stiff * 48.0) / sqrt(0.55 + 0.45 * params.softScale)) *
-    (1.0 - 0.22 * params.couplingStrength) * thicknessAnchorScale;
+    (1.0 + 0.14 * params.couplingStrength) * thicknessAnchorScale;
   let omegaSq = omega * omega;
-  let runDampFactor = select(1.0, 0.62, params.running > 0.5);
+  let runDampFactor = select(1.0, 0.72, params.running > 0.5);
   let zeta = params.dampRatioBase * (1.13 + clamp(stiff, 0.0, 1.0) * 0.32) * runDampFactor;
   let damping = 2.0 * zeta * omega;
-  let depthGain = 0.18 + 1.45 * thicknessNorm;
-  let skinPullGain = omegaSq * (0.65 + 0.95 * params.couplingStrength) * (1.0 - stiff * 0.68);
+  let depthGain = 0.18 + 1.25 * thicknessNorm;
+  let skinPullGain = omegaSq * (0.35 + 0.40 * params.couplingStrength) * (1.0 - stiff * 0.68);
   var force = vec3<f32>(
-    -acceleration.x * compliance * depthGain * 1.65,
-    -acceleration.y * compliance * depthGain * 2.15,
-    -acceleration.z * compliance * depthGain * 1.65) + skinPullForce[i].xyz * skinPullGain;
+    -acceleration.x * compliance * depthGain * 1.25,
+    -acceleration.y * compliance * depthGain * 1.65,
+    -acceleration.z * compliance * depthGain * 1.25) + skinPullForce[i].xyz * skinPullGain;
+
   var disp = particles[i].disp.xyz;
   var velocity = particles[i].vel.xyz;
   if (params.pokeActive > 0.5) {
@@ -247,12 +269,14 @@ fn integrate(@builtin(global_invocation_id) gid: vec3<u32>) {
       let targetIndent = params.pokeDepth * falloff * (1.0 - stiff * 0.72);
       let gap = targetIndent - dot(disp, params.pokeDir.xyz);
       if (gap > 0.0) {
-        force += params.pokeDir.xyz * (gap * 11500.0 * (0.65 + 0.35 * params.softScale));
+        let kPoke = 11500.0 * (0.65 + 0.35 * params.softScale);
+        force += params.pokeDir.xyz * (gap * kPoke);
       }
     }
   }
-  let denom = 1.0 + damping * params.subDt + omegaSq * params.subDt * params.subDt;
-  velocity = (velocity + (force - omegaSq * disp) * params.subDt) / denom;
+
+  let invDenom = 1.0 / (1.0 + damping * params.subDt + omegaSq * params.subDt * params.subDt);
+  velocity = (velocity + (force - omegaSq * disp) * params.subDt) * invDenom;
   disp += velocity * params.subDt;
   particles[i].scratchDisp = vec4<f32>(disp, 0.0);
   particles[i].scratchVel = vec4<f32>(velocity, 0.0);
@@ -261,26 +285,41 @@ fn integrate(@builtin(global_invocation_id) gid: vec3<u32>) {
 fn couple(@builtin(global_invocation_id) gid: vec3<u32>) {
   let i = gid.x;
   if (i >= u32(params.count)) { return; }
-  if (params.softScale <= 1e-4 || params.jiggleScale <= 1e-4) {
-    particles[i].disp = vec4<f32>(0.0);
-    particles[i].vel = vec4<f32>(0.0);
-    return;
-  }
   var disp = particles[i].scratchDisp.xyz;
   var velocity = particles[i].scratchVel.xyz;
-  let normal = anchors[i].normal.xyz;
+  let baseStiff = voxelData[i * 4u + 1u].w;
+  let cWeight = params.couplingStrength * (1.0 - baseStiff * 0.58) * 0.16;
+  if (cWeight > 0.001) {
+    let nbrBase = topology[5u] + i * 6u;
+    var sumDisp = vec3<f32>(0.0);
+    var sumVel = vec3<f32>(0.0);
+    var nCount: f32 = 0.0;
+    for (var k: u32 = 0u; k < 6u; k = k + 1u) {
+      let ni = bitcast<i32>(topology[nbrBase + k]);
+      if (ni >= 0) {
+        let uNi = u32(ni);
+        sumDisp += particles[uNi].scratchDisp.xyz;
+        sumVel += particles[uNi].scratchVel.xyz;
+        nCount += 1.0;
+      }
+    }
+    if (nCount > 0.0) {
+      let invN = 1.0 / nCount;
+      disp += (sumDisp * invN - disp) * cWeight;
+      velocity += (sumVel * invN - velocity) * (cWeight * 0.12);
+    }
+  }
   let vd = voxelData[i * 4u];
-  let boneDist = voxelData[i * 4u + 3u].z;
-  let floorClear = min(vd.w, boneDist + 0.012);
-  let nProj = dot(disp, normal);
+  let coupling = voxelData[i * 4u + 3u];
+  let normal = anchors[i].normal.xyz;
+  let floorClear = min(vd.w, coupling.z + 0.012);
   let minProj = -max(0.003, floorClear * 0.72);
+  let nProj = dot(disp, normal);
   if (nProj < minProj) {
     disp += (minProj - nProj) * normal;
     let vn = dot(velocity, normal);
     if (vn < 0.0) { velocity -= vn * normal * 0.96; }
   }
-  let partA = u32(voxelData[i * 4u + 2u].x + 0.5) >> 8u;
-  resolveVoxelSelfCollision(&disp, &velocity, partA, anchors[i].world.xyz, normal, 0.72);
   particles[i].disp = vec4<f32>(disp, 0.0);
   particles[i].vel = vec4<f32>(velocity, 0.0);
 }
@@ -326,11 +365,12 @@ fn solveEdges(@builtin(global_invocation_id) gid: vec3<u32>) {
   let pA = anchors[a].world.xyz + particles[a].disp.xyz;
   let pB = anchors[b].world.xyz + particles[b].disp.xyz;
   let delta = pA - pB;
-  let edgeLength = length(delta);
-  if (edgeLength < 1e-7) {
+  let lenSq = dot(delta, delta);
+  if (lenSq < 1e-14) {
     constraintLambdas[edgeCount + edgeIndex] = 0.0;
     return;
   }
+  let edgeLength = sqrt(lenSq);
   let stiffnessA = voxelData[a * 4u + 1u].w;
   let stiffnessB = voxelData[b * 4u + 1u].w;
   let averageStiffness = (stiffnessA + stiffnessB) * 0.5;
@@ -339,7 +379,7 @@ fn solveEdges(@builtin(global_invocation_id) gid: vec3<u32>) {
   let compliance =
     (0.00065 * (1.15 - averageStiffness * 0.65) * (0.75 + params.softScale * 0.25)) /
     (0.03 + params.couplingStrength * params.couplingStrength * 2.1);
-  let alpha = compliance / (params.subDt * params.subDt);
+  let alpha = (compliance / (params.subDt * params.subDt)) * EDGE_ALPHA_SCALE;
   let restLength = bitcast<f32>(topology[edgeRestOffset + edgeIndex]);
   let constraint = edgeLength - restLength;
   let oldLambda = constraintLambdas[edgeIndex];
@@ -365,19 +405,20 @@ fn solveTetrahedra(@builtin(global_invocation_id) gid: vec3<u32>) {
   let e10 = p1 - p0;
   let e20 = p2 - p0;
   let e30 = p3 - p0;
-  let currentVolume = dot(e10, cross(e20, e30)) / 6.0;
+  let c23 = cross(e20, e30);
+  let sixVol = dot(e10, c23);
   let restVolume = bitcast<f32>(topology[tetraRestOffset + tetraIndex]);
-  if (restVolume < 1e-10 || currentVolume <= 1e-10) {
-    constraintLambdas[topology[1u] * 2u + tetraCount + tetraIndex] = 0.0;
-    return;
-  }
-  let constraint = clamp(currentVolume / restVolume - 1.0, -0.65, 0.65);
-  if (abs(constraint) < 2e-5) {
+  if (restVolume < 1e-10 || sixVol <= 6e-10) {
     constraintLambdas[topology[1u] * 2u + tetraCount + tetraIndex] = 0.0;
     return;
   }
   let invSixRest = 1.0 / (6.0 * restVolume);
-  let g1 = cross(e20, e30) * invSixRest;
+  let constraint = clamp(sixVol * invSixRest - 1.0, -0.65, 0.65);
+  if (abs(constraint) < 2e-5) {
+    constraintLambdas[topology[1u] * 2u + tetraCount + tetraIndex] = 0.0;
+    return;
+  }
+  let g1 = c23 * invSixRest;
   let g2 = cross(e30, e10) * invSixRest;
   let g3 = cross(e10, e20) * invSixRest;
   let g0 = -(g1 + g2 + g3);
@@ -394,7 +435,7 @@ fn solveTetrahedra(@builtin(global_invocation_id) gid: vec3<u32>) {
   let volumeCompliance =
     (0.00065 * (1.0 - stiffnessAverage * 0.3) * (0.85 + params.softScale * 0.15)) /
     (0.03 + params.couplingStrength * params.couplingStrength * 2.1);
-  let alpha = volumeCompliance / (params.subDt * params.subDt);
+  let alpha = (volumeCompliance / (params.subDt * params.subDt)) * TET_ALPHA_SCALE;
   let lambdaOffset = topology[1u] * 2u;
   let oldLambda = constraintLambdas[lambdaOffset + tetraIndex];
   let deltaLambda = (-constraint - alpha * oldLambda) / (denominator + alpha);
@@ -423,20 +464,26 @@ fn solveConstraints(@builtin(global_invocation_id) gid: vec3<u32>) {
   for (var adj = edgeStart; adj < edgeEnd; adj = adj + 1u) {
     let encoded = topology[edgeAdjIndicesOffset + adj];
     let edgeIndex = encoded >> 1u;
+    let deltaLambda = constraintLambdas[edgeCount + edgeIndex];
+    if (deltaLambda == 0.0) { continue; }
     let endpoint = encoded & 1u;
     let a = topology[topology[6u] + edgeIndex * 2u];
     let b = topology[topology[6u] + edgeIndex * 2u + 1u];
     let other = select(a, b, endpoint == 0u);
     let otherPosition = anchors[other].world.xyz + particles[other].disp.xyz;
     let delta = currentPosition - otherPosition;
-    let edgeLength = length(delta);
-    if (edgeLength < 1e-7) { continue; }
-    let deltaLambda = constraintLambdas[edgeCount + edgeIndex];
-    correction += wi * (delta / edgeLength) * deltaLambda;
+    let lenSq = dot(delta, delta);
+    if (lenSq < 1e-14) { continue; }
+    correction += delta * (wi * deltaLambda / sqrt(lenSq));
   }
+  let tetLamBase = edgeCount * 2u + topology[2u];
   for (var adj = tetStart; adj < tetEnd; adj = adj + 1u) {
     let encoded = topology[tetAdjIndicesOffset + adj];
     let tetraIndex = encoded >> 2u;
+    let deltaLambda = constraintLambdas[tetLamBase + tetraIndex];
+    if (deltaLambda == 0.0) { continue; }
+    let restVol = bitcast<f32>(topology[tetRestOffset + tetraIndex]);
+    if (restVol < 1e-10) { continue; }
     let localVertex = encoded & 3u;
     let t4 = tetOffset + tetraIndex * 4u;
     let i0 = topology[t4];
@@ -450,22 +497,22 @@ fn solveConstraints(@builtin(global_invocation_id) gid: vec3<u32>) {
     let e10 = p1 - p0;
     let e20 = p2 - p0;
     let e30 = p3 - p0;
-    let invSixRest = 1.0 / (6.0 * bitcast<f32>(topology[tetRestOffset + tetraIndex]));
+    let invSixRest = 1.0 / (6.0 * restVol);
     let g1 = cross(e20, e30) * invSixRest;
     let g2 = cross(e30, e10) * invSixRest;
     let g3 = cross(e10, e20) * invSixRest;
-    let g0 = -(g1 + g2 + g3);
-    var localGradient = g0;
+    var localGradient = -(g1 + g2 + g3);
     if (localVertex == 1u) { localGradient = g1; }
     else if (localVertex == 2u) { localGradient = g2; }
     else if (localVertex == 3u) { localGradient = g3; }
-    let deltaLambda = constraintLambdas[edgeCount * 2u + topology[2u] + tetraIndex];
-    correction += wi * localGradient * deltaLambda;
+    correction += localGradient * (wi * deltaLambda * TET_SCALE);
   }
   let deg = f32((edgeEnd - edgeStart) + (tetEnd - tetStart));
-  correction *= 1.0 / max(1.0, deg * 0.45);
-  let correctionLength = length(correction);
-  if (correctionLength > 0.007) { correction *= 0.007 / correctionLength; }
+  correction *= 1.0 / max(1.0, deg * JACOBI_D_SCALE);
+  let corrSq = dot(correction, correction);
+  if (corrSq > MAX_ITER_CORR * MAX_ITER_CORR) {
+    correction *= MAX_ITER_CORR / sqrt(corrSq);
+  }
   particles[i].scratchDisp = vec4<f32>(correction, 0.0);
 }
 @compute @workgroup_size(64)
@@ -480,9 +527,14 @@ fn applyConstraintCorrection(@builtin(global_invocation_id) gid: vec3<u32>) {
 fn updateConstraintVelocity(@builtin(global_invocation_id) gid: vec3<u32>) {
   let i = gid.x;
   if (i >= u32(params.count)) { return; }
-  let velTransfer = 0.04 + params.couplingStrength * 0.12;
-  let velocity = particles[i].vel.xyz +
-    particles[i].solverOffset.xyz / params.subDt * velTransfer;
+  let rawOff = particles[i].solverOffset.xyz;
+  var off = rawOff;
+  let offSq = dot(off, off);
+  if (offSq > MAX_STEP_CORR * MAX_STEP_CORR) {
+    off *= MAX_STEP_CORR / sqrt(offSq);
+    particles[i].disp = vec4<f32>(particles[i].disp.xyz + (off - rawOff), 0.0);
+  }
+  let velocity = particles[i].vel.xyz + off * (VEL_TRANSFER / params.subDt);
   particles[i].vel = vec4<f32>(velocity, 0.0);
 }
 @compute @workgroup_size(64)
@@ -515,14 +567,22 @@ fn finish(@builtin(global_invocation_id) gid: vec3<u32>) {
   let stiffness = clamp(voxelData[i * 4u + 1u].w + fasciaBias * params.fasciaClampScale, 0.0, 0.96);
   let stiffnessRetention = 1.0 - stiffness * 0.85;
   let reachScale = max(0.4 * min(1.0, params.softScale / 0.25), params.jiggleScale);
+  let reachCap = min(1.35, 0.55 + 0.55 * reachScale);
+  let capFactor = reachCap * (1.0 - 0.24 * params.couplingStrength);
   let maxDisp = min(
     0.088,
-    min(0.078, 0.006 + vd.w * 1.15) * reachScale * stiffnessRetention
+    min(0.082, 0.006 + vd.w * 0.78) * capFactor * stiffnessRetention
   );
+  let knee = maxDisp * 0.75;
   let dispLength = length(disp);
-  if (dispLength > maxDisp) {
-    disp *= maxDisp / max(dispLength, 1e-8);
-    velocity *= 0.75;
+  if (dispLength > knee) {
+    let span = maxDisp - knee;
+    let over = dispLength - knee;
+    let softLen = min(maxDisp, knee + (over * span) / sqrt(span * span + over * over));
+    disp *= softLen / max(dispLength, 1e-8);
+    if (dispLength > maxDisp) {
+      velocity *= 0.72;
+    }
   }
   particles[i].disp = vec4<f32>(disp, 0.0);
   particles[i].vel = vec4<f32>(velocity, 0.0);

@@ -124,7 +124,7 @@ fn evalDqsVertex(v: u32, posOut: ptr<function, vec3<f32>>, normOut: ptr<function
     let idx = u32(round(bi[k]));
     let qr = boneDqs[idx * 2u];
     let qd = boneDqs[idx * 2u + 1u];
-    let s = select(w, -w, dot(r0, qr) < 0.0);
+    let s = select(w, -w, k > 0u && dot(r0, qr) < 0.0);
     br += qr * s;
     bd += qd * s;
   }
@@ -318,96 +318,42 @@ fn meshSmoothFatDisp(@builtin(global_invocation_id) gid: vec3<u32>) {
   let vc = u32(params.vCount + 0.5);
   if (v >= vc || params.isActive < 0.5 || params.isFascia > 0.5 || params.hasFatDisp < 0.5) { return; }
 
-  let tOffBase = topology[2u];
-  let tPartBase = topology[3u];
-  let start = topology[tOffBase + v];
-  let end = topology[tOffBase + v + 1u];
-  var acc = vec3<f32>(0.0);
-  var cnt: f32 = 0.0;
-  for (var idx: u32 = start; idx < end; idx = idx + 1u) {
-    let b = topology[tPartBase + idx * 2u];
-    let c = topology[tPartBase + idx * 2u + 1u];
-    acc += workBuf[2u * vc + b].xyz + workBuf[2u * vc + c].xyz;
-    cnt += 2.0;
-  }
-  var fd = workBuf[2u * vc + v].xyz;
-  if (cnt > 0.0) {
-    fd = fd * 0.68 + (acc / cnt) * 0.32;
-  }
-  let p = workBuf[v].xyz + fd;
-  workBuf[v] = vec4<f32>(p, 0.0);
-  workBuf[vc + v] = vec4<f32>(p, 0.0);
-}
-
-@compute @workgroup_size(64)
-fn stretchMarkActive(@builtin(global_invocation_id) gid: vec3<u32>) {
-  let v = gid.x;
-  let vc = u32(params.vCount + 0.5);
-  if (v >= vc || params.isActive < 0.5) { return; }
-
-  let eOffBase = topology[4u];
-  let eEntBase = topology[5u];
-  let start = topology[eOffBase + v];
-  let end = topology[eOffBase + v + 1u];
-  let pA = workBuf[v].xyz;
-  var seed: f32 = 0.0;
-  for (var e: u32 = start; e < end; e = e + 1u) {
-    let eb = eEntBase + e * 4u;
-    let partner = topology[eb];
-    let restLen = bitcast<f32>(topology[eb + 1u]);
-    let delta = workBuf[partner].xyz - pA;
-    let dSq = dot(delta, delta);
-    let rSq = restLen * restLen;
-    if (dSq > 1.44 * rSq || dSq < 0.52 * rSq) {
-      seed = 1.0;
-      break;
-    }
-  }
-  workBuf[2u * vc + v].w = seed;
-  workBuf[3u * vc + v].w = seed;
-}
-
-fn expandHaloStep(v: u32, vc: u32, srcSlot: u32, dstSlot: u32) {
-  var flag = workBuf[srcSlot * vc + v].w;
-  if (flag < 0.5) {
+  let myDisp = workBuf[2u * vc + v].xyz;
+  let mob = meshVerts[v * 8u].w;
+  var smoothDisp = myDisp;
+  if (mob > 0.005) {
     let eOffBase = topology[4u];
     let eEntBase = topology[5u];
     let start = topology[eOffBase + v];
     let end = topology[eOffBase + v + 1u];
+    var sum = vec3<f32>(0.0);
+    var cnt: f32 = 0.0;
     for (var e: u32 = start; e < end; e = e + 1u) {
       let partner = topology[eEntBase + e * 4u];
-      if (workBuf[srcSlot * vc + partner].w > 0.5) {
-        flag = 1.0;
-        break;
-      }
+      sum += workBuf[2u * vc + partner].xyz;
+      cnt += 1.0;
+    }
+    if (cnt > 0.0) {
+      let avg = sum / cnt;
+      smoothDisp = myDisp + (avg - myDisp) * 0.42;
     }
   }
-  workBuf[dstSlot * vc + v].w = flag;
-}
-
-@compute @workgroup_size(64)
-fn stretchExpandAB(@builtin(global_invocation_id) gid: vec3<u32>) {
-  let v = gid.x;
-  let vc = u32(params.vCount + 0.5);
-  if (v >= vc || params.isActive < 0.5) { return; }
-  expandHaloStep(v, vc, 2u, 3u);
-}
-
-@compute @workgroup_size(64)
-fn stretchExpandBA(@builtin(global_invocation_id) gid: vec3<u32>) {
-  let v = gid.x;
-  let vc = u32(params.vCount + 0.5);
-  if (v >= vc || params.isActive < 0.5) { return; }
-  expandHaloStep(v, vc, 3u, 2u);
+  let pos = workBuf[v].xyz + smoothDisp;
+  workBuf[v] = vec4<f32>(pos, 0.0);
+  workBuf[vc + v] = vec4<f32>(pos, 0.0);
 }
 
 fn jacobiStretchStep(v: u32, vc: u32, srcSlot: u32, dstSlot: u32) {
   let pA = workBuf[srcSlot * vc + v].xyz;
-  let activeSelf = workBuf[2u * vc + v].w > 0.5;
   let eOffBase = topology[4u];
   let eEntBase = topology[5u];
   let start = topology[eOffBase + v];
   let end = topology[eOffBase + v + 1u];
+  let stiffBoost = select(1.15, 1.6, params.isFascia > 0.5);
+  let sHigh = min(0.98, 0.90 * stiffBoost);
+  let sMid = min(0.92, 0.58 * stiffBoost);
+  let sLow = min(0.45, 0.16 * stiffBoost);
+  let sComp = min(0.65, 0.24 * stiffBoost);
   var sumCorr = vec3<f32>(0.0);
   var actDeg: f32 = 0.0;
 
@@ -419,8 +365,6 @@ fn jacobiStretchStep(v: u32, vc: u32, srcSlot: u32, dstSlot: u32) {
     let delta = workBuf[srcSlot * vc + partner].xyz - pA;
     let dSq = dot(delta, delta);
     let rSq = restLen * restLen;
-    let inHalo = activeSelf || (workBuf[2u * vc + partner].w > 0.5);
-    if (!inHalo && dSq <= 1.12 * rSq) { continue; }
     if (dSq < 1e-12 || (dSq <= 1.08 * rSq && dSq >= 0.25 * rSq)) { continue; }
 
     let curLen = sqrt(dSq);
@@ -429,16 +373,16 @@ fn jacobiStretchStep(v: u32, vc: u32, srcSlot: u32, dstSlot: u32) {
     var stiff: f32 = 0.0;
     if (ratio > 1.48) {
       targetLen = restLen * (1.40 + min(0.16, (ratio - 1.40) * 0.04));
-      stiff = 0.90;
+      stiff = sHigh;
     } else if (ratio > 1.24) {
       targetLen = restLen * (1.20 + (ratio - 1.20) * 0.25);
-      stiff = 0.58;
+      stiff = sMid;
     } else if (ratio > 1.03) {
       targetLen = restLen * (1.0 + (ratio - 1.0) * 0.45);
-      stiff = 0.16;
+      stiff = sLow;
     } else if (ratio < 0.48) {
       targetLen = restLen * 0.50;
-      stiff = 0.24;
+      stiff = sComp;
     } else {
       continue;
     }
@@ -451,26 +395,85 @@ fn jacobiStretchStep(v: u32, vc: u32, srcSlot: u32, dstSlot: u32) {
 }
 
 @compute @workgroup_size(64)
-fn stretchJacobiAB(@builtin(global_invocation_id) gid: vec3<u32>) {
+fn stretchMarkActive(@builtin(global_invocation_id) gid: vec3<u32>) {
   let v = gid.x;
   let vc = u32(params.vCount + 0.5);
   if (v >= vc || params.isActive < 0.5) { return; }
-  jacobiStretchStep(v, vc, 0u, 1u);
+
+  let pA = workBuf[v].xyz;
+  let eOffBase = topology[4u];
+  let eEntBase = topology[5u];
+  let start = topology[eOffBase + v];
+  let end = topology[eOffBase + v + 1u];
+  var active: f32 = 0.0;
+  for (var e: u32 = start; e < end; e = e + 1u) {
+    let eb = eEntBase + e * 4u;
+    let partner = topology[eb];
+    let restLen = bitcast<f32>(topology[eb + 1u]);
+    let delta = workBuf[partner].xyz - pA;
+    let dSq = dot(delta, delta);
+    let rSq = restLen * restLen;
+    if (dSq > 1.44 * rSq || dSq < 0.52 * rSq) {
+      active = 1.0;
+      break;
+    }
+  }
+  workBuf[2u * vc + v].w = active;
+  workBuf[3u * vc + v].w = active;
 }
 
 @compute @workgroup_size(64)
-fn stretchJacobiBA(@builtin(global_invocation_id) gid: vec3<u32>) {
+fn stretchExpandAB(@builtin(global_invocation_id) gid: vec3<u32>) {
   let v = gid.x;
   let vc = u32(params.vCount + 0.5);
   if (v >= vc || params.isActive < 0.5) { return; }
-  jacobiStretchStep(v, vc, 1u, 0u);
+  var active = workBuf[2u * vc + v].w;
+  if (active < 0.5) {
+    let eOffBase = topology[4u];
+    let eEntBase = topology[5u];
+    let start = topology[eOffBase + v];
+    let end = topology[eOffBase + v + 1u];
+    for (var e: u32 = start; e < end; e = e + 1u) {
+      let partner = topology[eEntBase + e * 4u];
+      if (workBuf[2u * vc + partner].w > 0.5) {
+        active = 1.0;
+        break;
+      }
+    }
+  }
+  workBuf[3u * vc + v].w = active;
+}
+
+@compute @workgroup_size(64)
+fn stretchExpandBA(@builtin(global_invocation_id) gid: vec3<u32>) {
+  let v = gid.x;
+  let vc = u32(params.vCount + 0.5);
+  if (v >= vc || params.isActive < 0.5) { return; }
+  var active = workBuf[3u * vc + v].w;
+  if (active < 0.5) {
+    let eOffBase = topology[4u];
+    let eEntBase = topology[5u];
+    let start = topology[eOffBase + v];
+    let end = topology[eOffBase + v + 1u];
+    for (var e: u32 = start; e < end; e = e + 1u) {
+      let partner = topology[eEntBase + e * 4u];
+      if (workBuf[3u * vc + partner].w > 0.5) {
+        active = 1.0;
+        break;
+      }
+    }
+  }
+  workBuf[2u * vc + v].w = active;
 }
 
 fn haloSmoothStep(v: u32, vc: u32, srcSlot: u32, dstSlot: u32, gain: f32) {
   let p = workBuf[srcSlot * vc + v].xyz;
-  let isVertActive = workBuf[2u * vc + v].w > 0.5;
+  if (workBuf[2u * vc + v].w < 0.5) {
+    workBuf[dstSlot * vc + v] = vec4<f32>(p, 0.0);
+    return;
+  }
   let mob = meshVerts[v * 8u].w;
-  if (!isVertActive || mob < 0.05) {
+  if (mob < 0.05) {
     workBuf[dstSlot * vc + v] = vec4<f32>(p, 0.0);
     return;
   }
@@ -507,6 +510,22 @@ fn stretchHaloBA(@builtin(global_invocation_id) gid: vec3<u32>) {
   let vc = u32(params.vCount + 0.5);
   if (v >= vc || params.isActive < 0.5) { return; }
   haloSmoothStep(v, vc, 1u, 0u, -0.18);
+}
+
+@compute @workgroup_size(64)
+fn stretchJacobiAB(@builtin(global_invocation_id) gid: vec3<u32>) {
+  let v = gid.x;
+  let vc = u32(params.vCount + 0.5);
+  if (v >= vc || params.isActive < 0.5) { return; }
+  jacobiStretchStep(v, vc, 0u, 1u);
+}
+
+@compute @workgroup_size(64)
+fn stretchJacobiBA(@builtin(global_invocation_id) gid: vec3<u32>) {
+  let v = gid.x;
+  let vc = u32(params.vCount + 0.5);
+  if (v >= vc || params.isActive < 0.5) { return; }
+  jacobiStretchStep(v, vc, 1u, 0u);
 }
 
 @compute @workgroup_size(64)

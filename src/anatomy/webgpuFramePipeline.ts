@@ -60,8 +60,8 @@ fn reduceMaxDisp(@builtin(local_invocation_id) lidVec: vec3<u32>) {
   loop {
     if (i >= info.count) { break; }
     let d = src[i * info.strideVec4 + info.dispVec4Offset].xyz;
-    let len = length(d);
-    if (len > localMax) { localMax = len; }
+    let lenSq = dot(d, d);
+    if (lenSq > localMax) { localMax = lenSq; }
     i = i + 256u;
   }
   sharedMax[lid] = localMax;
@@ -76,7 +76,7 @@ fn reduceMaxDisp(@builtin(local_invocation_id) lidVec: vec3<u32>) {
     stride = stride >> 1u;
   }
   if (lid == 0u) {
-    outMax[0] = sharedMax[0];
+    outMax[0] = sqrt(sharedMax[0]);
   }
 }
 `;
@@ -251,6 +251,7 @@ class WebGpuAnatomyPipelineImpl implements WebGpuAnatomyPipeline {
     this.musclePipeline?.resetState();
     this.xpbdFat?.resetState();
     this.legacyFat?.resetState();
+    this.skinDeformer?.resetCouplingThrottle();
   }
 
   private ensureReadbackBuffer(bytes: number): any {

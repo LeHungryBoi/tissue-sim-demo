@@ -239,3 +239,111 @@ export function evalAsymmetricRadius8(
   const r = rEllipse * scale;
   return { rFront: r * cosT, rSide: r * sinT };
 }
+
+const _sharedDqBones = new Float32Array(32 * 8);
+const _lastBoneMatSnap = new Float32Array(32 * 16);
+let _lastBoneCount = -1;
+
+/**
+ * Converts column-major 4x4 bone skin matrices into unit dual quaternions (`outDq`, 8 floats/bone).
+ */
+export function fillBoneDualQuats(
+  boneSkinMatrices: Float32Array,
+  outDq: Float32Array,
+): number {
+  const boneCount = Math.min(32, (boneSkinMatrices.length / 16) | 0);
+  for (let b = 0; b < boneCount; b++) {
+    const mOff = b * 16;
+    const dOff = b * 8;
+    const m0 = boneSkinMatrices[mOff + 0];
+    const m1 = boneSkinMatrices[mOff + 1];
+    const m2 = boneSkinMatrices[mOff + 2];
+    const m4 = boneSkinMatrices[mOff + 4];
+    const m5 = boneSkinMatrices[mOff + 5];
+    const m6 = boneSkinMatrices[mOff + 6];
+    const m8 = boneSkinMatrices[mOff + 8];
+    const m9 = boneSkinMatrices[mOff + 9];
+    const m10 = boneSkinMatrices[mOff + 10];
+    const tx = boneSkinMatrices[mOff + 12];
+    const ty = boneSkinMatrices[mOff + 13];
+    const tz = boneSkinMatrices[mOff + 14];
+
+    const trace = m0 + m5 + m10;
+    let qx = 0;
+    let qy = 0;
+    let qz = 0;
+    let qw = 1;
+    if (trace > 0) {
+      const s = 0.5 / Math.sqrt(trace + 1.0);
+      qw = 0.25 / s;
+      qx = (m6 - m9) * s;
+      qy = (m8 - m2) * s;
+      qz = (m1 - m4) * s;
+    } else if (m0 > m5 && m0 > m10) {
+      const s = 2.0 * Math.sqrt(Math.max(1e-8, 1.0 + m0 - m5 - m10));
+      qw = (m6 - m9) / s;
+      qx = 0.25 * s;
+      qy = (m4 + m1) / s;
+      qz = (m8 + m2) / s;
+    } else if (m5 > m10) {
+      const s = 2.0 * Math.sqrt(Math.max(1e-8, 1.0 + m5 - m0 - m10));
+      qw = (m8 - m2) / s;
+      qx = (m4 + m1) / s;
+      qy = 0.25 * s;
+      qz = (m9 + m6) / s;
+    } else {
+      const s = 2.0 * Math.sqrt(Math.max(1e-8, 1.0 + m10 - m0 - m5));
+      qw = (m1 - m4) / s;
+      qx = (m8 + m2) / s;
+      qy = (m9 + m6) / s;
+      qz = 0.25 * s;
+    }
+
+    const qLen = Math.sqrt(qx * qx + qy * qy + qz * qz + qw * qw);
+    const qInvLen = qLen > 0 ? 1.0 / qLen : 1.0;
+    qx *= qInvLen;
+    qy *= qInvLen;
+    qz *= qInvLen;
+    qw *= qInvLen;
+
+    outDq[dOff + 0] = qx;
+    outDq[dOff + 1] = qy;
+    outDq[dOff + 2] = qz;
+    outDq[dOff + 3] = qw;
+    outDq[dOff + 4] = 0.5 * (tx * qw + ty * qz - tz * qy);
+    outDq[dOff + 5] = 0.5 * (-tx * qz + ty * qw + tz * qx);
+    outDq[dOff + 6] = 0.5 * (tx * qy - ty * qx + tz * qw);
+    outDq[dOff + 7] = -0.5 * (tx * qx + ty * qy + tz * qz);
+  }
+  return boneCount;
+}
+
+/**
+ * Returns the shared zero-GC dual-quaternion table for `boneSkinMatrices`,
+ * reusing the cached conversion when the pose matrices have not changed.
+ */
+export function getSharedBoneDualQuats(boneSkinMatrices: Float32Array): {
+  dq: Float32Array;
+  boneCount: number;
+} {
+  const boneCount = Math.min(32, (boneSkinMatrices.length / 16) | 0);
+  const floatCount = boneCount * 16;
+  let same = boneCount === _lastBoneCount;
+  if (same) {
+    for (let i = 0; i < floatCount; i++) {
+      if (_lastBoneMatSnap[i] !== boneSkinMatrices[i]) {
+        same = false;
+        break;
+      }
+    }
+  }
+  if (!same) {
+    for (let i = 0; i < floatCount; i++) {
+      _lastBoneMatSnap[i] = boneSkinMatrices[i];
+    }
+    _lastBoneCount = boneCount;
+    fillBoneDualQuats(boneSkinMatrices, _sharedDqBones);
+  }
+  return { dq: _sharedDqBones, boneCount };
+}
+
