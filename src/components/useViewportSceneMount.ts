@@ -121,8 +121,11 @@ export function useViewportSceneMount({
           const p = propsRef.current;
           const keepRunning =
             (p.runSettings.playing &&
-              (p.mode === 'preview' || p.mode === 'armature' || p.mode === 'inspect')) ||
-            (p.mode === 'preview' &&
+              (p.mode === 'preview' ||
+                p.mode === 'swing' ||
+                p.mode === 'armature' ||
+                p.mode === 'inspect')) ||
+            ((p.mode === 'preview' || p.mode === 'swing') &&
               (p.poke.preset !== 'none' ||
                 Boolean(interactivePokeRef.current?.active) ||
                 Boolean(sceneRefs.current?.tissueSettling))) ||
