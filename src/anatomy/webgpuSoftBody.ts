@@ -14,6 +14,7 @@ import {
   type ActivePokeInput,
   type FatSimBuffers,
 } from './softBody';
+import { computeRawInnerCap, resolveFatSwingTuning } from './skinSwingHeatmap';
 import {
   getSharedWebGpuDevice,
   isSharedWebGpuUnavailable,
@@ -120,7 +121,7 @@ class WebGpuFatSimulationImpl implements WebGpuFatSimulation {
   private readonly edgeCount: number;
   private readonly tetraCount: number;
   private readonly muscleUploadScratch = new Float32Array(256 * 4);
-  private readonly paramsScratch = new Float32Array(28);
+  private readonly paramsScratch = new Float32Array(40);
   private readonly selfCollisionScratch = new Float32Array(WEBGPU_SELF_COLLISION_FLOATS);
   private readonly skinPullScratch: Float32Array;
   private readonly voxelDataScratch: Float32Array;
@@ -155,7 +156,7 @@ class WebGpuFatSimulationImpl implements WebGpuFatSimulation {
     const lambdaCount = this.edgeCount * 2 + this.tetraCount * 2;
     const initialLambdas = new Float32Array(Math.max(1, lambdaCount));
 
-    this.paramsBuffer = create(112, usage.UNIFORM | usage.COPY_DST);
+    this.paramsBuffer = create(160, usage.UNIFORM | usage.COPY_DST);
     this.selfCollisionBuffer = create(WEBGPU_SELF_COLLISION_FLOATS * 4, usage.UNIFORM | usage.COPY_DST);
     this.voxelBuffer = create(this.voxelDataScratch.byteLength, storageCopy);
     // Reserve space after bone matrices for up to 256 live muscle coupling vec4s (covers all 219 muscles)
@@ -301,10 +302,23 @@ class WebGpuFatSimulationImpl implements WebGpuFatSimulation {
       0,
       Math.min(1.5, fatPhysics.fasciaStiffness ?? DEFAULT_FAT_PHYSICS.fasciaStiffness),
     );
+    const tuning = resolveFatSwingTuning(fatPhysics);
     params[24] = fasciaBiasScale;
     params[25] = fasciaBiasScale * 0.9;
     params[26] = selfCollisionUniform && selfCollisionUniform[0] > 0.5 ? 1 : 0;
-    params[27] = 0;
+    params[27] = tuning.couplingCapDrop;
+    params[28] = tuning.inertiaXZ;
+    params[29] = tuning.inertiaY;
+    params[30] = tuning.accelLimitXZ;
+    params[31] = tuning.accelLimitY;
+    params[32] = tuning.runDamping;
+    params[33] = tuning.couplingStiff;
+    params[34] = tuning.skinPullScale;
+    params[35] = tuning.depthSwing;
+    params[36] = tuning.depthAnchorDrop;
+    params[37] = computeRawInnerCap(tuning.maxSwingCap);
+    params[38] = tuning.maxSwingCap;
+    params[39] = tuning.tetherKnee;
 
     this.device.queue.writeBuffer(this.paramsBuffer, 0, params);
     this.device.queue.writeBuffer(

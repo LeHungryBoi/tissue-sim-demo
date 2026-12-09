@@ -8,12 +8,22 @@ export type Vec3 = [number, number, number];
 
 export type EditMode =
   | 'preview'
+  | 'swing'
   | 'armature'
   | 'muscle'
   | 'skin'
   | 'paint'
   | 'inspect'
   | 'poseCheck';
+
+export type SwingHeatmapMetric = 'displacement' | 'capPressure';
+
+export interface SwingLiveStats {
+  meanMm: number;
+  p95Mm: number;
+  maxMm: number;
+  atKneePct: number;
+}
 
 export type StaticPoseId =
   | 'armUpBack'
@@ -260,7 +270,7 @@ export type PokePreset = 'none' | 'belly' | 'chest' | 'glute' | 'thigh';
 export type FatSolverMode = 'xpbd' | 'legacy';
 
 export interface FatPhysicsSettings {
-  /** Softness / compliance scale (0.2 .. 2.0) */
+  /** Softness / compliance scale (0.2 .. 2.2) */
   softness: number;
   /** Viscoelastic damping ratio (0.05 .. 1.6; lower values allow more rebound) */
   damping: number;
@@ -268,6 +278,30 @@ export interface FatPhysicsSettings {
   coupling: number;
   /** Fascial tract stiffness bias multiplier applied over aponeurotic bands (0.0 .. 1.2) */
   fasciaStiffness: number;
+  /** Horizontal (X/Z) inertial drive multiplier (default 1.25; previous 1.65) */
+  inertiaXZ?: number;
+  /** Vertical (Y) inertial bounce multiplier (default 1.65; previous 2.15) */
+  inertiaY?: number;
+  /** Soft hyperbolic cap on horizontal anchor acceleration in m/s² (default 20; previous 24) */
+  accelLimitXZ?: number;
+  /** Soft hyperbolic cap on vertical anchor acceleration in m/s² (default 30; previous 36) */
+  accelLimitY?: number;
+  /** Damping multiplier applied while running (default 0.72; previous 0.62) */
+  runDamping?: number;
+  /** How coupling shifts anchor spring frequency: omega *= 1 + k * coupling (default +0.14; previous -0.22) */
+  couplingStiff?: number;
+  /** Scale applied to dermal skin-to-fat pull force (default 1.0; previous ~2.1) */
+  skinPullScale?: number;
+  /** Extra inertial gain in thick outer adipose layers (default 1.25; previous 1.45) */
+  depthSwing?: number;
+  /** Anchor spring drop-off in thick outer adipose layers (default 0.34; previous 0.42) */
+  depthAnchorDrop?: number;
+  /** Hard outer swing displacement cap in meters (default 0.088; previous 0.150) */
+  maxSwingCap?: number;
+  /** Soft-knee tether onset fraction of local cap (default 0.75; 1.0 = hard clamp only) */
+  tetherKnee?: number;
+  /** Fraction by which Tissue Coupling trims the outer swing cap (default 0.24; previous 0.0) */
+  couplingCapDrop?: number;
 }
 
 export interface PokeSettings {

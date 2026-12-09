@@ -5,6 +5,7 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { ControlDockPreview } from './ControlDockPreview';
+import { ControlDockSwing } from './ControlDockSwing';
 import { ControlDockArmature } from './ControlDockArmature';
 import { ControlDockMuscle } from './ControlDockMuscle';
 import { ControlDockSkin } from './ControlDockSkin';
@@ -27,6 +28,8 @@ import type {
   SkinBranch,
   SkinInspectMode,
   StaticPoseSettings,
+  SwingHeatmapMetric,
+  SwingLiveStats,
   VertexInspectInfo,
   VoxelStats,
   WheelTarget,
@@ -44,6 +47,7 @@ export interface ControlDockProps {
   onSettleStaticPose: () => void;
   fatPhysics: FatPhysicsSettings;
   onUpdateFatPhysics: (patch: Partial<FatPhysicsSettings>) => void;
+  onResetFatPhysics: () => void;
   fatSolver: FatSolverMode;
   onChangeFatSolver: (solver: FatSolverMode) => void;
   legacyBulge: number;
@@ -115,10 +119,17 @@ export interface ControlDockProps {
   inspectWireframe: boolean;
   onToggleInspectWireframe: () => void;
   inspectedVertexInfo: VertexInspectInfo | null;
+  // Swing Map mode
+  swingMetric: SwingHeatmapMetric;
+  onChangeSwingMetric: (metric: SwingHeatmapMetric) => void;
+  swingScaleMaxMm: number;
+  onChangeSwingScaleMaxMm: (mm: number) => void;
+  swingStats: SwingLiveStats | null;
 }
 
 const MODE_TABS: { id: EditMode; label: string }[] = [
   { id: 'preview', label: 'Run & Skin' },
+  { id: 'swing', label: 'Swing Map' },
   { id: 'poseCheck', label: 'Pose Check' },
   { id: 'armature', label: 'Armature' },
   { id: 'muscle', label: 'Muscle Lattice' },
@@ -182,7 +193,7 @@ export function ControlDock(props: ControlDockProps) {
 
   return (
     <div
-      className={`pointer-events-none fixed bottom-4 left-1/2 -translate-x-1/2 z-20 w-[min(1160px,96vw)] transition-transform duration-200 ease-out ${
+      className={`pointer-events-none fixed bottom-4 left-1/2 -translate-x-1/2 z-20 w-[min(1220px,96vw)] transition-transform duration-200 ease-out ${
         collapsed ? 'translate-y-[calc(100%-30px)]' : 'translate-y-0'
       }`}
     >
@@ -207,7 +218,7 @@ export function ControlDock(props: ControlDockProps) {
         {/* Top Row: Edit Modes · Global Options · Camera */}
         <div className="flex flex-wrap items-center justify-between gap-3 pb-2.5 border-b border-white/8">
           {/* Edit Mode Segmented Control */}
-          <div className="flex items-center gap-1 p-1 rounded-lg bg-[#13161c] border border-white/8">
+          <div className="flex items-center gap-0.5 p-1 rounded-lg bg-[#13161c] border border-white/8 overflow-x-auto max-w-full">
             {MODE_TABS.map((tab) => {
               const active = mode === tab.id;
               return (
@@ -216,7 +227,7 @@ export function ControlDock(props: ControlDockProps) {
                   type="button"
                   onClick={() => onChangeMode(tab.id)}
                   aria-pressed={active}
-                  className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[#e58a3c] ${
+                  className={`px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[#e58a3c] ${
                     active
                       ? 'bg-[#e58a3c] text-[#14171d] font-semibold'
                       : 'text-slate-300 hover:text-white hover:bg-white/5'
@@ -339,6 +350,7 @@ export function ControlDock(props: ControlDockProps) {
 
         {/* Bottom Rows: Mode-Specific Controls */}
         {mode === 'preview' && <ControlDockPreview {...props} />}
+        {mode === 'swing' && <ControlDockSwing {...props} />}
         {mode === 'poseCheck' && <ControlDockPoseCheck {...props} />}
         {mode === 'armature' && <ControlDockArmature {...props} />}
         {mode === 'muscle' && <ControlDockMuscle {...props} />}

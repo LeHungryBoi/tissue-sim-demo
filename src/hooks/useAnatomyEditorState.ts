@@ -29,6 +29,8 @@ import {
   type SkinBranch,
   type SkinInspectMode,
   type StaticPoseSettings,
+  type SwingHeatmapMetric,
+  type SwingLiveStats,
   type UnifiedSkinMeshData,
   type Vec3,
   type VoxelStats,
@@ -139,6 +141,9 @@ export function useAnatomyEditorState() {
   const [inspectMode, setInspectMode] = useState<SkinInspectMode>('heatmap');
   const [inspectBoneId, setInspectBoneId] = useState<string>('b_thighL');
   const [inspectedVertexIdx, setInspectedVertexIdx] = useState<number | null>(null);
+  const [swingMetric, setSwingMetric] = useState<SwingHeatmapMetric>('displacement');
+  const [swingScaleMaxMm, setSwingScaleMaxMm] = useState<number>(80);
+  const [swingStats, setSwingStats] = useState<SwingLiveStats | null>(null);
 
   useEffect(() => {
     setBrush((prev) => ({ ...prev, mirrorX }));
@@ -456,6 +461,9 @@ export function useAnatomyEditorState() {
   const handleSettleStaticPose = useCallback(() => {
     viewportRef.current?.settleStaticPose?.();
   }, []);
+  const handleResetFatPhysics = useCallback(() => {
+    setFatPhysics({ ...DEFAULT_FAT_PHYSICS });
+  }, []);
 
   return {
     urlDefaults,
@@ -521,6 +529,13 @@ export function useAnatomyEditorState() {
     inspectedVertexIdx,
     setInspectedVertexIdx,
     inspectedVertexInfo,
+    swingMetric,
+    setSwingMetric,
+    swingScaleMaxMm,
+    setSwingScaleMaxMm,
+    swingStats,
+    setSwingStats,
+    handleResetFatPhysics,
     rebuildVoxels,
     handleChangeBodyFat,
     handleChangeFatRounding,

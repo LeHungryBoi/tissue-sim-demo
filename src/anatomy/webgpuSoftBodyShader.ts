@@ -26,7 +26,10 @@ struct Params {
   pokeActive: f32, pokeRadius: f32, pokeRSq: f32, pokeDepth: f32,
   pokeWorldPos: vec4<f32>, pokeDir: vec4<f32>,
   running: f32, firstFrame: f32, count: f32, muscleCount: f32,
-  fasciaBiasScale: f32, fasciaClampScale: f32, hasSelfCollision: f32, _pad1: f32,
+  fasciaBiasScale: f32, fasciaClampScale: f32, hasSelfCollision: f32, couplingCapDrop: f32,
+  inertiaXZ: f32, inertiaY: f32, accelLimitXZ: f32, accelLimitY: f32,
+  runDamping: f32, couplingStiff: f32, skinPullScale: f32, depthSwing: f32,
+  depthAnchorDrop: f32, rawInnerCap: f32, maxSwingCap: f32, tetherKnee: f32,
 };
 struct AnchorState {
   world: vec4<f32>, normal: vec4<f32>, prevPos: vec4<f32>,
@@ -218,9 +221,9 @@ fn prepare(@builtin(global_invocation_id) gid: vec3<u32>) {
     let sv = anchors[i].prevVel.xyz * (1.0 - velocityAlpha) + av * velocityAlpha;
     let rawAcceleration = (sv - anchors[i].prevVel.xyz) * params.invDt;
     anchors[i].accel = vec4<f32>(
-      smoothLimit(rawAcceleration.x, 20.0),
-      smoothLimit(rawAcceleration.y, 30.0),
-      smoothLimit(rawAcceleration.z, 20.0), 0.0);
+      smoothLimit(rawAcceleration.x, params.accelLimitXZ),
+      smoothLimit(rawAcceleration.y, params.accelLimitY),
+      smoothLimit(rawAcceleration.z, params.accelLimitXZ), 0.0);
     anchors[i].prevPos = vec4<f32>(world, 1.0);
     anchors[i].prevVel = vec4<f32>(sv, 0.0);
   }
@@ -244,19 +247,19 @@ fn integrate(@builtin(global_invocation_id) gid: vec3<u32>) {
   let acceleration = anchors[i].accel.xyz;
   let compliance = (1.0 - stiff * 0.88) * params.jiggleScale;
   let thicknessNorm = clamp((vd.w - 0.004) / 0.11, 0.0, 1.0);
-  let thicknessAnchorScale = 1.0 - 0.34 * thicknessNorm;
+  let thicknessAnchorScale = 1.0 - params.depthAnchorDrop * thicknessNorm;
   let omega = ((28.0 + stiff * 48.0) / sqrt(0.55 + 0.45 * params.softScale)) *
-    (1.0 + 0.14 * params.couplingStrength) * thicknessAnchorScale;
+    (1.0 + params.couplingStiff * params.couplingStrength) * thicknessAnchorScale;
   let omegaSq = omega * omega;
-  let runDampFactor = select(1.0, 0.72, params.running > 0.5);
+  let runDampFactor = select(1.0, params.runDamping, params.running > 0.5);
   let zeta = params.dampRatioBase * (1.13 + clamp(stiff, 0.0, 1.0) * 0.32) * runDampFactor;
   let damping = 2.0 * zeta * omega;
-  let depthGain = 0.18 + 1.25 * thicknessNorm;
-  let skinPullGain = omegaSq * (0.35 + 0.40 * params.couplingStrength) * (1.0 - stiff * 0.68);
+  let depthGain = 0.18 + params.depthSwing * thicknessNorm;
+  let skinPullGain = omegaSq * (0.35 + 0.40 * params.couplingStrength) * params.skinPullScale * (1.0 - stiff * 0.68);
   var force = vec3<f32>(
-    -acceleration.x * compliance * depthGain * 1.25,
-    -acceleration.y * compliance * depthGain * 1.65,
-    -acceleration.z * compliance * depthGain * 1.25) + skinPullForce[i].xyz * skinPullGain;
+    -acceleration.x * compliance * depthGain * params.inertiaXZ,
+    -acceleration.y * compliance * depthGain * params.inertiaY,
+    -acceleration.z * compliance * depthGain * params.inertiaXZ) + skinPullForce[i].xyz * skinPullGain;
 
   var disp = particles[i].disp.xyz;
   var velocity = particles[i].vel.xyz;
@@ -568,17 +571,20 @@ fn finish(@builtin(global_invocation_id) gid: vec3<u32>) {
   let stiffnessRetention = 1.0 - stiffness * 0.85;
   let reachScale = max(0.4 * min(1.0, params.softScale / 0.25), params.jiggleScale);
   let reachCap = min(1.35, 0.55 + 0.55 * reachScale);
-  let capFactor = reachCap * (1.0 - 0.24 * params.couplingStrength);
+  let capFactor = reachCap * (1.0 - params.couplingCapDrop * params.couplingStrength);
   let maxDisp = min(
-    0.088,
-    min(0.082, 0.006 + vd.w * 0.78) * capFactor * stiffnessRetention
+    params.maxSwingCap,
+    min(params.rawInnerCap, 0.006 + vd.w * 0.78) * capFactor * stiffnessRetention
   );
-  let knee = maxDisp * 0.75;
+  let knee = maxDisp * params.tetherKnee;
   let dispLength = length(disp);
   if (dispLength > knee) {
     let span = maxDisp - knee;
     let over = dispLength - knee;
-    let softLen = min(maxDisp, knee + (over * span) / sqrt(span * span + over * over));
+    var softLen = maxDisp;
+    if (span > 1e-6) {
+      softLen = min(maxDisp, knee + (over * span) / sqrt(span * span + over * over));
+    }
     disp *= softLen / max(dispLength, 1e-8);
     if (dispLength > maxDisp) {
       velocity *= 0.72;

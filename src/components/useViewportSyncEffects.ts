@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import type { MutableRefObject } from 'react';
 import type * as THREE from 'three';
 import type { Vec3 } from '../anatomy';
+import { writeSwingHeatmapLinearRgb } from '../anatomy/skinSwingHeatmap';
 import {
   rebuildFasciaMeshForRuntime,
   rebuildFatVoxelsForRuntime,
@@ -70,7 +71,7 @@ export function useViewportSyncEffects(
     const p = propsRef.current;
     const poseActive =
       p.runSettings.playing &&
-      (p.mode === 'preview' || p.mode === 'armature' || p.mode === 'inspect');
+      (p.mode === 'preview' || p.mode === 'swing' || p.mode === 'armature' || p.mode === 'inspect');
     syncArmatureRuntime(
       sr,
       props.joints,
@@ -115,6 +116,43 @@ export function useViewportSyncEffects(
     );
     sr.requestRender();
   }, [props.mode, props.inspectMode, props.inspectBoneId, props.unifiedSkin]);
+
+  useEffect(() => {
+    const sr = sceneRefs.current;
+    if (!sr || !sr.skinColorAttr || props.mode !== 'swing') return;
+    const activeBuf =
+      props.fatSolver === 'legacy' && sr.legacySimBuffers ? sr.legacySimBuffers : sr.simBuffers;
+    const effectiveJiggle =
+      sr.variant === 'runner'
+        ? props.runSettings.jiggleScale * Math.pow(1 / Math.max(1, props.runSettings.speed), 1.25)
+        : props.runSettings.jiggleScale;
+    const stats = writeSwingHeatmapLinearRgb(
+      props.unifiedSkin,
+      activeBuf.voxelDisp,
+      props.voxels,
+      props.fatPhysics,
+      effectiveJiggle,
+      props.swingMetric ?? 'displacement',
+      props.swingScaleMaxMm ?? 80,
+      sr.skinColorAttr.array as Float32Array,
+      Boolean(props.onSwingStatsChange),
+    );
+    sr.skinColorAttr.needsUpdate = true;
+    if (stats && props.onSwingStatsChange) {
+      props.onSwingStatsChange(stats);
+    }
+    sr.requestRender();
+  }, [
+    props.mode,
+    props.swingMetric,
+    props.swingScaleMaxMm,
+    props.unifiedSkin,
+    props.voxels,
+    props.fatPhysics,
+    props.fatSolver,
+    props.runSettings.jiggleScale,
+    props.runSettings.speed,
+  ]);
 
   useEffect(() => {
     const sr = sceneRefs.current;

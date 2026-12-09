@@ -10,6 +10,11 @@ import { computeFatDampingRatio, type ActivePokeInput } from './pokeProbe';
 import type { SelfCollisionContext } from './selfCollision';
 import { FAT_MUS_STRIDE, FAT_STATE_STRIDE, FAT_STATIC_STRIDE } from './simWasmFatKernels';
 import { SimWasmArena } from './simWasmKernels';
+import {
+  computeRawInnerCap,
+  DEFAULT_FAT_SWING_TUNING,
+  type FatSwingTuning,
+} from './skinSwingHeatmap';
 import type { FatSimBuffers } from './softBody';
 import type { FatVoxel } from './types';
 
@@ -47,6 +52,7 @@ export function integrateViscoelasticVoxels(
   muscleSim: MuscleSimBuffers | null,
   fasciaBiasScale = 0.55,
   repeatCount = 1,
+  tuning: FatSwingTuning = DEFAULT_FAT_SWING_TUNING,
 ): void {
   const n = voxels.length;
   const soa = sim.soa;
@@ -63,16 +69,20 @@ export function integrateViscoelasticVoxels(
   const pokeDepth = poke ? poke.depth : 0;
   const kPoke = 11500.0 * (0.65 + 0.35 * softScale);
 
-  const omegaScale = (1.0 + 0.14 * couplingStrength) / Math.sqrt(0.55 + 0.45 * softScale);
-  const runDampScale = running ? 0.72 : 1.0;
-  const pullCoupling = 0.35 + 0.40 * couplingStrength;
+  const omegaScale =
+    (1.0 + tuning.couplingStiff * couplingStrength) / Math.sqrt(0.55 + 0.45 * softScale);
+  const runDampScale = running ? tuning.runDamping : 1.0;
+  const pullCoupling = (0.35 + 0.40 * couplingStrength) * tuning.skinPullScale;
+  const inertiaXZ = tuning.inertiaXZ;
+  const inertiaY = tuning.inertiaY;
+  const depthSwing = tuning.depthSwing;
+  const depthAnchorDrop = tuning.depthAnchorDrop;
   const subDtSq = subDt * subDt;
 
   const {
     stiffness,
     fasciaBias,
-    thicknessAnchorScale,
-    depthGain,
+    muscleDist,
     floorClearScaled,
     nearestMuscleIndex,
     muscleInfluence,
@@ -92,15 +102,19 @@ export function integrateViscoelasticVoxels(
     const i3 = i * 3;
     let stiff = stiffness[i] + fasciaBias[i] * fasciaBiasScale;
     if (stiff > 0.96) stiff = 0.96;
-    const complianceGain = (1.0 - stiff * 0.88) * jScale * depthGain[i];
-    const omega = (28.0 + stiff * 48.0) * omegaScale * thicknessAnchorScale[i];
+    const rawT = (muscleDist[i] - 0.004) / 0.11;
+    const tNorm = rawT <= 0 ? 0 : rawT >= 1 ? 1 : rawT;
+    const dGain = 0.18 + depthSwing * tNorm;
+    const tAnchor = 1.0 - depthAnchorDrop * tNorm;
+    const complianceGain = (1.0 - stiff * 0.88) * jScale * dGain;
+    const omega = (28.0 + stiff * 48.0) * omegaScale * tAnchor;
     const omegaSq = omega * omega;
     const zeta = computeFatDampingRatio(dampRatioBase, stiff) * runDampScale;
     const damping = 2.0 * zeta * omega;
     const skinPullGain = omegaSq * pullCoupling * (1.0 - stiff * 0.68);
-    const baseFx = -accelX[i] * complianceGain * 1.25 + skinPullForce[i3] * skinPullGain;
-    const baseFy = -accelY[i] * complianceGain * 1.65 + skinPullForce[i3 + 1] * skinPullGain;
-    const baseFz = -accelZ[i] * complianceGain * 1.25 + skinPullForce[i3 + 2] * skinPullGain;
+    const baseFx = -accelX[i] * complianceGain * inertiaXZ + skinPullForce[i3] * skinPullGain;
+    const baseFy = -accelY[i] * complianceGain * inertiaY + skinPullForce[i3 + 1] * skinPullGain;
+    const baseFz = -accelZ[i] * complianceGain * inertiaXZ + skinPullForce[i3 + 2] * skinPullGain;
     const invDenom = 1.0 / (1.0 + damping * subDt + omegaSq * subDtSq);
 
     let dx = voxelDisp[i3];
@@ -357,7 +371,7 @@ function getFatJacobiCache(sim: FatSimBuffers): FatJacobiCache {
     12 * 16 * 4 + // capData
     16 + 112 + // partOff + partList
     64 + // joints
-    64 + // params
+    128 + // params
     1024;
   const arena = SimWasmArena.create(totalBytes);
 
@@ -380,7 +394,7 @@ function getFatJacobiCache(sim: FatSimBuffers): FatJacobiCache {
     const partOffPtr = arena.allocBytes(16);
     const partListPtr = arena.allocBytes(112);
     const jointsPtr = arena.allocBytes(64);
-    const paramsPtr = arena.allocBytes(64);
+    const paramsPtr = arena.allocBytes(128);
 
     const jw = arena.f32(jwPtr, vCount);
     for (let i = 0; i < vCount; i++) {
@@ -470,8 +484,8 @@ function getFatJacobiCache(sim: FatSimBuffers): FatJacobiCache {
       partOffView: arena.u8(partOffPtr, 16),
       partListView: arena.u8(partListPtr, 112),
       jointsView: arena.f32(jointsPtr, 16),
-      paramsF32: arena.f32(paramsPtr, 16),
-      paramsI32: arena.i32(paramsPtr, 16),
+      paramsF32: arena.f32(paramsPtr, 32),
+      paramsI32: arena.i32(paramsPtr, 32),
     };
     syncWasmConstraints(cache, sim);
     _fatJacobiCache.set(sim, cache);
@@ -590,6 +604,7 @@ export function stepFatSimulationWasm(
   running: boolean,
   muscleSim: MuscleSimBuffers | null,
   selfCollision: SelfCollisionContext | null,
+  tuning: FatSwingTuning = DEFAULT_FAT_SWING_TUNING,
 ): number {
   if (dqBoneCount > MAX_WASM_FAT_BONES) return -1;
   const cache = getFatJacobiCache(sim);
@@ -656,11 +671,17 @@ export function stepFatSimulationWasm(
   pf[4] = 1.0 - velAlpha;
   pf[5] = fasciaBiasScale;
   pf[6] = jScale;
-  pf[7] = (1.0 + 0.14 * couplingStrength) / Math.sqrt(0.55 + 0.45 * softScale);
+  pf[7] = (1.0 + tuning.couplingStiff * couplingStrength) / Math.sqrt(0.55 + 0.45 * softScale);
   pf[8] = dampRatioBase;
-  pf[9] = running ? 0.72 : 1.0;
-  pf[10] = 0.35 + 0.40 * couplingStrength;
+  pf[9] = running ? tuning.runDamping : 1.0;
+  pf[10] = (0.35 + 0.40 * couplingStrength) * tuning.skinPullScale;
   pi[11] = 2;
+  pf[12] = tuning.accelLimitXZ;
+  pf[13] = tuning.accelLimitY;
+  pf[14] = tuning.inertiaXZ;
+  pf[15] = tuning.inertiaY;
+  pf[16] = tuning.depthSwing;
+  pf[17] = tuning.depthAnchorDrop;
 
   const ex = cache.arena.exports;
   const flags = (firstFrame || !running ? 1 : 0) | (hasMuscle << 1);
@@ -719,9 +740,12 @@ export function stepFatSimulationWasm(
   pf[1] = FAT_XPBD_VEL_TRANSFER / dt;
   pf[2] = 0.85;
   pf[3] = fasciaBiasScale * 0.9;
-  pf[4] = reachCap * (1.0 - 0.24 * couplingStrength);
+  pf[4] = reachCap * (1.0 - tuning.couplingCapDrop * couplingStrength);
   pi[5] = doXpbd;
   pi[6] = doSelfCol;
+  pf[7] = computeRawInnerCap(tuning.maxSwingCap);
+  pf[8] = tuning.maxSwingCap;
+  pf[9] = tuning.tetherKnee;
 
   const maxDispSq = ex.fatPostXpbdAndFinish(
     cache.staticPtr,

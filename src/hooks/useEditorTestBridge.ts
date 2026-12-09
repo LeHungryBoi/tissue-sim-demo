@@ -36,6 +36,7 @@ export interface EditorUrlDefaults {
 
 const VALID_MODES = new Set<EditMode>([
   'preview',
+  'swing',
   'armature',
   'muscle',
   'skin',

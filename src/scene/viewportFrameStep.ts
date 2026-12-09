@@ -25,6 +25,7 @@ import {
   type FatSimBuffers,
 } from '../anatomy/softBody';
 import { computeSkinToFatCoupling } from '../anatomy/skinStretchCoupling';
+import { writeSwingHeatmapLinearRgb } from '../anatomy/skinSwingHeatmap';
 import {
   createLegacyFatSimBuffers,
   DEFAULT_LEGACY_FAT_PHYSICS,
@@ -46,6 +47,7 @@ export interface FrameStepScratch {
   tmpMid: THREE.Vector3;
   tmpMat4: THREE.Matrix4;
   upVec: THREE.Vector3;
+  lastSwingStatsMs: number;
 }
 
 export function createFrameStepScratch(): FrameStepScratch {
@@ -56,6 +58,7 @@ export function createFrameStepScratch(): FrameStepScratch {
     tmpMid: new THREE.Vector3(),
     tmpMat4: new THREE.Matrix4(),
     upVec: new THREE.Vector3(0, 1, 0),
+    lastSwingStatsMs: 0,
   };
 }
 
@@ -119,7 +122,7 @@ export async function stepAnatomyViewportFrame({
   const runActive =
     !poseCheckActive &&
     p.runSettings.playing &&
-    (p.mode === 'preview' || p.mode === 'armature' || p.mode === 'inspect');
+    (p.mode === 'preview' || p.mode === 'swing' || p.mode === 'armature' || p.mode === 'inspect');
 
   // Optional runner oval locomotion: track camera alongside the runner in world space
   if (sr.characterRoot) {
@@ -172,8 +175,10 @@ export async function stepAnatomyViewportFrame({
     sr.poseCheckSettleFrames = 0;
   }
 
-  const cyclePokeActive = p.mode === 'preview' && p.poke.preset !== 'none';
-  const manualPoke = p.mode === 'preview' || poseCheckActive ? interactivePoke : null;
+  const cyclePokeActive =
+    (p.mode === 'preview' || p.mode === 'swing') && p.poke.preset !== 'none';
+  const manualPoke =
+    p.mode === 'preview' || p.mode === 'swing' || poseCheckActive ? interactivePoke : null;
   const manualPokeActive = Boolean(manualPoke && manualPoke.active);
   const simActive =
     runActive || poseCheckActive || cyclePokeActive || manualPokeActive || sr.tissueSettling;
@@ -307,7 +312,7 @@ export async function stepAnatomyViewportFrame({
       wantMuscles,
       wantSkin,
       wantFascia,
-      wantFatVoxels: fatVisible,
+      wantFatVoxels: fatVisible || p.mode === 'swing',
       isStale: () =>
         isDisposed() || sr.simGeneration !== frameSimGen || getProps().voxels !== frameVoxels,
     });
@@ -462,6 +467,29 @@ export async function stepAnatomyViewportFrame({
         activeSimBuffers.voxelCount,
         tmpMat4,
       );
+    }
+  }
+
+  if (p.mode === 'swing' && sr.skinColorAttr && wantSkin) {
+    const now = performance.now();
+    const wantStats =
+      Boolean(p.onSwingStatsChange) &&
+      (now - scratch.lastSwingStatsMs >= 180 || transitioningToRest);
+    const stats = writeSwingHeatmapLinearRgb(
+      p.unifiedSkin,
+      activeSimBuffers.voxelDisp,
+      frameVoxels,
+      p.fatPhysics,
+      effectiveJiggle,
+      p.swingMetric ?? 'displacement',
+      p.swingScaleMaxMm ?? 80,
+      sr.skinColorAttr.array as Float32Array,
+      wantStats,
+    );
+    sr.skinColorAttr.needsUpdate = true;
+    if (stats && p.onSwingStatsChange) {
+      scratch.lastSwingStatsMs = now;
+      p.onSwingStatsChange(stats);
     }
   }
 

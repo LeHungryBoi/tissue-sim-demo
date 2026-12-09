@@ -33,10 +33,12 @@ export const FAT_MUS_STRIDE = 20;
  * Muscle record (20B/muscle):
  *   +0:bulge*0.024 +4:lagX+wrapX +8:lagY+wrapY +12:lagZ+wrapZ +16:poke*0.55
  *
- * Params (f32[12]):
+ * Params (f32[18]):
  *   +0:invDt +4:subDt +8:subDtSq +12:velAlpha +16:oneMinusVelAlpha
  *   +20:fasciaBiasScale +24:jScale +28:omegaScale +32:dampRatioBase
  *   +36:runDampScale +40:pullCoupling +44:repeatCount(i32)
+ *   +48:accelLimitXZ +52:accelLimitY +56:inertiaXZ +60:inertiaY
+ *   +64:depthSwing +68:depthAnchorDrop
  */
 export function buildFatStage1AndIntegrate(): WasmFn {
   // Params: 0:staticPtr, 1:statePtr, 2:dqPtr, 3:musStatePtr, 4:pullPtr,
@@ -56,6 +58,9 @@ export function buildFatStage1AndIntegrate(): WasmFn {
   const velAlpha = f.f32(), oneMinusVelAlpha = f.f32();
   const fasciaBiasScale = f.f32(), jScale = f.f32(), omegaScale = f.f32();
   const dampRatioBase = f.f32(), runDampScale = f.f32(), pullCoupling = f.f32();
+  const accelLimXZ = f.f32(), accelLimY = f.f32(), accelLimXZSq = f.f32(), accelLimYSq = f.f32();
+  const inertiaXZ = f.f32(), inertiaY = f.f32(), depthSwing = f.f32(), depthAnchorDrop = f.f32();
+  const tNorm = f.f32();
 
   const rx = f.f32(), ry = f.f32(), rz = f.f32();
   const brx = f.f32(), bry = f.f32(), brz = f.f32(), brw = f.f32();
@@ -95,6 +100,14 @@ export function buildFatStage1AndIntegrate(): WasmFn {
   f.get(6).f32Load(36).set(runDampScale);
   f.get(6).f32Load(40).set(pullCoupling);
   f.get(6).i32Load(44).set(repCount);
+  f.get(6).f32Load(48).set(accelLimXZ);
+  f.get(6).f32Load(52).set(accelLimY);
+  f.get(accelLimXZ).get(accelLimXZ).f32Mul().set(accelLimXZSq);
+  f.get(accelLimY).get(accelLimY).f32Mul().set(accelLimYSq);
+  f.get(6).f32Load(56).set(inertiaXZ);
+  f.get(6).f32Load(60).set(inertiaY);
+  f.get(6).f32Load(64).set(depthSwing);
+  f.get(6).f32Load(68).set(depthAnchorDrop);
 
   f.get(9).i32Const(1).i32And().set(resetMotion);
   f.get(9).i32Const(1).i32ShrU().i32Const(1).i32And().set(hasMuscle);
@@ -269,14 +282,14 @@ export function buildFatStage1AndIntegrate(): WasmFn {
       .f32Add().set(svz);
 
     f.get(svx).get(pvx).f32Sub().get(invDt).f32Mul().set(rawA);
-    f.get(rawA).f32Const(20.0).f32Mul()
-      .f32Const(400.0).get(rawA).get(rawA).f32Mul().f32Add().f32Sqrt().f32Div().set(ax);
+    f.get(rawA).get(accelLimXZ).f32Mul()
+      .get(accelLimXZSq).get(rawA).get(rawA).f32Mul().f32Add().f32Sqrt().f32Div().set(ax);
     f.get(svy).get(pvy).f32Sub().get(invDt).f32Mul().set(rawA);
-    f.get(rawA).f32Const(30.0).f32Mul()
-      .f32Const(900.0).get(rawA).get(rawA).f32Mul().f32Add().f32Sqrt().f32Div().set(ay);
+    f.get(rawA).get(accelLimY).f32Mul()
+      .get(accelLimYSq).get(rawA).get(rawA).f32Mul().f32Add().f32Sqrt().f32Div().set(ay);
     f.get(svz).get(pvz).f32Sub().get(invDt).f32Mul().set(rawA);
-    f.get(rawA).f32Const(20.0).f32Mul()
-      .f32Const(400.0).get(rawA).get(rawA).f32Mul().f32Add().f32Sqrt().f32Div().set(az);
+    f.get(rawA).get(accelLimXZ).f32Mul()
+      .get(accelLimXZSq).get(rawA).get(rawA).f32Mul().f32Add().f32Sqrt().f32Div().set(az);
 
     f.get(dyP).get(bx).f32Store(0);
     f.get(dyP).get(by).f32Store(4);
@@ -287,12 +300,17 @@ export function buildFatStage1AndIntegrate(): WasmFn {
   f.end();
 
   // Stage 2a: Fused repeatCount implicit-Euler viscoelastic integration
+  // tNorm = clamp((muscleDist - 0.004) / 0.11, 0, 1)
+  f.get(stP).f32Load(64).f32Const(0.004).f32Sub().f32Const(0.11).f32Div()
+    .f32Const(0.0).f32Max().f32Const(1.0).f32Min().set(tNorm);
   f.get(stP).f32Load(44).get(stP).f32Load(48).get(fasciaBiasScale).f32Mul().f32Add()
     .f32Const(0.96).f32Min().set(stiff);
   f.f32Const(1.0).get(stiff).f32Const(0.88).f32Mul().f32Sub()
-    .get(jScale).f32Mul().get(stP).f32Load(56).f32Mul().set(compGain);
+    .get(jScale).f32Mul()
+    .f32Const(0.18).get(depthSwing).get(tNorm).f32Mul().f32Add().f32Mul().set(compGain);
   f.f32Const(28.0).get(stiff).f32Const(48.0).f32Mul().f32Add()
-    .get(omegaScale).f32Mul().get(stP).f32Load(52).f32Mul().set(omega);
+    .get(omegaScale).f32Mul()
+    .f32Const(1.0).get(depthAnchorDrop).get(tNorm).f32Mul().f32Sub().f32Mul().set(omega);
   f.get(omega).get(omega).f32Mul().set(omegaSq);
   // computeFatDampingRatio(dampRatioBase, stiff) * runDampScale
   f.f32Const(2.0)
@@ -302,11 +320,11 @@ export function buildFatStage1AndIntegrate(): WasmFn {
   f.get(omegaSq).get(pullCoupling).f32Mul()
     .f32Const(1.0).get(stiff).f32Const(0.68).f32Mul().f32Sub().f32Mul().set(pullGain);
 
-  f.get(ax).f32Neg().get(compGain).f32Mul().f32Const(1.25).f32Mul()
+  f.get(ax).f32Neg().get(compGain).f32Mul().get(inertiaXZ).f32Mul()
     .get(plP).f32Load(0).get(pullGain).f32Mul().f32Add().set(baseFx);
-  f.get(ay).f32Neg().get(compGain).f32Mul().f32Const(1.65).f32Mul()
+  f.get(ay).f32Neg().get(compGain).f32Mul().get(inertiaY).f32Mul()
     .get(plP).f32Load(4).get(pullGain).f32Mul().f32Add().set(baseFy);
-  f.get(az).f32Neg().get(compGain).f32Mul().f32Const(1.25).f32Mul()
+  f.get(az).f32Neg().get(compGain).f32Mul().get(inertiaXZ).f32Mul()
     .get(plP).f32Load(8).get(pullGain).f32Mul().f32Add().set(baseFz);
 
   f.f32Const(1.0)
@@ -403,6 +421,7 @@ export function buildFatPostXpbdAndFinish(): WasmFn {
 
   const maxStepCorr = f.f32(), maxStepCorrSq = f.f32(), invSubDtTransfer = f.f32();
   const stiffScale = f.f32(), fasciaClampScale = f.f32(), reachScale = f.f32();
+  const rawInnerCap = f.f32(), maxSwingCap = f.f32(), tetherKnee = f.f32();
   const maxDispSq = f.f32();
 
   const ax = f.f32(), ay = f.f32(), az = f.f32();
@@ -442,6 +461,9 @@ export function buildFatPostXpbdAndFinish(): WasmFn {
   f.get(9).f32Load(16).set(reachScale);
   f.get(9).i32Load(20).set(doXpbd);
   f.get(9).i32Load(24).set(doSelfCol);
+  f.get(9).f32Load(28).set(rawInnerCap);
+  f.get(9).f32Load(32).set(maxSwingCap);
+  f.get(9).f32Load(36).set(tetherKnee);
 
   f.f32Const(0.0).set(maxDispSq);
   f.i32Const(0).set(i);
@@ -622,23 +644,27 @@ export function buildFatPostXpbdAndFinish(): WasmFn {
   f.get(stP).f32Load(44).get(stP).f32Load(48).get(fasciaClampScale).f32Mul().f32Add()
     .f32Const(0.96).f32Min().set(effStiff);
   f.f32Const(0.006).get(stP).f32Load(64).f32Const(0.78).f32Mul().f32Add()
-    .f32Const(0.082).f32Min()
+    .get(rawInnerCap).f32Min()
     .get(reachScale).f32Mul()
     .f32Const(1.0).get(effStiff).f32Const(0.85).f32Mul().f32Sub().f32Mul()
-    .f32Const(0.088).f32Min().set(localMax);
+    .get(maxSwingCap).f32Min().set(localMax);
 
-  // Progressive soft-knee tether above 75% of localMax
-  f.get(localMax).f32Const(0.75).f32Mul().set(cx);
+  // Progressive soft-knee tether above tetherKnee * localMax (hard clamp when span <= 1e-6)
+  f.get(localMax).get(tetherKnee).f32Mul().set(cx);
   f.get(dx).get(dx).f32Mul().get(dy).get(dy).f32Mul().f32Add().get(dz).get(dz).f32Mul().f32Add().set(dSq);
   f.get(dSq).get(cx).get(cx).f32Mul().f32Gt().if_();
     f.get(dSq).f32Sqrt().set(d);
     f.get(localMax).get(cx).f32Sub().set(cy);
     f.get(d).get(cx).f32Sub().set(cz);
-    f.get(cx)
-      .get(cz).get(cy).f32Mul()
-      .get(cy).get(cy).f32Mul().get(cz).get(cz).f32Mul().f32Add().f32Sqrt()
-      .f32Div().f32Add()
-      .get(localMax).f32Min().set(tmp);
+    f.get(cy).f32Const(1e-6).f32Gt().if_();
+      f.get(cx)
+        .get(cz).get(cy).f32Mul()
+        .get(cy).get(cy).f32Mul().get(cz).get(cz).f32Mul().f32Add().f32Sqrt()
+        .f32Div().f32Add()
+        .get(localMax).f32Min().set(tmp);
+    f.else_();
+      f.get(localMax).set(tmp);
+    f.end();
     f.get(tmp).get(d).f32Const(1e-8).f32Max().f32Div().set(s);
     f.get(dx).get(s).f32Mul().set(dx);
     f.get(dy).get(s).f32Mul().set(dy);

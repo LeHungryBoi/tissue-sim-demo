@@ -7,6 +7,7 @@
 import { clamp, getSharedBoneDualQuats } from './math';
 import type { MuscleSimBuffers } from './musclePhysics';
 import { DEFAULT_FAT_PHYSICS, type ActivePokeInput } from './pokeProbe';
+import { computeRawInnerCap, resolveFatSwingTuning } from './skinSwingHeatmap';
 import {
   resolveFatVoxelSelfCollisions,
   type SelfCollisionContext,
@@ -419,6 +420,7 @@ export function stepFatSimulation(
   const fasciaClampScale = fasciaBiasScale * 0.9;
   const jScale = Math.max(0, jiggleScale) * softScale;
   const firstFrame = !sim.hasPrevFrame;
+  const tuning = resolveFatSwingTuning(fatPhysics);
   const { dq, boneCount: dqBoneCount } = getSharedBoneDualQuats(boneSkinMatrices);
   const pokeActive = Boolean(poke && poke.active && poke.depth > 0.0005);
 
@@ -437,6 +439,7 @@ export function stepFatSimulation(
       running,
       muscleSim,
       selfCollision,
+      tuning,
     );
     if (wasmMaxDisp >= 0) return wasmMaxDisp;
   }
@@ -612,9 +615,11 @@ export function stepFatSimulation(
       const rawAx = (svx - pvx) * invDt;
       const rawAy = (svy - pvy) * invDt;
       const rawAz = (svz - pvz) * invDt;
-      accelX[i] = (rawAx * 20) / Math.sqrt(400 + rawAx * rawAx);
-      accelY[i] = (rawAy * 30) / Math.sqrt(900 + rawAy * rawAy);
-      accelZ[i] = (rawAz * 20) / Math.sqrt(400 + rawAz * rawAz);
+      const limXZ = tuning.accelLimitXZ;
+      const limY = tuning.accelLimitY;
+      accelX[i] = (rawAx * limXZ) / Math.sqrt(limXZ * limXZ + rawAx * rawAx);
+      accelY[i] = (rawAy * limY) / Math.sqrt(limY * limY + rawAy * rawAy);
+      accelZ[i] = (rawAz * limXZ) / Math.sqrt(limXZ * limXZ + rawAz * rawAz);
       prevAnchorPos[i3] = bx;
       prevAnchorPos[i3 + 1] = by;
       prevAnchorPos[i3 + 2] = bz;
@@ -648,6 +653,7 @@ export function stepFatSimulation(
     muscleSim,
     fasciaBiasScale,
     2,
+    tuning,
   );
   if (couplingStrength > 1e-4) {
     solveXpbdFatConstraints(sim, voxels, subDt, softScale, couplingStrength, FAT_XPBD_SOLVER_ITERS);
@@ -663,7 +669,10 @@ export function stepFatSimulation(
   const voxelWorldPos = sim.voxelWorldPos;
   const reachScale = Math.max(0.4 * Math.min(1, softScale / 0.25), jScale);
   const reachCap = Math.min(1.35, 0.55 + 0.55 * reachScale);
-  const capFactor = reachCap * (1.0 - 0.24 * couplingStrength);
+  const capFactor = reachCap * (1.0 - tuning.couplingCapDrop * couplingStrength);
+  const rawInnerCap = computeRawInnerCap(tuning.maxSwingCap);
+  const maxSwingCap = tuning.maxSwingCap;
+  const tetherKnee = tuning.tetherKnee;
   let maxDispSq = 0;
 
   for (let i = 0; i < n; i++) {
@@ -694,18 +703,18 @@ export function stepFatSimulation(
     let effStiff = stiffness[i] + fasciaBias[i] * fasciaClampScale;
     if (effStiff > 0.96) effStiff = 0.96;
     const rawCap = 0.006 + muscleDist[i] * 0.78;
-    const capped = (rawCap < 0.082 ? rawCap : 0.082) * capFactor * (1.0 - effStiff * 0.85);
-    const localMaxDisp = capped < 0.088 ? capped : 0.088;
-    const knee = localMaxDisp * 0.75;
+    const capped = (rawCap < rawInnerCap ? rawCap : rawInnerCap) * capFactor * (1.0 - effStiff * 0.85);
+    const localMaxDisp = capped < maxSwingCap ? capped : maxSwingCap;
+    const knee = localMaxDisp * tetherKnee;
     let dSq = dx * dx + dy * dy + dz * dz;
     if (dSq > knee * knee) {
       const len = Math.sqrt(dSq);
       const span = localMaxDisp - knee;
       const over = len - knee;
-      const softLen = Math.min(
-        localMaxDisp,
-        knee + (over * span) / Math.sqrt(span * span + over * over),
-      );
+      const softLen =
+        span > 1e-6
+          ? Math.min(localMaxDisp, knee + (over * span) / Math.sqrt(span * span + over * over))
+          : localMaxDisp;
       const s = softLen / (len > 1e-8 ? len : 1e-8);
       dx *= s;
       dy *= s;

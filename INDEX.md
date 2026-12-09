@@ -14,6 +14,7 @@
 | **全身体型解剖装配顺序** | `src/anatomy/anatomyBuilder.ts` | `src/anatomy/index.ts` | `buildProportionalAnatomy` 与 `buildAnatomySnapshot` |
 | **体素化与皮下脂肪网格** | `src/anatomy/voxelizer.ts` | `src/anatomy/fatDistribution.ts` | 空间哈希网格、脂肪体素采样与球形刚度笔刷 |
 | **XPBD 软组织物理求解器** | `src/anatomy/xpbdFatSolver.ts` | `src/anatomy/softBody.ts` | 默认 XPBD 求解器（`CUBE2` 拓扑、融合双半步积分、3 轮 Jacobi 约束） |
+| **脂肪晃动热力图与实时调参** | `src/anatomy/skinSwingHeatmap.ts` | `src/components/ControlDockSwing.tsx` | 16 项实时晃动参数定义、手感预设、悬停说明文档与零分配线性 RGB 热力图 |
 | **零依赖 WASM f32 物理内核** | `src/anatomy/simWasmKernels.ts` | `src/anatomy/wasmEmit.ts` | CPU 端脂肪 XPBD、皮肤/筋膜 DQS/折痕/拉伸/自碰撞与肌肉形变 WASM 内核 |
 | **WebGPU 全管线 GPU 优先调度** | `src/anatomy/webgpuFramePipeline.ts` | `src/anatomy/webgpuDevice.ts` | 单编码器、每阶段单 Compute Pass 调度肌肉/耦合/脂肪/皮肤/筋膜与 CPU 回退 |
 | **单帧物理步进调度** | `src/anatomy/softBody.ts` | `src/anatomy/webgpuSoftBody.ts` | CPU 软体步进、自碰撞代理与物理上下文维护 |
@@ -79,8 +80,9 @@
 | 路径 | 行数 | 状态 | 职责描述 |
 |---|---|---|---|
 | `src/components/TopBar.tsx` | 132 | 🟢 合规 | 顶部导航栏，展示标题、预设体型切换与全局状态 |
-| `src/components/ControlDock.tsx` | 352 | 🟢 合规 | 底部可折叠控制坞容器，调度 7 组独立标签页面板 |
+| `src/components/ControlDock.tsx` | 364 | 🟢 合规 | 底部可折叠控制坞容器，调度 8 组独立标签页面板 |
 | `src/components/ControlDockPreview.tsx` | 358 | 🟢 合规 | 快速体型预设（0%、150%/180%、190%/80%）与奔跑播放控制 |
+| `src/components/ControlDockSwing.tsx` | 546 | 🟡 临界 | 脂肪晃动强度热力图（Swing mm / Cap Pressure %）、16 项实时调参与悬停说明面板 |
 | `src/components/ControlDockPoseCheck.tsx` | 472 | 🟢 合规 | 静态极限姿势检查（举臂后伸、前伸后摆、步态极值）、组织稳定与图层显隐 |
 | `src/components/ControlDockArmature.tsx` | 64 | 🟢 合规 | 骨骼骨架尺度与关节编辑面板 |
 | `src/components/ControlDockMuscle.tsx` | 149 | 🟢 合规 | 肌肉截面椭圆半径、发力强度与单侧肌肉重置 |
@@ -153,6 +155,7 @@
 | `src/anatomy/skinBindingSmoothing.ts` | 198 | 🟢 合规 | 区隔内顶点权重平滑与 C0 软阈值（第 5 权重剔除）修剪 |
 | `src/anatomy/skinVoxelBinding.ts` | 160 | 🟢 合规 | 皮肤网格顶点与皮下脂肪体素的双向索引绑定 |
 | `src/anatomy/skinWeightInspect.ts` | 304 | 🟢 合规 | 顶点骨骼权重热力图着色计算与骨骼标签格式化 |
+| `src/anatomy/skinSwingHeatmap.ts` | 647 | 🟡 临界 | 脂肪晃动实时调参解析、4 组手感预设、方向说明文档与零分配顶点热力图 LUT |
 | `src/anatomy/skinSdf.ts` | 344 | 🟢 合规 | 外皮 SDF 场求值器与截面环距离场映射 |
 | `src/anatomy/meshSdf.ts` | 367 | 🟢 合规 | 任意三角网格的三维带符号距离场（SDF）计算器 |
 | `src/anatomy/skinStretchCoupling.ts` | 1114 | 🟡 临界 | 活跃边压缩 Gauss-Seidel PBD 真皮膜拉伸约束与 2 帧步幅皮肤-脂肪应变牵引 |
@@ -234,9 +237,11 @@
   - `tools/perf-benchmark.ts` (683 行)
   - `src/anatomy/simWasmFatKernels.ts` (672 行)
   - `src/anatomy/fascia.ts` (655 行)
-  - `src/anatomy/webgpuSoftBodyShader.ts` (648 行)
+  - `src/anatomy/webgpuSoftBodyShader.ts` (686 行)
+  - `src/anatomy/skinSwingHeatmap.ts` (646 行)
   - `src/anatomy/skinPresets.ts` (600 行)
   - `src/anatomy/skinMeshVertexBindings.ts` (555 行)
+  - `src/components/ControlDockSwing.tsx` (546 行)
   - `src/hooks/useAnatomyEditorState.ts` (546 行)
   - `src/scene/armatureGeometry.ts` (544 行)
   - `src/anatomy/muscles.ts` (526 行)

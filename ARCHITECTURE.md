@@ -10,7 +10,7 @@
 
 1. **主解剖工作室 (`index.html` → `src/main.tsx` → `src/App.tsx` → `src/AppCore.tsx`)**
    - 完整的交互式人体解剖与软组织塑形编辑器。
-   - 包含骨架装配、肌肉拓扑、皮肤截面环编辑、皮下脂肪球形画笔刚度喷涂、蒙皮权重检视及 7 组独立控制面板。
+   - 包含骨架装配、肌肉拓扑、皮肤截面环编辑、皮下脂肪球形画笔刚度喷涂、脂肪晃动热力图调参、蒙皮权重检视及 8 组独立控制面板。
    - 支持实时动画步态及 `poseCheck` 静态极限姿势检查，集成 `window.__somaEditor` 全局测试桥。
 
 2. **动态奔跑测试场景 (`run.html` → `src/run.tsx` → `src/RunnerApp.tsx` → `src/AppCore.tsx`)**
@@ -43,9 +43,9 @@
           │ 驱动 UI 组件                                       │ 驱动视口
 ┌─────────▼──────────────────────────────────┐ ┌──────────────▼───────────┐
 │ 3. 薄 UI 组件层 (Thin UI Components)       │ │ 4. React 视口包装器        │
-│    TopBar, ControlDock (7 个专用子面板)      │ │    Viewport3D,          │
-│    (Armature/Muscle/Skin/Paint/            │ │    RunnerViewport3D,    │
-│     Preview/PoseCheck/Inspect)             │ │    useViewportSceneMount│
+│    TopBar, ControlDock (8 个专用子面板)      │ │    Viewport3D,          │
+│    (Preview/Swing/PoseCheck/Armature/      │ │    RunnerViewport3D,    │
+│     Muscle/Skin/Paint/Inspect)             │ │    useViewportSceneMount│
 └────────────────────────────────────────────┘ └──────────────┬─────────────┘
                                                               │ 仅通过门面通信
 ┌─────────────────────────────────────────────────────────────▼──────────┐
@@ -67,8 +67,9 @@
 - `useEditorTestBridge.ts` / `useVisualTestBridge.ts`：将状态与相机挂载至 `window.__somaEditor` / `window.__somaVisual`，提供给 CLI 工具和自动化脚本进行零刷新控制。
 
 ### 2. 薄 UI 组件层 (`src/components/`)
-- 控制坞主容器 (`ControlDock.tsx`) 及 7 个领域专用子面板：
+- 控制坞主容器 (`ControlDock.tsx`) 及 8 个领域专用子面板：
   - `ControlDockPreview.tsx`：快速体型组合（瘦削、强壮、超重）与动画播放控制。
+  - `ControlDockSwing.tsx`：脂肪晃动强度热力图（`Swing (mm)` / `Cap Pressure (%)`）与 16 项实时物理调参（4×4 分组）、一键手感预设及悬停/聚焦方向说明浮窗。
   - `ControlDockPoseCheck.tsx`：静态极值姿势检查（举臂后伸、步态左右极值、前伸后摆等）、组织稳定步进与多图层显隐。
   - `ControlDockArmature.tsx`：骨骼尺度与关节位置控制。
   - `ControlDockMuscle.tsx`：肌肉形貌、截面半径调节与肌肉重置。
@@ -99,8 +100,8 @@
 - **皮肤、脂肪场与体素化** (`skinEnvelope.ts`, `surfaceNets.ts`, `skin.ts`, `skinPresets.ts`, `skinMesh.ts`, `skinMeshVertexBindings.ts`, `skinZoneRules.ts`, `skinVoxelBinding.ts`, `skinBindingSmoothing.ts`, `voxelizer.ts`, `fatDistribution.ts`)：
   - 基于 Surface Nets 的连续包络与解剖细节混合外皮，针对高体脂塑造自然的腹部悬垂脂垫（pannus）、三头肌后侧脂肪堆积与独立双侧胸部乳房体积（胸骨中线粘连凹槽与胸下皱襞）。
   - **5 个独立解剖区隔**（躯干、左右臂、左右腿）严格隔离蒙皮权重与体素绑定；经 48 轮区隔内 Laplacian 扩散与 C0 软阈值修剪，彻底根除关节过度弯曲时的撕裂跳变。
-- **软组织求解器、WASM 内核与 GPU 统一计算管线** (`softBody.ts`, `xpbdFatSolver.ts`, `softBodyTopology.ts`, `skinStretchCoupling.ts`, `selfCollision.ts`, `wasmEmit.ts`, `simWasmKernels.ts`, `simWasmFatKernels.ts`, `simWasmMeshKernels.ts`, `simWasmMuscleKernel.ts`, `webgpuDevice.ts`, `webgpuMuscleSim.ts`, `webgpuSkinDeform.ts`, `webgpuSoftBody.ts`, `legacyWebGpuSoftBody.ts`, `webgpuFramePipeline.ts`, `runCycle.ts`, `staticPoses.ts`)：
-  - 核心求解器采用 `CUBE2` 四面体/晶格拓扑（每个体素立方体 2 个中心对角四面体）与扩展位置动力学（XPBD），默认耦合度 `0.80`（正向增强锚点刚度并收敛位移上限）、平滑加速度限幅（`20 / 30 / 20 m/s²`）与渐进式胶原牵拉软膝上限（超出 `75%` 局部上限平滑饱和，硬上限 `88mm`）；CPU 路径采用融合双半步隐式欧拉积分、3 轮 Jacobi 约束迭代（按整帧 `dt` 折算速度回写；紧致 24B 边 / 40B 四面体布局）、活跃边压缩 Gauss-Seidel PBD 真皮膜拉伸（皮肤前/后各 6 轮、筋膜后置 2 轮）与 2 帧步幅的皮肤-脂肪应变牵引。
+- **软组织求解器、WASM 内核与 GPU 统一计算管线** (`softBody.ts`, `xpbdFatSolver.ts`, `softBodyTopology.ts`, `skinStretchCoupling.ts`, `skinSwingHeatmap.ts`, `selfCollision.ts`, `wasmEmit.ts`, `simWasmKernels.ts`, `simWasmFatKernels.ts`, `simWasmMeshKernels.ts`, `simWasmMuscleKernel.ts`, `webgpuDevice.ts`, `webgpuMuscleSim.ts`, `webgpuSkinDeform.ts`, `webgpuSoftBody.ts`, `legacyWebGpuSoftBody.ts`, `webgpuFramePipeline.ts`, `runCycle.ts`, `staticPoses.ts`)：
+  - 核心求解器采用 `CUBE2` 四面体/晶格拓扑（每个体素立方体 2 个中心对角四面体）与扩展位置动力学（XPBD），默认耦合度 `0.80`（正向增强锚点刚度并收敛位移上限）、平滑加速度限幅（`20 / 30 / 20 m/s²`）与渐进式胶原牵拉软膝上限（超出 `75%` 局部上限平滑饱和，硬上限 `88mm`）；所有 12 项扩展晃动参数均通过 `resolveFatSwingTuning` 实时同步至 CPU WASM/JS 与 WebGPU（160B `Params` Uniform）路径，`skinSwingHeatmap.ts` 提供零堆分配顶点热力图着色（复用既有 WebGPU 回读与 `skinColorAttr`）。CPU 路径采用融合双半步隐式欧拉积分、3 轮 Jacobi 约束迭代（按整帧 `dt` 折算速度回写；紧致 24B 边 / 40B 四面体布局）、活跃边压缩 Gauss-Seidel PBD 真皮膜拉伸（皮肤前/后各 6 轮、筋膜后置 2 轮）与 2 帧步幅的皮肤-脂肪应变牵引。
   - **零依赖运行时 WebAssembly `f32` 内核** (`wasmEmit.ts`, `simWasm*.ts`)：在 CPU 路径下即时生成并执行 13 个 `f32` 导出内核（脂肪融合积分/渐进软膝钳制与后处理、边与四面体 Jacobi、DQS 单骨快路径蒙皮、折痕松弛、活跃边拉伸、预扩展 AABB 胶囊推斥、共享 8MB 池的肌肉形变与法线旋转），并保留数值等价的 JS 回退实现。
   - **GPU-First 全质量计算管线** (`webgpuFramePipeline.ts`)：在单个 `GPUCommandEncoder` 与单次回读内串行调度「肌肉收缩、每帧骨科 SDF 推斥与 `computeMuscleNormals` 平滑三角面积加权法线 → 每帧皮肤-脂肪真皮应变耦合（去重骨骼 DQ 上传）→ XPBD 脂肪求解（2 子步 × 5 轮 Jacobi + 6 邻域 `couple` 位移/速度耦合）+ 平方距离 `maxDisp` 归约 → 皮肤（含 `meshSmoothFatDisp` 1 环 Laplacian 位移平滑）与筋膜全质量形变（完整 4 骨 DQS、Pass 1 `16` 轮 / Pass 2 `10` 轮 Jacobi 拉伸 + `1.03..1.24` 低拉伸带 + 2 环活跃晕圈 Taubin 平滑、8 轮折痕松弛、自碰撞与臀沟钳制及法线重建）」，计算着色器统一使用 `@workgroup_size(64)`（归约 `256`）；当 WebGPU 不可用、设备丢失或着色器校验失败时自动无缝回退至 CPU/WASM 路径。
   - `selfCollision.ts` 提供胶囊体碰撞代理（预扩展 AABB）、脂肪凹陷与臀沟防撕裂钳制；`staticPoses.ts` 提供 7 组独立极限姿态评估。

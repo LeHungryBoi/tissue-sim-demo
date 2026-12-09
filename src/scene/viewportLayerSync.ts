@@ -11,6 +11,7 @@ import { createMuscleSimBuffers, deformMuscleMeshData } from '../anatomy/muscleP
 import { evaluateRunPose, type RigPoseResult } from '../anatomy/runCycle';
 import { evaluateStaticPose } from '../anatomy/staticPoses';
 import { buildAdhesionPreviewLines } from '../anatomy/fatDistribution';
+import { writeSwingHeatmapLinearRgb } from '../anatomy/skinSwingHeatmap';
 import { createFatSimBuffers, deformSkinMesh } from '../anatomy/softBody';
 import { stiffnessToRgb } from '../anatomy/voxelizer';
 import {
@@ -40,7 +41,7 @@ function evaluateActivePoseForRuntime(
   }
   if (
     p.runSettings.playing &&
-    (p.mode === 'preview' || p.mode === 'armature' || p.mode === 'inspect')
+    (p.mode === 'preview' || p.mode === 'swing' || p.mode === 'armature' || p.mode === 'inspect')
   ) {
     return evaluateRunPose(sr.rigCache, sr.runPhase, true);
   }
@@ -54,8 +55,10 @@ export function syncVisibilityAndInspectForRuntime(
   const effectiveSkinOpacity = props.skinOpacity;
   const opaqueSkin = props.layers.skin && effectiveSkinOpacity >= 0.98;
   const isInspect = props.mode === 'inspect';
+  const isSwing = props.mode === 'swing';
+  const useVertexColors = isInspect || isSwing;
   const hideInteriorUnderOpaqueSkin =
-    opaqueSkin && (props.mode === 'preview' || isInspect || props.mode === 'poseCheck');
+    opaqueSkin && (props.mode === 'preview' || isSwing || isInspect || props.mode === 'poseCheck');
   sr.armatureGroup.visible = props.layers.skeleton && !hideInteriorUnderOpaqueSkin;
   sr.muscleGroup.visible = props.layers.muscles && !hideInteriorUnderOpaqueSkin;
   sr.fasciaGroup.visible = props.layers.fascia && !hideInteriorUnderOpaqueSkin;
@@ -70,7 +73,7 @@ export function syncVisibilityAndInspectForRuntime(
     sr.skinMat,
     sr.skinWireMat,
     sr.skinWireMesh,
-    isInspect,
+    useVertexColors,
     Boolean(props.greySkin),
     effectiveSkinOpacity,
     props.skinBumpScale,
@@ -326,6 +329,25 @@ export function rebuildSkinMeshForRuntime(
       boneIdx,
       colorAttr,
     );
+  } else if (props.mode === 'swing') {
+    const activeBuf =
+      props.fatSolver === 'legacy' && sr.legacySimBuffers ? sr.legacySimBuffers : sr.simBuffers;
+    const effectiveJiggle =
+      sr.variant === 'runner'
+        ? props.runSettings.jiggleScale * Math.pow(1 / Math.max(1, props.runSettings.speed), 1.25)
+        : props.runSettings.jiggleScale;
+    writeSwingHeatmapLinearRgb(
+      props.unifiedSkin,
+      activeBuf.voxelDisp,
+      props.voxels,
+      props.fatPhysics,
+      effectiveJiggle,
+      props.swingMetric ?? 'displacement',
+      props.swingScaleMaxMm ?? 80,
+      colorAttr.array as Float32Array,
+      false,
+    );
+    colorAttr.needsUpdate = true;
   }
 }
 

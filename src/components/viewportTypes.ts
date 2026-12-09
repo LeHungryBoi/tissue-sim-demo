@@ -22,6 +22,8 @@ import type {
   SkinBranch,
   SkinInspectMode,
   StaticPoseSettings,
+  SwingHeatmapMetric,
+  SwingLiveStats,
   UnifiedSkinMeshData,
   Vec3,
   WheelTarget,
@@ -70,6 +72,10 @@ export interface Viewport3DProps {
   inspectWireframe?: boolean;
   inspectedVertexIdx?: number | null;
   onInspectVertex?: (vertexIdx: number | null) => void;
+  /** Optional Swing Map heatmap mode props */
+  swingMetric?: SwingHeatmapMetric;
+  swingScaleMaxMm?: number;
+  onSwingStatsChange?: (stats: SwingLiveStats) => void;
   runSettings: RunSettings;
   staticPose?: StaticPoseSettings;
   fatPhysics: FatPhysicsSettings;

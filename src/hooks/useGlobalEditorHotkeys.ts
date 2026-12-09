@@ -25,7 +25,7 @@ export function useGlobalEditorHotkeys({
       const key = e.key.toLowerCase();
       if (e.key === 'Tab') {
         e.preventDefault();
-        const order: EditMode[] = ['preview', 'poseCheck', 'armature', 'muscle', 'skin', 'paint', 'inspect'];
+        const order: EditMode[] = ['preview', 'swing', 'poseCheck', 'armature', 'muscle', 'skin', 'paint', 'inspect'];
         handleChangeMode(order[(order.indexOf(mode) + 1) % order.length]);
         return;
       }

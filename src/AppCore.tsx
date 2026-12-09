@@ -113,6 +113,9 @@ export default function AppCore({ Viewport }: { Viewport: ViewportComponent }) {
         inspectWireframe={s.skinWireframe}
         inspectedVertexIdx={s.inspectedVertexIdx}
         onInspectVertex={s.setInspectedVertexIdx}
+        swingMetric={s.swingMetric}
+        swingScaleMaxMm={s.swingScaleMaxMm}
+        onSwingStatsChange={s.setSwingStats}
         runSettings={s.runSettings}
         staticPose={s.staticPose}
         fatPhysics={s.fatPhysics}
@@ -148,6 +151,7 @@ export default function AppCore({ Viewport }: { Viewport: ViewportComponent }) {
         onSettleStaticPose={s.handleSettleStaticPose}
         fatPhysics={s.fatPhysics}
         onUpdateFatPhysics={(patch) => s.setFatPhysics((fp) => ({ ...fp, ...patch }))}
+        onResetFatPhysics={s.handleResetFatPhysics}
         fatSolver={s.fatSolver}
         onChangeFatSolver={s.setFatSolver}
         legacyBulge={s.legacyBulge}
@@ -208,6 +212,11 @@ export default function AppCore({ Viewport }: { Viewport: ViewportComponent }) {
         inspectWireframe={s.skinWireframe}
         onToggleInspectWireframe={() => s.setSkinWireframe((w) => !w)}
         inspectedVertexInfo={s.inspectedVertexInfo}
+        swingMetric={s.swingMetric}
+        onChangeSwingMetric={s.setSwingMetric}
+        swingScaleMaxMm={s.swingScaleMaxMm}
+        onChangeSwingScaleMaxMm={s.setSwingScaleMaxMm}
+        swingStats={s.swingStats}
       />
     </main>
   );

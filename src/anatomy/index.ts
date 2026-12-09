@@ -30,6 +30,8 @@ export type {
   SkinRing,
   StaticPoseId,
   StaticPoseSettings,
+  SwingHeatmapMetric,
+  SwingLiveStats,
   UnifiedSkinMeshData,
   Vec3,
   VoxelStats,
@@ -70,6 +72,23 @@ export {
   type FasciaTractLegendEntry,
   type VertexInspectInfo,
 } from './skinWeightInspect';
+export {
+  computeRawInnerCap,
+  DEFAULT_FAT_SWING_TUNING,
+  FAT_SWING_PARAM_DOCS,
+  FAT_SWING_PRESETS,
+  ORIGINAL_FAT_SWING_TUNING,
+  resolveFatSwingTuning,
+  SWING_CAP_GRADIENT_CSS,
+  SWING_HEATMAP_GRADIENT_CSS,
+  SWING_PARAM_GROUPS,
+  writeSwingHeatmapLinearRgb,
+  type FatSwingPreset,
+  type FatSwingTuning,
+  type SwingParamDoc,
+  type SwingParamGroup,
+  type SwingParamKey,
+} from './skinSwingHeatmap';
 
 export { computeVoxelStats, paintVoxelsWithSphereBrush, stiffnessToRgb } from './voxelizer';
 
