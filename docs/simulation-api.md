@@ -44,8 +44,8 @@
 - 常量：`DEFAULT_FAT_PHYSICS`（XPBD 默认 `{ softness: 1.4, damping: 0.9, coupling: 0.80 }`）、`DEFAULT_LEGACY_FAT_PHYSICS`（Legacy 默认 `{ bulge }`）。
 - 缓冲重置与 GPU-first 统一管线：`resetFatSimBuffers(sim)`、`resetMuscleSimBuffers(sim)`、`createSelfCollisionContext()`、`updateSelfCollisionContext(...)`、`createLegacyFatSimBuffers(voxels)`、`createWebGpuAnatomyPipeline()`（统一调度肌肉、膜应变耦合、XPBD/Legacy 脂肪体素与自碰撞、外皮/筋膜/肌肉网格形变，WebGPU 不可用或出错时由调用方回退至 CPU 路径）、`createWebGpuFatSimulation(...)`、`createLegacyWebGpuFatSimulation(...)`。
 - 数学工具：`clamp(value, min, max)`（底层比例插值另由引擎内部 `evalProgressBlend` 分段曲线支持）。
-- 静态极值姿势检查：`evaluateStaticPose(cache: RunRigCache, settings: StaticPoseSettings): RigPoseResult` 与预设表 `STATIC_POSE_PRESETS`（支持 `armUpBack`、`legsDown`、`armSweep` 配合 `armDeg: 0..180`、`strideLeft`、`strideRight`、`armReachBack`、`legLiftAbduct`、`customPhase`）。
-- 领域类型：完整类型均从 `../anatomy` 导出（含 `EditMode`、`StaticPoseId`、`StaticPoseSettings`、`BodyWeightBreakdown`、`LayerVisibility`、`RunSettings`、`FatPhysicsSettings`、`PokeSettings`、`BrushSettings`、`CameraPreset`、`SkinInspectMode`、`MuscleDef`、`SkinBranch`、`UnifiedSkinMeshData`、`FasciaMeshData`、`FatVoxel`、`VoxelStats`、`SelfCollisionContext`、`WebGpuAnatomyPipeline`、`WebGpuFrameStepInput`、`WebGpuFrameStepOutput`、`WebGpuComputeBackend` 等）。
+- 动画系统与静态极值姿势检查：`ANIMATION_PRESETS`、`getAnimationMeta(animationId)`、`evaluateAnimationPose(cache, animationId, phase, active)`（支持 `run`、`tripleSpinKick`、`aerialSplitJump`、`airSplitDescent`）及 `evaluateStaticPose(cache, settings)` / `STATIC_POSE_PRESETS`。
+- 领域类型：完整类型均从 `../anatomy` 导出（含 `EditMode`、`AnimationId`、`AnimationMeta`、`StaticPoseId`、`StaticPoseSettings`、`BodyWeightBreakdown`、`LayerVisibility`、`RunSettings`、`FatPhysicsSettings`、`PokeSettings`、`BrushSettings`、`CameraPreset`、`SkinInspectMode`、`MuscleDef`、`SkinBranch`、`UnifiedSkinMeshData`、`FasciaMeshData`、`FatVoxel`、`VoxelStats`、`SelfCollisionContext`、`WebGpuAnatomyPipeline`、`WebGpuFrameStepInput`、`WebGpuFrameStepOutput`、`WebGpuComputeBackend` 等）。
 
 ---
 
@@ -73,7 +73,7 @@
   - URL 参数：`fat`、`muscle`、`fatRounding`、`skeletonScale`/`skelScale`、`view`（`skin`/`cage`/`muscles`/`anatomy`/`fascia`/`skeleton`/`combined`）、`camera`、`region`（含 `chestFront`、`kneeLeft` 等 15 组区域镜头）、`target`、`radius`、`polar`、`azimuth`、`pose`、`phase`、`frame`、`opacity`、`fatOpacity`、`fatVoxels`、`grey`、`wireframe`、`quality`、`relief`、`smoothing`、`bump`。
   - 全局 API：`window.__somaVisual = { setParams, setCamera, setCameraView, setRegionView, setFrame, listMuscles, getStats }`。
 - **主编辑器（`index.html` / `useEditorTestBridge.ts`）**：
-  - URL 参数：`fat`、`muscle`、`fatRounding`、`skeletonScale`/`skelScale`、`fatOpacity`、`skinOpacity`、`mode`（含 `poseCheck`）、`pose`（`armUpBack`/`legsDown`/`armSweep`/`strideLeft`/`strideRight`/`armReachBack`/`legLiftAbduct`/`customPhase`）、`armDeg`（`0..180`）、`phase`、`camera`、`region`、`target`、`radius`、`polar`、`azimuth`、`hide`（逗号分隔隐藏图层）、`running`、`grey`、`wireframe`。
-  - 全局 API：`window.__somaEditor = { setParams, selectSkinRing, updateSkinRadius, rebuild, getState }`（`getState()` 返回含 `bodyWeight`、`staticPose`、图层显隐与分支统计在内的实时快照）。
+  - URL 参数：`fat`、`muscle`、`fatRounding`、`skeletonScale`/`skelScale`、`fatOpacity`、`skinOpacity`、`mode`（含 `poseCheck`）、`animation`（`run`/`tripleSpinKick`/`aerialSplitJump`/`airSplitDescent`）、`speed`、`pose`（`armUpBack`/`legsDown`/`armSweep`/`strideLeft`/`strideRight`/`armReachBack`/`legLiftAbduct`/`customPhase`）、`armDeg`（`0..180`）、`phase`、`camera`、`region`、`target`、`radius`、`polar`、`azimuth`、`hide`（逗号分隔隐藏图层）、`running`、`grey`、`wireframe`。
+  - 全局 API：`window.__somaEditor = { setParams, selectSkinRing, updateSkinRadius, rebuild, getState }`（`getState()` 返回含 `bodyWeight`、`staticPose`、`runSettings`、图层显隐与分支统计在内的实时快照）。
 - **CLI 视觉检查工具（`tools/inspect-sim.mjs`）**：
-  - 单条命令支持 `--mode`、`--pose`、`--arm-deg`、`--arm-angles 0,45,90,135,180`、`--fat`、`--muscle`、`--skin-opacity`、`--fat-opacity`、`--hide`/`--show`、`--region` 或 `--target/--radius/--polar/--azimuth`，自动输出截图与完整状态 JSON。
+  - 单条命令支持 `--mode`、`--animation`、`--speed`、`--phases p1,p2,...`、`--pose`、`--arm-deg`、`--arm-angles 0,45,90,135,180`、`--fat`、`--muscle`、`--skin-opacity`、`--fat-opacity`、`--hide`/`--show`、`--region` 或 `--target/--radius/--polar/--azimuth`，自动输出截图与完整状态 JSON。

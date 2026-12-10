@@ -276,6 +276,33 @@ export function createDefaultMuscles(
       [2.0, 1.64],
     ]) *
     (1.0 + fatSupportBoost * 0.35);
+  const gluteSagittalScale =
+    evalProgressBlend(m, [
+      [0.0, 0.64],
+      [0.10, 1.0],
+      [1.0, 1.72],
+      [1.50, 2.18],
+      [2.0, 2.64],
+    ]) *
+    (1.0 + fatSupportBoost * 0.72);
+  const gluteOuterScale =
+    evalProgressBlend(m, [
+      [0.0, 0.70],
+      [0.10, 1.0],
+      [1.0, 1.32],
+      [1.50, 1.46],
+      [2.0, 1.58],
+    ]) *
+    (1.0 + fatSupportBoost * 0.35);
+  const gluteInnerScale =
+    evalProgressBlend(m, [
+      [0.0, 0.72],
+      [0.10, 1.0],
+      [1.0, 1.24],
+      [1.50, 1.34],
+      [2.0, 1.44],
+    ]) *
+    (1.0 + fatSupportBoost * 0.25);
 
   const scaled = rawMuscles.map((mus) => {
     const baseKey = getBaseMuscleKey(mus.id);
@@ -286,17 +313,19 @@ export function createDefaultMuscles(
       mus.region === 'calf';
     const s = LAT_RESTRAINED_IDS.has(baseKey)
       ? latScale
-      : MAJOR_IDS.has(baseKey)
-        ? majorScale
-        : GAP_SENSITIVE_IDS.has(baseKey)
-          ? safeGapScale
-          : isLimbBellies
-            ? limbScale
-            : baseKey === 'abs' || baseKey === 'pyramidalis'
-              ? absScale
-              : CORE_WAIST_IDS.has(baseKey) || mus.region === 'abdomen'
-                ? coreScale
-                : mediumScale;
+      : baseKey === 'glute'
+        ? gluteSagittalScale
+        : MAJOR_IDS.has(baseKey)
+          ? majorScale
+          : GAP_SENSITIVE_IDS.has(baseKey)
+            ? safeGapScale
+            : isLimbBellies
+              ? limbScale
+              : baseKey === 'abs' || baseKey === 'pyramidalis'
+                ? absScale
+                : CORE_WAIST_IDS.has(baseKey) || mus.region === 'abdomen'
+                  ? coreScale
+                  : mediumScale;
     const xSign = mus.side === 'L' ? 1 : mus.side === 'R' ? -1 : 0;
     const frames = getMuscleStationFrames(mus);
     const isDeltoid = DELTOID_IDS.has(baseKey);
@@ -353,6 +382,11 @@ export function createDefaultMuscles(
             cx *= frame.pelvisScaleX;
           } else if (baseKey === 'pelvicFloor') {
             cx *= frame.pelvisScaleX;
+          } else if (baseKey === 'glute') {
+            // Keep sacral origin near pelvis and bias mid-belly posteriorly without flaring past the greater trochanter
+            const gluteOffW = stIdx === 0 ? 0.35 : stIdx === 1 ? 0.55 : 0.85;
+            cx += xSign * legOff * gluteOffW;
+            cz -= frame.musShift * (stIdx === 1 ? 0.010 : 0.005);
           } else {
             cx += xSign * legOff;
           }
@@ -399,8 +433,9 @@ export function createDefaultMuscles(
           } else if (baseKey === 'abs' || baseKey === 'pyramidalis') {
             cz += frame.musShift * 0.010;
           } else if (baseKey === 'oblique' || baseKey === 'obliqueInt') {
-            cx += xSign * frame.musShift * 0.015;
-            cz += frame.musShift * 0.008;
+            const ribAnchorFactor = stIdx === 0 ? 0.42 : stIdx === 1 ? 1.0 : 0.72;
+            cx += xSign * frame.musShift * 0.015 * ribAnchorFactor;
+            cz += frame.musShift * 0.008 * ribAnchorFactor;
           } else if (baseKey === 'erector' || baseKey === 'iliocostalis') {
             cz -= frame.musShift * 0.012;
           } else if (baseKey === 'glute') {
@@ -417,43 +452,47 @@ export function createDefaultMuscles(
         }
 
         const innerCap =
-          GAP_SENSITIVE_IDS.has(baseKey)
-            ? safeGapScale
-            : mus.group === 'arm'
-              ? evalProgressBlend(m, [
-                  [0.0, 0.72],
-                  [0.10, 1.0],
-                  [1.0, 1.66],
-                  [1.50, 2.18],
-                  [2.0, 2.68],
-                ]) *
-                (1.0 + fatSupportBoost * 0.45)
-              : s;
-        const deltoidTopCap =
-          isDeltoid && stIdx === 2
-            ? evalProgressBlend(m, [
-                [0.0, 0.65],
-                [0.10, 1.0],
-                [1.0, 1.46],
-                [1.50, 1.84],
-                [2.0, 2.24],
-              ]) *
-              (1.0 + fatSupportBoost * 0.55)
-            : isDeltoid && stIdx === 1
+          baseKey === 'glute'
+            ? gluteInnerScale
+            : GAP_SENSITIVE_IDS.has(baseKey)
+              ? safeGapScale
+              : mus.group === 'arm'
+                ? evalProgressBlend(m, [
+                    [0.0, 0.72],
+                    [0.10, 1.0],
+                    [1.0, 1.66],
+                    [1.50, 2.18],
+                    [2.0, 2.68],
+                  ]) *
+                  (1.0 + fatSupportBoost * 0.45)
+                : s;
+        const outerCap =
+          baseKey === 'glute'
+            ? gluteOuterScale
+            : isDeltoid && stIdx === 2
               ? evalProgressBlend(m, [
                   [0.0, 0.65],
                   [0.10, 1.0],
-                  [1.0, 1.68],
-                  [1.50, 2.24],
-                  [2.0, 2.78],
+                  [1.0, 1.46],
+                  [1.50, 1.84],
+                  [2.0, 2.24],
                 ]) *
-                (1.0 + fatSupportBoost * 0.75)
-              : s;
+                (1.0 + fatSupportBoost * 0.55)
+              : isDeltoid && stIdx === 1
+                ? evalProgressBlend(m, [
+                    [0.0, 0.65],
+                    [0.10, 1.0],
+                    [1.0, 1.68],
+                    [1.50, 2.24],
+                    [2.0, 2.78],
+                  ]) *
+                  (1.0 + fatSupportBoost * 0.75)
+                : s;
 
         const sideVec = frames[stIdx]?.side ?? [1, 0, 0];
         const sideDotOutward = sideVec[0] * xSign;
-        const r2Scale = sideDotOutward < -0.35 ? innerCap : deltoidTopCap;
-        const r3Scale = sideDotOutward > 0.35 ? innerCap : deltoidTopCap;
+        const r2Scale = sideDotOutward < -0.35 ? innerCap : outerCap;
+        const r3Scale = sideDotOutward > 0.35 ? innerCap : outerCap;
 
         return {
           center: [cx, cy, cz] as Vec3,

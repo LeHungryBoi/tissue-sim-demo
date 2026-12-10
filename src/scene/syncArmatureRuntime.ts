@@ -5,7 +5,12 @@
  * To change layer visibility or mesh rebuilds, edit viewportLayerSync.ts; not this file.
  */
 import * as THREE from 'three';
-import { createRunRigCache, evaluateRunPose, type RunRigCache } from '../anatomy/runCycle';
+import {
+  createRunRigCache,
+  evaluateAnimationPose,
+  type AnimationId,
+  type RunRigCache,
+} from '../anatomy/animations';
 import { evaluateStaticPose } from '../anatomy/staticPoses';
 import { createOsteologyProxies } from '../anatomy/skeleton';
 import type {
@@ -47,6 +52,7 @@ export function syncArmatureRuntime(
   poseActive: boolean,
   castShadow: boolean,
   staticPose?: StaticPoseSettings | null,
+  animationId: AnimationId = 'run',
 ): void {
   sr.boneIndexById.clear();
   const boneById = new Map<string, SkeletonBone>();
@@ -75,7 +81,7 @@ export function syncArmatureRuntime(
   const pose = staticPose
     ? evaluateStaticPose(sr.rigCache, staticPose)
     : poseActive
-      ? evaluateRunPose(sr.rigCache, sr.runPhase, true)
+      ? evaluateAnimationPose(sr.rigCache, animationId, sr.runPhase, true)
       : null;
   const restById = new Map<string, SkeletonJoint>();
   for (const j of joints) restById.set(j.id, j);

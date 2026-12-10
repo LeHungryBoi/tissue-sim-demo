@@ -118,7 +118,15 @@ export {
   type WebGpuFrameStepInput,
   type WebGpuFrameStepResult,
 } from './webgpuFramePipeline';
-export type { RunRigCache } from './runCycle';
+export {
+  ANIMATION_PRESETS,
+  VALID_ANIMATION_IDS,
+  evaluateAnimationPose,
+  getAnimationMeta,
+  type AnimationId,
+  type AnimationMeta,
+  type RunRigCache,
+} from './animations';
 export {
   BONE_DENSITY_KG_M3,
   calculateBodyWeightFromGeometry,

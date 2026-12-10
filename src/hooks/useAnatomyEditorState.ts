@@ -10,6 +10,7 @@ import {
   createDefaultSkinBranches,
   DEFAULT_FAT_PHYSICS,
   DEFAULT_LEGACY_FAT_PHYSICS,
+  getAnimationMeta,
   getVertexInspectInfo,
   resetSingleMusclePair,
   updateMuscleStationRadius,
@@ -93,8 +94,9 @@ export function useAnatomyEditorState() {
 
   const [runSettings, setRunSettings] = useState<RunSettings>({
     playing: urlDefaults.playing,
-    speed: 1.0,
+    speed: urlDefaults.speed ?? 1.0,
     jiggleScale: 1.05,
+    animationId: urlDefaults.animationId,
   });
   const [staticPose, setStaticPose] = useState<StaticPoseSettings>({
     poseId: urlDefaults.poseId,
@@ -458,6 +460,33 @@ export function useAnatomyEditorState() {
   const handleUpdateStaticPose = useCallback((patch: Partial<StaticPoseSettings>) => {
     setStaticPose((prev) => ({ ...prev, ...patch }));
   }, []);
+  const handleUpdateRunSettings = useCallback((patch: Partial<RunSettings>) => {
+    setRunSettings((prev) => {
+      const next = { ...prev, ...patch };
+      if (patch.animationId && patch.animationId !== (prev.animationId ?? 'run')) {
+        const prevAerial = getAnimationMeta(prev.animationId ?? 'run').aerialFraming;
+        const nextAerial = getAnimationMeta(patch.animationId).aerialFraming;
+        viewportRef.current?.setRunPhase?.(0);
+        if (nextAerial && !prevAerial) {
+          viewportRef.current?.setCameraView?.({
+            target: [0, 1.38, 0],
+            radius: 4.55,
+            polarDeg: 86,
+            azimuthDeg: 22,
+          });
+        } else if (!nextAerial && prevAerial) {
+          viewportRef.current?.setCameraView?.({
+            target: [0, 0.80, 0],
+            radius: 2.35,
+            polarDeg: 86,
+            azimuthDeg: 22,
+          });
+        }
+      }
+      return next;
+    });
+  }, []);
+
   const handleSettleStaticPose = useCallback(() => {
     viewportRef.current?.settleStaticPose?.();
   }, []);
@@ -487,6 +516,7 @@ export function useAnatomyEditorState() {
     fatOpacity,
     runSettings,
     setRunSettings,
+    handleUpdateRunSettings,
     staticPose,
     handleUpdateStaticPose,
     handleSettleStaticPose,

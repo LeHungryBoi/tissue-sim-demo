@@ -1,12 +1,16 @@
 import { useEffect, useRef } from 'react';
-import type {
-  BodyWeightBreakdown,
-  CameraPreset,
-  EditMode,
-  LayerVisibility,
-  SkinBranch,
-  StaticPoseId,
-  StaticPoseSettings,
+import {
+  VALID_ANIMATION_IDS,
+  getAnimationMeta,
+  type AnimationId,
+  type BodyWeightBreakdown,
+  type CameraPreset,
+  type EditMode,
+  type LayerVisibility,
+  type RunSettings,
+  type SkinBranch,
+  type StaticPoseId,
+  type StaticPoseSettings,
 } from '../anatomy';
 import type { ViewportHandle } from '../components/viewportTypes';
 import { ANATOMY_CAMERA_VIEWS } from './useVisualTestBridge';
@@ -22,6 +26,8 @@ export interface EditorUrlDefaults {
   poseId: StaticPoseId;
   phase: number;
   armDeg: number;
+  animationId: AnimationId;
+  speed: number | null;
   playing: boolean;
   greySkin: boolean;
   skinWireframe: boolean;
@@ -77,6 +83,8 @@ export function parseEditorUrlDefaults(): EditorUrlDefaults {
       poseId: 'armUpBack',
       phase: 0,
       armDeg: 90,
+      animationId: 'run',
+      speed: null,
       playing: true,
       greySkin: false,
       skinWireframe: false,
@@ -104,6 +112,7 @@ export function parseEditorUrlDefaults(): EditorUrlDefaults {
   };
   const modeParam = q.get('mode') as EditMode | null;
   const poseParam = q.get('pose') as StaticPoseId | null;
+  const animParam = q.get('animation') as AnimationId | null;
   const camParam = q.get('camera') as CameraPreset | null;
   const regionParam = q.get('region');
   const runParam = q.get('running');
@@ -129,6 +138,8 @@ export function parseEditorUrlDefaults(): EditorUrlDefaults {
     poseId: poseParam && VALID_POSES.has(poseParam) ? poseParam : 'armUpBack',
     phase: num('phase', 0, 0, Math.PI * 2),
     armDeg: num('armDeg', 90, 0, 180),
+    animationId: animParam && VALID_ANIMATION_IDS.has(animParam) ? animParam : 'run',
+    speed: optNum('speed', 0, 2.5),
     playing: runParam === null ? true : runParam === '1' || runParam === 'true',
     greySkin: q.get('grey') === '1' || q.get('grey') === 'true',
     skinWireframe: q.get('wireframe') === '1' || q.get('wireframe') === 'true',
@@ -152,6 +163,8 @@ export interface EditorBridgeApi {
     mode?: EditMode;
     poseId?: StaticPoseId;
     armDeg?: number;
+    animationId?: AnimationId;
+    speed?: number;
     running?: boolean;
     greySkin?: boolean;
     skinWireframe?: boolean;
@@ -179,6 +192,7 @@ export interface EditorBridgeApi {
   getState: () => {
     mode: EditMode;
     staticPose: StaticPoseSettings;
+    runSettings: RunSettings;
     bodyFat: number;
     fatRounding: number;
     muscleMass: number;
@@ -196,16 +210,19 @@ export interface EditorBridgeApi {
 export function useEditorTestBridge(params: {
   initialCamera: CameraPreset | null;
   initialView?: {
+    animationId?: AnimationId;
     region: string | null;
     target: [number, number, number] | null;
     radius: number | null;
     polarDeg: number | null;
     azimuthDeg: number | null;
+    phase?: number;
   };
   viewportRef: React.RefObject<ViewportHandle | null>;
   state: {
     mode: EditMode;
     staticPose: StaticPoseSettings;
+    runSettings: RunSettings;
     bodyFat: number;
     fatRounding: number;
     muscleMass: number;
@@ -226,6 +243,7 @@ export function useEditorTestBridge(params: {
     onChangeFatOpacity: (v: number) => void;
     onChangeMode: (m: EditMode) => void;
     onUpdateStaticPose: (patch: Partial<StaticPoseSettings>) => void;
+    onUpdateRunSettings: (patch: Partial<RunSettings>) => void;
     onSetRunning: (playing: boolean) => void;
     onSetGreySkin: (v: boolean) => void;
     onSetSkinWireframe: (v: boolean) => void;
@@ -242,6 +260,7 @@ export function useEditorTestBridge(params: {
 
   useEffect(() => {
     const iv = params.initialView;
+    const isAerial = iv?.animationId ? getAnimationMeta(iv.animationId).aerialFraming : false;
     const hasCustomView =
       iv &&
       (iv.region ||
@@ -249,20 +268,30 @@ export function useEditorTestBridge(params: {
         iv.radius !== null ||
         iv.polarDeg !== null ||
         iv.azimuthDeg !== null);
-    if (params.initialCamera || hasCustomView) {
+    if (params.initialCamera || hasCustomView || isAerial || (iv?.phase ?? 0) !== 0) {
       const id = window.setTimeout(() => {
         const vp = latestRef.current.viewportRef.current;
+        if (iv?.phase && iv.phase > 0) {
+          vp?.setRunPhase?.(iv.phase);
+        }
         if (iv?.region && ANATOMY_CAMERA_VIEWS[iv.region]) {
           vp?.setCameraView?.(ANATOMY_CAMERA_VIEWS[iv.region]);
         } else if (hasCustomView && iv) {
           vp?.setCameraView?.({
-            target: iv.target ?? [0, 0.80, 0],
-            radius: iv.radius ?? 2.35,
+            target: iv.target ?? (isAerial ? [0, 1.38, 0] : [0, 0.80, 0]),
+            radius: iv.radius ?? (isAerial ? 4.55 : 2.35),
             polarDeg: iv.polarDeg ?? 86,
             azimuthDeg: iv.azimuthDeg ?? 0,
           });
         } else if (params.initialCamera) {
           vp?.setCameraPreset(params.initialCamera);
+        } else if (isAerial) {
+          vp?.setCameraView?.({
+            target: [0, 1.38, 0],
+            radius: 4.55,
+            polarDeg: 86,
+            azimuthDeg: 22,
+          });
         }
       }, 60);
       return () => window.clearTimeout(id);
@@ -290,6 +319,12 @@ export function useEditorTestBridge(params: {
         if (opts.muscleMass !== undefined) cur.handlers.onChangeMuscleMass(opts.muscleMass);
         if (opts.skeletonScale !== undefined) cur.handlers.onChangeSkeletonScale(opts.skeletonScale);
         if (opts.fatOpacity !== undefined) cur.handlers.onChangeFatOpacity(opts.fatOpacity);
+        if (opts.animationId !== undefined || opts.speed !== undefined) {
+          cur.handlers.onUpdateRunSettings({
+            ...(opts.animationId !== undefined ? { animationId: opts.animationId } : {}),
+            ...(opts.speed !== undefined ? { speed: opts.speed } : {}),
+          });
+        }
         if (opts.running !== undefined) cur.handlers.onSetRunning(opts.running);
         if (opts.greySkin !== undefined) cur.handlers.onSetGreySkin(opts.greySkin);
         if (opts.skinWireframe !== undefined) cur.handlers.onSetSkinWireframe(opts.skinWireframe);
@@ -334,6 +369,7 @@ export function useEditorTestBridge(params: {
         return {
           mode: s.mode,
           staticPose: s.staticPose,
+          runSettings: s.runSettings,
           bodyFat: s.bodyFat,
           fatRounding: s.fatRounding,
           muscleMass: s.muscleMass,

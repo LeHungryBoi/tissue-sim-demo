@@ -1,5 +1,5 @@
 import { Pause, Play, RotateCcw } from 'lucide-react';
-import type { PokePreset } from '../anatomy';
+import { ANIMATION_PRESETS, type AnimationId, type PokePreset } from '../anatomy';
 import type { ControlDockProps } from './ControlDock';
 
 const BODY_PRESETS: readonly { label: string; fat: number; muscle: number }[] = [
@@ -32,6 +32,7 @@ export function ControlDockPreview({ ...props }: Pick<ControlDockProps, 'runSett
     legacyBulge,
     onChangeLegacyBulge,
   } = props;
+  const activeAnimationId = runSettings.animationId ?? 'run';
   return (
           <div className="space-y-2.5 text-xs text-slate-300">
             {/* Animation & Cycle Poke Row */}
@@ -52,8 +53,34 @@ export function ControlDockPreview({ ...props }: Pick<ControlDockProps, 'runSett
                   ) : (
                     <Play className="w-3.5 h-3.5" />
                   )}
-                  <span>{runSettings.playing ? 'Pause Run' : 'Play Run'}</span>
+                  <span>
+                    {runSettings.playing
+                      ? activeAnimationId === 'run'
+                        ? 'Pause Run'
+                        : 'Pause'
+                      : activeAnimationId === 'run'
+                        ? 'Play Run'
+                        : 'Play'}
+                  </span>
                 </button>
+
+                <label className="flex items-center gap-1.5 text-slate-200 whitespace-nowrap">
+                  <span>Anim</span>
+                  <select
+                    aria-label="Animation"
+                    value={activeAnimationId}
+                    onChange={(e) =>
+                      onUpdateRunSettings({ animationId: e.target.value as AnimationId })
+                    }
+                    className="bg-[#13161c] border border-white/14 rounded-md px-1.5 py-1 text-xs text-slate-100 focus-visible:outline-2 focus-visible:outline-[#e58a3c]"
+                  >
+                    {ANIMATION_PRESETS.map((anim) => (
+                      <option key={anim.id} value={anim.id} title={anim.description}>
+                        {anim.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
 
                 <label className="flex items-center gap-1.5 text-slate-200 whitespace-nowrap">
                   <span>Body Fat</span>

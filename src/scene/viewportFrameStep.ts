@@ -12,7 +12,7 @@ import {
   resetMuscleSimBuffers,
   stepMuscleSimulation,
 } from '../anatomy/musclePhysics';
-import { evaluateRunPose } from '../anatomy/runCycle';
+import { evaluateAnimationPose, getAnimationMeta } from '../anatomy/animations';
 import { evaluateStaticPose } from '../anatomy/staticPoses';
 import {
   computeCyclePoke,
@@ -124,11 +124,18 @@ export async function stepAnatomyViewportFrame({
     p.runSettings.playing &&
     (p.mode === 'preview' || p.mode === 'swing' || p.mode === 'armature' || p.mode === 'inspect');
 
-  // Optional runner oval locomotion: track camera alongside the runner in world space
+  const animationId = p.runSettings.animationId ?? 'run';
+  const animMeta = getAnimationMeta(animationId);
+
+  // Optional runner oval locomotion: track camera alongside the runner in world space (only for Run Cycle)
   if (sr.characterRoot) {
     const recenterRoot =
-      poseCheckActive || p.mode === 'muscle' || p.mode === 'skin' || p.mode === 'paint';
-    if (runActive) {
+      poseCheckActive ||
+      !animMeta.ovalLocomotion ||
+      p.mode === 'muscle' ||
+      p.mode === 'skin' ||
+      p.mode === 'paint';
+    if (runActive && animMeta.ovalLocomotion) {
       sr.travelPhase = (sr.travelPhase + simDt * p.runSettings.speed * 0.22) % (Math.PI * 2);
       const theta = sr.travelPhase;
       const x = 5.5 * (1 - Math.cos(theta));
@@ -195,7 +202,7 @@ export async function stepAnatomyViewportFrame({
   }
 
   if (runActive) {
-    sr.runPhase += simDt * p.runSettings.speed * 8.8;
+    sr.runPhase += simDt * p.runSettings.speed * animMeta.basePhaseSpeed;
     sr.pokePhase = sr.runPhase;
   } else if (cyclePokeActive) {
     sr.pokePhase += simDt * 5.6;
@@ -207,7 +214,7 @@ export async function stepAnatomyViewportFrame({
 
   const pose = poseCheckActive
     ? evaluateStaticPose(sr.rigCache, p.staticPose ?? { poseId: 'armUpBack', phase: 0 })
-    : evaluateRunPose(sr.rigCache, sr.runPhase, runActive);
+    : evaluateAnimationPose(sr.rigCache, animationId, sr.runPhase, runActive);
   updateSelfCollisionContext(
     sr.selfCollisionContext,
     pose.jointPositions,

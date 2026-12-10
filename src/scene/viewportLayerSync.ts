@@ -8,7 +8,7 @@ import * as THREE from 'three';
 import { deformFasciaMesh } from '../anatomy/fascia';
 import { buildMuscleLatticeLines, buildMuscleMeshData } from '../anatomy/muscles';
 import { createMuscleSimBuffers, deformMuscleMeshData } from '../anatomy/musclePhysics';
-import { evaluateRunPose, type RigPoseResult } from '../anatomy/runCycle';
+import { evaluateAnimationPose, type RigPoseResult } from '../anatomy/animations';
 import { evaluateStaticPose } from '../anatomy/staticPoses';
 import { buildAdhesionPreviewLines } from '../anatomy/fatDistribution';
 import { writeSwingHeatmapLinearRgb } from '../anatomy/skinSwingHeatmap';
@@ -43,7 +43,7 @@ function evaluateActivePoseForRuntime(
     p.runSettings.playing &&
     (p.mode === 'preview' || p.mode === 'swing' || p.mode === 'armature' || p.mode === 'inspect')
   ) {
-    return evaluateRunPose(sr.rigCache, sr.runPhase, true);
+    return evaluateAnimationPose(sr.rigCache, p.runSettings.animationId ?? 'run', sr.runPhase, true);
   }
   return null;
 }

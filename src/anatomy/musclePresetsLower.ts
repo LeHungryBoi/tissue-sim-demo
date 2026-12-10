@@ -41,25 +41,25 @@ export function buildLowerBodyMuscleTemplates(): MuscleDef[] {
     { center: [0.008, 0.938, 0.076], frontRef: [0, 0, 1], radii: [0.004, 0.004, 0.006, 0.005] },
   ], 'b_lumbar', 'b_lumbar');
 
-  // 3. External Abdominal Oblique (existing ID `oblique`: lower ribs/lumbar -> iliac crest/pelvis)
-  addPair('oblique', 'External Oblique', 'torso', 'abdomen', 'b_lumbar', 'b_lumbar', [
-    { center: [0.114, 1.192, 0.028], frontRef: [0, 0, 1], radii: [0.026, 0.024, 0.017, 0.015] },
-    { center: [0.106, 1.078, 0.032], frontRef: [0, 0, 1], radii: [0.028, 0.026, 0.017, 0.015] },
-    { center: [0.110, 0.970, 0.022], frontRef: [0, 0, 1], radii: [0.028, 0.026, 0.018, 0.015] },
+  // 3. External Abdominal Oblique (existing ID `oblique`: lower ribs 7-12 / thorax -> iliac crest / pelvis)
+  addPair('oblique', 'External Oblique', 'torso', 'abdomen', 'b_thorax', 'b_thorax', [
+    { center: [0.116, 1.218, 0.012], frontRef: [0, 0, 1], radii: [0.020, 0.018, 0.012, 0.014] },
+    { center: [0.108, 1.084, 0.032], frontRef: [0, 0, 1], radii: [0.028, 0.025, 0.017, 0.015] },
+    { center: [0.104, 0.964, 0.030], frontRef: [0, 0, 1], radii: [0.024, 0.022, 0.014, 0.013] },
   ], 'b_pelvisL', 'b_pelvisR');
 
-  // 4. Internal Abdominal Oblique (middle flank sheet between external oblique & transversus)
-  addPair('obliqueInt', 'Internal Oblique', 'torso', 'abdomen', 'b_lumbar', 'b_lumbar', [
-    { center: [0.098, 1.152, 0.032], frontRef: [0, 0, 1], radii: [0.024, 0.022, 0.011, 0.010] },
-    { center: [0.092, 1.058, 0.034], frontRef: [0, 0, 1], radii: [0.028, 0.024, 0.012, 0.010] },
-    { center: [0.096, 0.964, 0.026], frontRef: [0, 0, 1], radii: [0.026, 0.022, 0.012, 0.010] },
+  // 4. Internal Abdominal Oblique (middle flank sheet crossing superomedially: costal arch -> iliac crest)
+  addPair('obliqueInt', 'Internal Oblique', 'torso', 'abdomen', 'b_thorax', 'b_thorax', [
+    { center: [0.096, 1.174, 0.034], frontRef: [0, 0, 1], radii: [0.020, 0.018, 0.009, 0.009] },
+    { center: [0.094, 1.064, 0.030], frontRef: [0, 0, 1], radii: [0.027, 0.023, 0.012, 0.010] },
+    { center: [0.104, 0.962, 0.016], frontRef: [0, 0, 1], radii: [0.022, 0.020, 0.010, 0.009] },
   ], 'b_pelvisL', 'b_pelvisR');
 
-  // 5. Transversus Abdominis (deep horizontal anterior-lateral abdominal corset)
-  addPair('transversusAbd', 'Transversus Abdominis', 'torso', 'abdomen', 'b_lumbar', 'b_lumbar', [
-    { center: [0.084, 1.132, 0.036], frontRef: [0, 0, 1], radii: [0.028, 0.026, 0.009, 0.008] },
-    { center: [0.080, 1.044, 0.038], frontRef: [0, 0, 1], radii: [0.032, 0.028, 0.009, 0.008] },
-    { center: [0.082, 0.952, 0.030], frontRef: [0, 0, 1], radii: [0.028, 0.024, 0.009, 0.008] },
+  // 5. Transversus Abdominis (deep horizontal anterior-lateral abdominal corset: costal cartilages -> pelvis)
+  addPair('transversusAbd', 'Transversus Abdominis', 'torso', 'abdomen', 'b_thorax', 'b_thorax', [
+    { center: [0.084, 1.164, 0.038], frontRef: [0, 0, 1], radii: [0.022, 0.020, 0.008, 0.007] },
+    { center: [0.082, 1.052, 0.036], frontRef: [0, 0, 1], radii: [0.031, 0.027, 0.009, 0.008] },
+    { center: [0.088, 0.950, 0.028], frontRef: [0, 0, 1], radii: [0.024, 0.020, 0.008, 0.007] },
   ], 'b_pelvisL', 'b_pelvisR');
 
   // 6. Psoas Major (deep hip flexor: T12-L5 vertebral bodies -> lesser trochanter of femur)

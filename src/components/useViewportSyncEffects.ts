@@ -25,10 +25,17 @@ export function useViewportSyncEffects(
   updateBrushGizmo: (hit: { point: Vec3; normal: Vec3 } | null) => void,
 ): void {
   const syncedArmatureGroupRef = useRef<THREE.Group | null>(null);
+  const lastAnimationIdRef = useRef(props.runSettings.animationId ?? 'run');
 
   useEffect(() => {
     const sr = sceneRefs.current;
     if (!sr) return;
+    const nextAnim = props.runSettings.animationId ?? 'run';
+    if (lastAnimationIdRef.current !== nextAnim) {
+      lastAnimationIdRef.current = nextAnim;
+      sr.runPhase = 0;
+      sr.pokePhase = 0;
+    }
     sr.controls.wheelZoomEnabled = props.mode !== 'paint';
     if (!props.runSettings.playing && props.poke.preset !== 'none') {
       sr.pokePhase = Math.max(sr.pokePhase, 1.4);
@@ -79,6 +86,7 @@ export function useViewportSyncEffects(
       poseActive,
       !isSoftwareGl,
       p.mode === 'poseCheck' ? p.staticPose ?? { poseId: 'armUpBack', phase: 0 } : null,
+      p.runSettings.animationId ?? 'run',
     );
     sr.requestRender();
   }, [props.joints, props.bones]);

@@ -7,14 +7,13 @@
 import { add3, clamp, normalize3, scale3, sub3 } from './math';
 import {
   evaluateRunPose,
-  makeBasisMatrix4,
-  mulMat4,
+  finalizeBoneMatrices,
   rotateX,
   rotateY,
   rotateZ,
   type RigPoseResult,
   type RunRigCache,
-} from './runCycle';
+} from './animations';
 import type { StaticPoseId, StaticPoseSettings, Vec3 } from './types';
 
 export interface StaticPosePresetInfo {
@@ -77,58 +76,6 @@ interface AsymmetricPoseParams {
   shoulderAbductR: number;
   thoraxYaw: number;
   torsoForwardPitch: number;
-}
-
-function finalizeBoneMatrices(
-  cache: RunRigCache,
-  outJoints: Map<string, Vec3>,
-  armFrontHints: Map<string, Vec3>,
-  legFrontHints: Map<string, Vec3>,
-  thoraxYaw: number,
-  pelvisYaw: number,
-): RigPoseResult {
-  const { bones, restInvMatrices } = cache;
-  const boneSkinMatrices = new Float32Array(bones.length * 16);
-  const boneCenters = new Float32Array(bones.length * 3);
-  const boneUpDirs = new Float32Array(bones.length * 3);
-  const animMat = new Float32Array(16);
-
-  const thoraxHint: Vec3 = [Math.sin(thoraxYaw), 0, Math.cos(thoraxYaw)];
-  const pelvisHint: Vec3 = [Math.sin(pelvisYaw), 0, Math.cos(pelvisYaw)];
-
-  for (let i = 0; i < bones.length; i++) {
-    const b = bones[i];
-    const a = outJoints.get(b.from)!;
-    const c = outJoints.get(b.to)!;
-    const dir = sub3(c, a);
-    const frontHint: Vec3 =
-      armFrontHints.get(b.id) ??
-      legFrontHints.get(b.id) ??
-      (b.id === 'b_thorax' ||
-      b.id === 'b_sternum' ||
-      b.id === 'b_clavL' ||
-      b.id === 'b_clavR' ||
-      b.id === 'b_scapL' ||
-      b.id === 'b_scapR'
-        ? thoraxHint
-        : b.id === 'b_lumbar' || b.id === 'b_pelvisL' || b.id === 'b_pelvisR'
-          ? pelvisHint
-          : [0, 0, 1]);
-
-    makeBasisMatrix4(a, dir, frontHint, animMat, 0);
-    mulMat4(animMat, 0, restInvMatrices, i * 16, boneSkinMatrices, i * 16);
-
-    boneCenters[i * 3] = (a[0] + c[0]) * 0.5;
-    boneCenters[i * 3 + 1] = (a[1] + c[1]) * 0.5;
-    boneCenters[i * 3 + 2] = (a[2] + c[2]) * 0.5;
-
-    const u = normalize3(dir);
-    boneUpDirs[i * 3] = u[0];
-    boneUpDirs[i * 3 + 1] = u[1];
-    boneUpDirs[i * 3 + 2] = u[2];
-  }
-
-  return { jointPositions: outJoints, boneSkinMatrices, boneCenters, boneUpDirs };
 }
 
 function solveStraightLegs(

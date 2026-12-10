@@ -36,8 +36,8 @@ header banner that repeats this routing.
 | Self-collision proxies & joint-crease relaxation | `src/anatomy/selfCollision.ts` | `xpbdFatSolver.ts` |
 | Skin deformation per frame | `src/anatomy/skinDeformation.ts` | `skinMesh.ts` |
 | Skin SDF proxies | `src/anatomy/skinSdf.ts` | `meshSdf.ts` |
-| Run cycle / gait timing | `src/anatomy/runCycle.ts` | `skeleton.ts` |
-| Static extreme poses (`legsDown`, `armSweep`, `armUpBack`) | `src/anatomy/staticPoses.ts` | `runCycle.ts` |
+| Animations (each animation has its own file) | `src/anatomy/animations/` (`index.ts` registry + `<name>.ts`) | `skeleton.ts` |
+| Static extreme poses (`legsDown`, `armSweep`, `armUpBack`) | `src/anatomy/staticPoses.ts` | `animations/run.ts` |
 | Poke probe and fat physics defaults | `src/anatomy/pokeProbe.ts` | `softBody.ts` |
 | Surface Nets extraction | `src/anatomy/surfaceNets.ts` | `meshSdf.ts` |
 | Granular CLI simulation & pose visual inspector | `tools/inspect-sim.mjs` | `useEditorTestBridge.ts` |

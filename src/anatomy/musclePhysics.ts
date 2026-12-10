@@ -200,7 +200,7 @@ export function createMuscleSimBuffers(
     let f = 0;
     const reg = mus.region;
     if (
-      reg === 'arm' || reg === 'shoulder' || reg === 'thorax' ||
+      reg === 'arm' || reg === 'shoulder' || reg === 'thorax' || reg === 'abdomen' ||
       reg === 'back' || reg === 'thigh' || reg === 'calf' || reg === 'pelvis'
     ) {
       f |= FLAG_MOVER;

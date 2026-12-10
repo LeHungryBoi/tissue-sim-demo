@@ -29,14 +29,14 @@
 | **蒙皮 5 分区权重与体素绑定** | `src/anatomy/skinMeshVertexBindings.ts` | `src/anatomy/skinZoneRules.ts` | 躯干/双臂/双腿隔离绑定、48 轮扩散与 C0 软阈值 |
 | **真皮膜拉伸与脂肪耦合** | `src/anatomy/skinStretchCoupling.ts` | `src/anatomy/skinDeformation.ts` | 2 环活跃邻域 Gauss-Seidel PBD 约束与应变牵引 |
 | **自碰撞代理与臀沟贴合** | `src/anatomy/selfCollision.ts` | `src/anatomy/gluteThighContact.ts` | 胶囊体碰撞、脂肪凹陷与姿态驱动臀沟/大腿根内侧贴合开合 |
-| **奔跑轨迹步态与肩肱节律** | `src/anatomy/runCycle.ts` | `src/anatomy/skeleton.ts` | 奔跑轨迹动画参数、手臂与腿部周期步态 |
+| **动画注册与姿态序列（独立单文件）** | `src/anatomy/animations/` | `src/anatomy/index.ts` | 含 `run.ts`、`tripleSpinKick.ts`、`aerialSplitJump.ts`、`airSplitDescent.ts` 及公共数学助手 |
 | **极限静态姿势检查** | `src/anatomy/staticPoses.ts` | `src/components/ControlDockPoseCheck.tsx` | 举臂后伸、立正/抬腿外展、步态极值与手动相位评估 |
 | **视口 3D 场景与光照材质** | `src/scene/viewportSceneSetup.ts` | `src/scene/index.ts` | Three.js WebGLRenderer、舞台、阴影与关节软骨材质 |
-| **视口零堆分配单帧步进** | `src/scene/viewportFrameStep.ts` | `src/scene/index.ts` | 帧率监控、步态、肌肉发力、XPBD 求解与网格刷新 |
+| **视口零堆分配单帧步进** | `src/scene/viewportFrameStep.ts` | `src/scene/index.ts` | 帧率监控、步态/跳跃踢腿动画、肌肉发力、XPBD 求解与网格刷新 |
 | **相机操作与射线拾取** | `src/scene/blenderControls.ts` | `src/scene/viewportPointerController.ts` | Blender 风格操作、手柄拖拽与笔刷交互 |
 | **骨架骨骼解剖 3D 网格** | `src/scene/armatureGeometry.ts` | `src/scene/osteologyBuilders.ts` | 股骨髁、胫骨平台、髌骨、半月板与关节软骨网格 |
-| **主编辑器状态与防抖重建** | `src/hooks/useAnatomyEditorState.ts` | `src/AppCore.tsx` | 体型切换原子状态、防抖异步重建、静态姿势检查 |
-| **CLI 自动化状态检视工具** | `tools/inspect-sim.mjs` | `docs/simulation-api.md` | 单命令指定体型/姿势/图层/透明度/部位截图并输出 JSON |
+| **主编辑器状态与防抖重建** | `src/hooks/useAnatomyEditorState.ts` | `src/AppCore.tsx` | 体型切换原子状态、防抖异步重建、动画切换与静态姿势检查 |
+| **CLI 自动化状态检视工具** | `tools/inspect-sim.mjs` | `docs/simulation-api.md` | 单命令指定体型/动画/多相位/姿势/图层/透明度/部位截图并输出 JSON |
 | **CPU 性能阶段级剖析** | `tools/perf-benchmark.ts` | `package.json` (`npm run bench`) | 解剖构建与帧级模拟阶段耗时基准分析 |
 | **奔跑外皮顶点偏差对比工具** | `tools/compare-skin-run.ts` | `package.json` (`npm run compare-skin`) | 录制/对比奔跑动画外皮网格逐帧顶点位置偏差（默认 ≤10% 门限） |
 
@@ -173,8 +173,15 @@
 | `src/anatomy/selfCollision.ts` | 1101 | 🟡 临界 | 实时胶囊体碰撞代理（预扩展 AABB + WASM 推斥）、脂肪凹陷与臀沟上下文 |
 | `src/anatomy/gluteThighContact.ts` | 232 | 🟢 合规 | 姿态驱动臀沟/大腿根内侧贴合、会阴底上托与抬腿外展开合修正（与 WGSL 等价） |
 | `src/anatomy/pokeProbe.ts` | 136 | 🟢 合规 | 交互式按压探针物理模型与脂肪凹陷驱动 |
-| `src/anatomy/runCycle.ts` | 416 | 🟢 合规 | 奔跑轨迹动画参数、肩肱节律驱动与关节旋转四元数计算 |
-| `src/anatomy/staticPoses.ts` | 437 | 🟢 合规 | 8 组独立静态极限姿势评估器（含 `legsDown`、`legLiftAbduct` 等） |
+| `src/anatomy/animations/index.ts` | ~60 | 🟢 合规 | **动画模块总控与注册表**：`ANIMATION_PRESETS` 与 `evaluateAnimationPose` 分发器 |
+| `src/anatomy/animations/types.ts` | ~45 | 🟢 合规 | 动画标识 `AnimationId`、元数据 `AnimationMeta` 与骨骼缓存接口 |
+| `src/anatomy/animations/mathHelpers.ts` | ~320 | 🟢 合规 | 刚体矩阵、正交基底构建、脊柱/肩带及关节肢体解析辅助函数 |
+| `src/anatomy/animations/run.ts` | ~180 | 🟢 合规 | 奔跑周期步态动画（`run`）与肩肱节律 |
+| `src/anatomy/animations/tripleSpinKick.ts` | ~130 | 🟢 合规 | 三段升空回旋高踢（右高踢→左回旋高踢→双腿张开回旋踢，`tripleSpinKick`） |
+| `src/anatomy/animations/aerialSplitJump.ts` | ~100 | 🟢 合规 | 离地腾空 180° 一字马劈叉跳跃（`aerialSplitJump`） |
+| `src/anatomy/animations/airSplitDescent.ts` | ~105 | 🟢 合规 | 空中 180° 劈叉起手并随下落逐渐并拢双腿（`airSplitDescent`） |
+| `src/anatomy/runCycle.ts` | ~30 | 🟢 合规 | 向后兼容的动画模块重导出门面 |
+| `src/anatomy/staticPoses.ts` | ~385 | 🟢 合规 | 8 组独立静态极限姿势评估器（含 `legsDown`、`legLiftAbduct` 等） |
 | `src/anatomy/webgpuDevice.ts` | 355 | 🟢 合规 | 共享 `GPUDevice` 单例、双四元数打包、自碰撞 Uniform 与 CSR 图构建工具 |
 | `src/anatomy/webgpuFramePipeline.ts` | 692 | 🟡 临界 | WebGPU 全流程统一计算调度器（单编码器 + 单次回读 + 平方距离 `maxDisp` 归约） |
 | `src/anatomy/webgpuMuscleSim.ts` | 259 | 🟢 合规 | WebGPU 肌肉动力学与 219 块肌肉批量形变（每帧推斥、`computeMuscleNormals`、`wg=64`） |

@@ -1,0 +1,65 @@
+/*
+ * Purpose: Animation registry and dispatcher; each animation lives in its own sibling file.
+ * Inputs: RunRigCache, AnimationId, phase (radians), active flag.
+ * Outputs: ANIMATION_PRESETS, getAnimationMeta, evaluateAnimationPose, and math/cache helpers.
+ * To add an animation: create `src/anatomy/animations/<name>.ts` and register it in ANIMATION_MAP below.
+ */
+import { AIR_SPLIT_DESCENT_META, evaluateAirSplitDescentPose } from './airSplitDescent';
+import { AERIAL_SPLIT_JUMP_META, evaluateAerialSplitJumpPose } from './aerialSplitJump';
+import { RUN_ANIMATION_META, evaluateRunPose } from './run';
+import { TRIPLE_SPIN_KICK_META, evaluateTripleSpinKickPose } from './tripleSpinKick';
+import type { AnimationId, AnimationMeta, RigPoseResult, RunRigCache } from './types';
+
+export type { AnimationId, AnimationMeta, RigPoseResult, RunRigCache } from './types';
+export {
+  createRunRigCache,
+  evaluateRestPose,
+  finalizeBoneMatrices,
+  makeBasisMatrix4,
+  mulMat4,
+  rotateX,
+  rotateY,
+  rotateZ,
+} from './mathHelpers';
+export { evaluateRunPose, RUN_ANIMATION_META } from './run';
+export { evaluateTripleSpinKickPose, TRIPLE_SPIN_KICK_META } from './tripleSpinKick';
+export { evaluateAerialSplitJumpPose, AERIAL_SPLIT_JUMP_META } from './aerialSplitJump';
+export { evaluateAirSplitDescentPose, AIR_SPLIT_DESCENT_META } from './airSplitDescent';
+
+export const ANIMATION_PRESETS: readonly AnimationMeta[] = [
+  RUN_ANIMATION_META,
+  TRIPLE_SPIN_KICK_META,
+  AERIAL_SPLIT_JUMP_META,
+  AIR_SPLIT_DESCENT_META,
+];
+
+const ANIMATION_EVALUATORS: Record<
+  AnimationId,
+  {
+    meta: AnimationMeta;
+    evaluate: (cache: RunRigCache, phase: number, active: boolean) => RigPoseResult;
+  }
+> = {
+  run: { meta: RUN_ANIMATION_META, evaluate: evaluateRunPose },
+  tripleSpinKick: { meta: TRIPLE_SPIN_KICK_META, evaluate: evaluateTripleSpinKickPose },
+  aerialSplitJump: { meta: AERIAL_SPLIT_JUMP_META, evaluate: evaluateAerialSplitJumpPose },
+  airSplitDescent: { meta: AIR_SPLIT_DESCENT_META, evaluate: evaluateAirSplitDescentPose },
+};
+
+export const VALID_ANIMATION_IDS = new Set<AnimationId>(
+  ANIMATION_PRESETS.map((preset) => preset.id),
+);
+
+export function getAnimationMeta(animationId: AnimationId = 'run'): AnimationMeta {
+  return ANIMATION_EVALUATORS[animationId]?.meta ?? RUN_ANIMATION_META;
+}
+
+export function evaluateAnimationPose(
+  cache: RunRigCache,
+  animationId: AnimationId,
+  phase: number,
+  active: boolean,
+): RigPoseResult {
+  const entry = ANIMATION_EVALUATORS[animationId] ?? ANIMATION_EVALUATORS.run;
+  return entry.evaluate(cache, phase, active);
+}

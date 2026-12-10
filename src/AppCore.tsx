@@ -29,6 +29,7 @@ export default function AppCore({ Viewport }: { Viewport: ViewportComponent }) {
     state: {
       mode: s.mode,
       staticPose: s.staticPose,
+      runSettings: s.runSettings,
       bodyFat: s.bodyFat,
       fatRounding: s.fatRounding,
       muscleMass: s.muscleMass,
@@ -49,7 +50,8 @@ export default function AppCore({ Viewport }: { Viewport: ViewportComponent }) {
       onChangeFatOpacity: s.handleChangeFatOpacity,
       onChangeMode: s.handleChangeMode,
       onUpdateStaticPose: s.handleUpdateStaticPose,
-      onSetRunning: (playing) => s.setRunSettings((r) => ({ ...r, playing })),
+      onUpdateRunSettings: s.handleUpdateRunSettings,
+      onSetRunning: (playing) => s.handleUpdateRunSettings({ playing }),
       onSetGreySkin: s.setGreySkin,
       onSetSkinWireframe: s.setSkinWireframe,
       onSetSkinOpacity: s.setSkinOpacity,
@@ -145,7 +147,7 @@ export default function AppCore({ Viewport }: { Viewport: ViewportComponent }) {
         mode={s.mode}
         onChangeMode={s.handleChangeMode}
         runSettings={s.runSettings}
-        onUpdateRunSettings={(patch) => s.setRunSettings((r) => ({ ...r, ...patch }))}
+        onUpdateRunSettings={s.handleUpdateRunSettings}
         staticPose={s.staticPose}
         onUpdateStaticPose={s.handleUpdateStaticPose}
         onSettleStaticPose={s.handleSettleStaticPose}

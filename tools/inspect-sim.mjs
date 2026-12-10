@@ -20,6 +20,9 @@ function parseArgs(argv) {
     name: 'inspect',
     mode: null,
     pose: null,
+    animation: null,
+    speed: null,
+    phases: null,
     armDeg: null,
     armAngles: null,
     phase: null,
@@ -86,6 +89,18 @@ function parseArgs(argv) {
         break;
       case '--pose':
         opts.pose = next();
+        break;
+      case '--animation':
+        opts.animation = next();
+        break;
+      case '--speed':
+        opts.speed = Number(next());
+        break;
+      case '--phases':
+        opts.phases = next()
+          .split(',')
+          .map((s) => Number(s.trim()))
+          .filter((n) => Number.isFinite(n));
         break;
       case '--arm-deg':
         opts.armDeg = Number(next());
@@ -193,9 +208,12 @@ Options:
   --page main|visual      Target page (default main)
   --mode <mode>           preview|poseCheck|armature|muscle|skin|paint|inspect
   --pose <poseId>         armUpBack|legsDown|armSweep|strideLeft|strideRight|armReachBack|legLiftAbduct|customPhase
+  --animation <id>        run|tripleSpinKick|aerialSplitJump|airSplitDescent
+  --speed <0..2.5>        Animation speed multiplier (0 freezes frame cleanly at --phase)
   --arm-deg <0..180>      Single arm elevation angle (armSweep)
   --arm-angles <list>     Comma-separated sweep angles, e.g. 0,45,90,135,180
-  --phase <rad>           Gait cycle phase in radians
+  --phase <rad>           Animation cycle phase in radians
+  --phases <list>         Comma-separated phases to capture in sequence, e.g. 0,1.15,2.7,4.4
   --fat <0..2>            Body fat scale (e.g. 1.9 = 190%)
   --muscle <0..2>         Muscle mass scale (e.g. 0.8 = 80%)
   --skeleton <0.8..1.35>  Skeleton scale
@@ -272,9 +290,12 @@ function buildInitialUrl(baseUrl, opts) {
   if (opts.page === 'main') {
     if (opts.mode) q.set('mode', opts.mode);
     if (opts.pose) q.set('pose', opts.pose);
+    if (opts.animation) q.set('animation', opts.animation);
+    if (opts.speed !== null) q.set('speed', String(opts.speed));
     if (opts.armDeg !== null) q.set('armDeg', String(opts.armDeg));
     else if (opts.armAngles?.length) q.set('armDeg', String(opts.armAngles[0]));
     if (opts.phase !== null) q.set('phase', String(opts.phase));
+    else if (opts.phases?.length) q.set('phase', String(opts.phases[0]));
     if (opts.running !== null) q.set('running', opts.running ? '1' : '0');
     if (opts.skinOpacity !== null) q.set('skinOpacity', String(opts.skinOpacity));
     if (opts.hide?.length) q.set('hide', opts.hide.join(','));
@@ -389,6 +410,17 @@ async function main() {
           ]);
         }
         await captureStep(`-arm${deg}`, idx === 0 ? opts.settleMs : Math.min(opts.settleMs, 600));
+      }
+    } else if (opts.phases?.length && opts.page === 'main') {
+      for (let idx = 0; idx < opts.phases.length; idx++) {
+        const ph = opts.phases[idx];
+        if (idx > 0) {
+          runPw(opts.session, [
+            'eval',
+            `() => window.__somaEditor.setParams({ phase: ${ph}, running: true, speed: ${opts.speed ?? 0} })`,
+          ]);
+        }
+        await captureStep(`-ph${ph.toFixed(2)}`, idx === 0 ? opts.settleMs : Math.min(opts.settleMs, 500));
       }
     } else {
       await captureStep('', opts.settleMs);

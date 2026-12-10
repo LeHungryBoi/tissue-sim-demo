@@ -410,6 +410,7 @@ export function packMuscleDescriptors(
       mus.region === 'arm' ||
       mus.region === 'shoulder' ||
       mus.region === 'thorax' ||
+      mus.region === 'abdomen' ||
       mus.region === 'back' ||
       mus.region === 'thigh' ||
       mus.region === 'calf' ||

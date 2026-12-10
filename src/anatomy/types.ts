@@ -4,6 +4,8 @@
  * Outputs: Vec3, SkeletonBone/Joint, MuscleDef, SkinBranch, FatVoxel, settings types.
  * To change runtime behavior, edit anatomyBuilder.ts; this file stays types-only.
  */
+import type { AnimationId } from './animations/types';
+
 export type Vec3 = [number, number, number];
 
 export type EditMode =
@@ -264,6 +266,7 @@ export interface RunSettings {
   playing: boolean;
   speed: number;
   jiggleScale: number;
+  animationId?: AnimationId;
 }
 
 export type PokePreset = 'none' | 'belly' | 'chest' | 'glute' | 'thigh';
