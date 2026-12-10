@@ -34,3 +34,21 @@ npm run build
 ```
 
 The production site is built and deployed to GitHub Pages automatically whenever changes are pushed to `main`.
+
+## CPU benchmark
+
+```bash
+npm run bench
+```
+
+Show benchmark options:
+
+```bash
+npm run bench -- --help
+```
+
+Run a larger benchmark across every preset and both fat solvers:
+
+```bash
+npm run bench -- --presets all --solver both --frames 50
+```
