@@ -141,13 +141,13 @@
 | `src/anatomy/muscleGeometry.ts` | 330 | 🟢 合规 | 肌肉 3D 截面放样网格几何生成 |
 | `src/anatomy/musclePhysics.ts` | 482 | 🟢 合规 | 双四元数蒙皮（DQS）、主动向心收缩发力与骨科推斥动力学（推斥 3 帧步幅缓存） |
 | `src/anatomy/muscleDeformation.ts` | 479 | 🟢 合规 | 肌肉网格顶点与法线形变（共享 8MB WASM 池 + 零分配 subarray 视图，含 JS 回退） |
-| `src/anatomy/muscleSdf.ts` | 250 | 🟢 合规 | 肌肉椭圆体 SDF 场求值器（用于外皮间隙计算） |
+| `src/anatomy/muscleSdf.ts` | 253 | 🟢 合规 | 肌肉椭圆体梯度归一化 SDF 场求值器（消除扁平肌侧向膨胀与外皮间隙尖刺） |
 | `src/anatomy/muscleAxialParam.ts` | 49 | 🟢 合规 | 肌肉沿长轴方向参数化插值工具 |
 | `src/anatomy/fascia.ts` | 655 | 🟡 临界 | 珠光皮下筋膜网格生成、水密流形内缩与精简自碰撞/拉伸舒缓 |
 | `src/anatomy/fasciaTracts.ts` | 152 | 🟢 合规 | 筋膜束、骨筋膜室刚度场及肌肉/外皮双向钳制规则 |
 | `src/anatomy/skin.ts` | 210 | 🟢 合规 | 皮肤截面控制环初始化与节点拖拽应用 |
 | `src/anatomy/skinPresets.ts` | 600 | 🟡 临界 | 各体型外皮截面预设参数（瘦削、标准、超重及高体型悬垂） |
-| `src/anatomy/skinEnvelope.ts` | 1322 | 🔴 超标 | 连续外皮包络、乳房/胸下皱襞分离、双臀/腿根防粘连、腹部下垂脂垫（**软/硬上限超标，需优先重构拆分**） |
+| `src/anatomy/skinEnvelope.ts` | 1324 | 🔴 超标 | 连续外皮包络、平滑肌肉间隙融合、乳房/胸下皱襞分离、双臀/腿根防粘连、腹部下垂脂垫（**软/硬上限超标，需优先重构拆分**） |
 | `src/anatomy/surfaceNets.ts` | 450 | 🟢 合规 | 双线性 Surface Nets 算法，从 3D 标量场抽取平滑等值面网格 |
 | `src/anatomy/skinMesh.ts` | 97 | 🟢 合规 | 最终水密人体外皮网格装配与法线平滑 |
 | `src/anatomy/skinMeshVertexBindings.ts` | 557 | 🟡 临界 | 5 区隔严格隔离的骨骼蒙皮权重绑定，48 轮区隔内 Laplacian 扩散 |
@@ -225,7 +225,7 @@
 依据工程规范（**单文件建议 500 行以内，硬上限 1200 行**），对接近或超出上限的文件特别标注：
 
 - 🔴 **已超硬上限（需优先模块化拆分）**：
-  - `src/anatomy/skinEnvelope.ts` (1322 行)：承担了外皮包络、乳房/胸下皱襞分离、躯干单调切片表与腹部悬垂脂垫过多职责，应将乳房几何与腹壁悬垂拆分为独立子模块。
+  - `src/anatomy/skinEnvelope.ts` (1324 行)：承担了外皮包络、乳房/胸下皱襞分离、躯干单调切片表与腹部悬垂脂垫过多职责，应将乳房几何与腹壁悬垂拆分为独立子模块。
 - 🟡 **超出软上限（建议注意职责隔离）**：
   - `src/anatomy/skinStretchCoupling.ts` (1114 行)
   - `src/anatomy/selfCollision.ts` (1101 行)

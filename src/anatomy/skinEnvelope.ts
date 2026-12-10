@@ -820,7 +820,7 @@ export function buildEnvelopedSkinSurface(
     if (reliefStrength > 0.01 && mBlended < Infinity) {
       d = smoothMin(dEnv + 0.0065 * reliefStrength, mBlended - baseDermisLimb, kFasciaLimb);
     }
-    if (mExact < Infinity) d = Math.min(d, mExact - minClearance);
+    if (mExact < Infinity) d = smoothMin(d, mExact - minClearance, 0.006);
 
     const dWristPlane =
       (px - wr[0]) * wrDir[0] + (py - wr[1]) * wrDir[1] + (pz - wr[2]) * wrDir[2];
@@ -851,7 +851,7 @@ export function buildEnvelopedSkinSurface(
     if (reliefStrength > 0.01 && mBlended < Infinity) {
       d = smoothMin(dEnv + 0.007 * reliefStrength, mBlended - baseDermisLimb, kFasciaLimb);
     }
-    if (mExact < Infinity) d = Math.min(d, mExact - minClearance);
+    if (mExact < Infinity) d = smoothMin(d, mExact - minClearance, 0.006);
 
     // Keep left and right thigh meshes strictly separated below the perineum arch in static setup (no mesh merge)
     if (py < hipY - 0.052) {
@@ -1016,8 +1016,10 @@ export function buildEnvelopedSkinSurface(
     const mExact = _mExact;
     _torsoExactMuscle = mExact;
     let d = dEnv;
+    const musReliefScale = clamp(muscleMass / 0.35, 0, 1);
+    const torsoEnvInset = (0.0040 + 0.0045 * musReliefScale) * reliefStrength;
     if (reliefStrength > 0.01 && mBlended < Infinity) {
-      d = smoothMin(dEnv + 0.0085 * reliefStrength, mBlended - baseDermisTorso, kFasciaTorso);
+      d = smoothMin(dEnv + torsoEnvInset, mBlended - baseDermisTorso, kFasciaTorso);
     }
 
     // Surface-tracking anterior midline sternal valley + smooth infrapectoral under-fold
@@ -1084,7 +1086,7 @@ export function buildEnvelopedSkinSurface(
       d += crease * 0.50 * (1.0 - roundWeight * 0.88);
     }
 
-    if (mExact < Infinity) d = Math.min(d, mExact - minClearance);
+    if (mExact < Infinity) d = smoothMin(d, mExact - minClearance, 0.008);
     return smoothMax(d, py - neckCut[1], 0.004);
   };
 
@@ -1121,7 +1123,7 @@ export function buildEnvelopedSkinSurface(
         if (crossCrease > 0) {
           dBody += crossCrease * 0.36 * (1.0 - roundWeight * 0.88);
           if (_torsoExactMuscle < Infinity) {
-            dBody = Math.min(dBody, _torsoExactMuscle - minClearance);
+            dBody = smoothMin(dBody, _torsoExactMuscle - minClearance, 0.008);
           }
         }
       }

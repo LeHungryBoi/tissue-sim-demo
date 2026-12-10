@@ -172,15 +172,18 @@ export function evalSingleMuscleProxy(
   const rs = r3 + (r2 - r3) * ts;
 
   let axialTerm = 0;
+  const ra = (rf + rs) * 0.45;
   if ((bestSeg === 0 && bestU <= 1e-4 && pAxial < 0) ||
       (bestSeg === samples.length - 2 && bestU >= 1 - 1e-4 && pAxial > 0)) {
-    axialTerm = pAxial / ((rf + rs) * 0.45);
+    axialTerm = pAxial / ra;
   }
 
   const qx = pFront / rf;
   const qy = pSide / rs;
-  const qLen = Math.sqrt(qx * qx + qy * qy + axialTerm * axialTerm);
-  return (qLen - 1.0) * Math.min(rf, rs);
+  const k0 = Math.sqrt(qx * qx + qy * qy + axialTerm * axialTerm);
+  if (k0 < 1e-6) return -Math.min(rf, rs);
+  const k1 = Math.sqrt((qx / rf) * (qx / rf) + (qy / rs) * (qy / rs) + (axialTerm / ra) * (axialTerm / ra));
+  return (k0 * (k0 - 1.0)) / Math.max(1e-6, k1);
 }
 
 export function evaluateMuscleProxiesSDF(p: Vec3, proxies: MuscleSDFProxy[]): number {
