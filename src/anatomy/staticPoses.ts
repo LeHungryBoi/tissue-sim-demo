@@ -55,6 +55,11 @@ export const STATIC_POSE_PRESETS: readonly StaticPosePresetInfo[] = [
     description: 'Left arm forward 90° reach, right arm pulled back, split stance',
   },
   {
+    id: 'legLiftAbduct',
+    label: 'Leg Lift / Open',
+    description: 'Left thigh lifted and abducted outward to verify gluteal cheek separation',
+  },
+  {
     id: 'customPhase',
     label: 'Custom Phase',
     description: 'Manual walk/run cycle phase angle scrub',
@@ -132,8 +137,12 @@ function solveStraightLegs(
   legFrontHints: Map<string, Vec3>,
 ): void {
   for (const side of ['L', 'R'] as const) {
+    const sign = side === 'L' ? 1 : -1;
     const hip = outJoints.get(`hip${side}`)!;
-    const knee = add3(hip, [0, -cache.thighLen, 0]);
+    // Slight anatomical medial femoral inclination (Q-angle) keeps knees & inner thighs naturally aligned
+    const adductX = -sign * clamp((Math.abs(hip[0]) - 0.072) * 0.38, 0.012, 0.045);
+    const thighDir = normalize3([adductX, -1, 0]);
+    const knee = add3(hip, scale3(thighDir, cache.thighLen));
     const ankle = add3(knee, [0, -cache.shinLen, 0]);
     legFrontHints.set(`b_thigh${side}`, [0, 0, 1]);
     legFrontHints.set(`b_shin${side}`, [0, 0, 1]);
@@ -383,6 +392,40 @@ export function evaluateStaticPose(
         thoraxYaw: -0.16,
         torsoForwardPitch: 0.16,
       });
+    case 'legLiftAbduct': {
+      const base = evaluateAsymmetricExtremePose(cache, {
+        legsStraight: true,
+        legPhase: 0,
+        shoulderPitchL: -0.25,
+        elbowFlexL: -0.35,
+        shoulderAbductL: 0.18,
+        shoulderPitchR: -0.25,
+        elbowFlexR: -0.35,
+        shoulderAbductR: 0.18,
+        thoraxYaw: 0.0,
+        torsoForwardPitch: 0.04,
+      });
+      const hipL = base.jointPositions.get('hipL')!;
+      const thighDirL = normalize3(rotateZ(rotateX([0, -1, 0], -0.92), 0.56));
+      const kneeL = add3(hipL, scale3(thighDirL, cache.thighLen));
+      const shinDirL = normalize3(rotateZ(rotateX([0, -1, 0], -0.92 + 1.05), 0.56));
+      const ankleL = add3(kneeL, scale3(shinDirL, cache.shinLen));
+      base.jointPositions.set('kneeL', kneeL);
+      base.jointPositions.set('ankleCutL', ankleL);
+      const legFrontHints = new Map<string, Vec3>([
+        ['b_thighL', normalize3(rotateZ(rotateX([0, 0, 1], -0.92), 0.56))],
+        ['b_shinL', normalize3(rotateZ(rotateX([0, 0, 1], -0.92 + 1.05), 0.56))],
+        ['b_thighR', [0, 0, 1]],
+        ['b_shinR', [0, 0, 1]],
+      ]);
+      const armFrontHints = new Map<string, Vec3>([
+        ['b_upperArmL', rotateX([0, 0, 1], -0.25)],
+        ['b_forearmL', rotateX([0, 0, 1], -0.60)],
+        ['b_upperArmR', rotateX([0, 0, 1], -0.25)],
+        ['b_forearmR', rotateX([0, 0, 1], -0.60)],
+      ]);
+      return finalizeBoneMatrices(cache, base.jointPositions, armFrontHints, legFrontHints, 0, 0);
+    }
     case 'strideLeft':
       return evaluateRunPose(cache, 0, true);
     case 'strideRight':

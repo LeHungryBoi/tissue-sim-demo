@@ -28,9 +28,9 @@
 | **水密皮肤网格抽取** | `src/anatomy/surfaceNets.ts` | `src/anatomy/skinMesh.ts` | 双线性 Surface Nets 等值面多边形抽取 |
 | **蒙皮 5 分区权重与体素绑定** | `src/anatomy/skinMeshVertexBindings.ts` | `src/anatomy/skinZoneRules.ts` | 躯干/双臂/双腿隔离绑定、48 轮扩散与 C0 软阈值 |
 | **真皮膜拉伸与脂肪耦合** | `src/anatomy/skinStretchCoupling.ts` | `src/anatomy/skinDeformation.ts` | 2 环活跃邻域 Gauss-Seidel PBD 约束与应变牵引 |
-| **自碰撞代理与折痕舒缓** | `src/anatomy/selfCollision.ts` | `src/anatomy/xpbdFatSolver.ts` | 胶囊体碰撞、脂肪凹陷与关节窝防穿透边界平滑 |
+| **自碰撞代理与臀沟贴合** | `src/anatomy/selfCollision.ts` | `src/anatomy/gluteThighContact.ts` | 胶囊体碰撞、脂肪凹陷与姿态驱动臀沟/大腿根内侧贴合开合 |
 | **奔跑轨迹步态与肩肱节律** | `src/anatomy/runCycle.ts` | `src/anatomy/skeleton.ts` | 奔跑轨迹动画参数、手臂与腿部周期步态 |
-| **极限静态姿势检查** | `src/anatomy/staticPoses.ts` | `src/components/ControlDockPoseCheck.tsx` | 举臂后伸、步态左右极值与手动相位评估 |
+| **极限静态姿势检查** | `src/anatomy/staticPoses.ts` | `src/components/ControlDockPoseCheck.tsx` | 举臂后伸、立正/抬腿外展、步态极值与手动相位评估 |
 | **视口 3D 场景与光照材质** | `src/scene/viewportSceneSetup.ts` | `src/scene/index.ts` | Three.js WebGLRenderer、舞台、阴影与关节软骨材质 |
 | **视口零堆分配单帧步进** | `src/scene/viewportFrameStep.ts` | `src/scene/index.ts` | 帧率监控、步态、肌肉发力、XPBD 求解与网格刷新 |
 | **相机操作与射线拾取** | `src/scene/blenderControls.ts` | `src/scene/viewportPointerController.ts` | Blender 风格操作、手柄拖拽与笔刷交互 |
@@ -71,7 +71,7 @@
 | 路径 | 行数 | 状态 | 职责描述 |
 |---|---|---|---|
 | `src/hooks/useAnatomyEditorState.ts` | 546 | 🟡 临界 | 编辑器全局状态中枢：体型比例、截面环编辑、静态极限姿势与防抖重建 |
-| `src/hooks/useEditorTestBridge.ts` | 358 | 🟢 合规 | 主编辑器测试桥，暴露 `window.__somaEditor`（含 15 组局部特写镜头） |
+| `src/hooks/useEditorTestBridge.ts` | 360 | 🟢 合规 | 主编辑器测试桥，暴露 `window.__somaEditor`（含 15 组局部特写镜头） |
 | `src/hooks/useVisualTestBridge.ts` | 377 | 🟢 合规 | 视觉诊断台测试桥，暴露 `window.__somaVisual`，支持无刷新批次切参 |
 | `src/hooks/useGlobalEditorHotkeys.ts` | 50 | 🟢 合规 | 全局快捷键监听（空格暂停/播放、数字键快速切换面板等） |
 
@@ -125,10 +125,10 @@
 | 路径 | 行数 | 状态 | 职责描述 |
 |---|---|---|---|
 | `src/anatomy/index.ts` | 115 | 🟢 合规 | **领域公共门面**：统一向外暴露类型、装配函数、WebGPU 管线、求解器参数与常量 |
-| `src/anatomy/types.ts` | 290 | 🟢 合规 | 核心领域类型定义（关节、骨骼、肌肉、截面环、体素、设置接口） |
+| `src/anatomy/types.ts` | 325 | 🟢 合规 | 核心领域类型定义（关节、骨骼、肌肉、截面环、体素、设置接口） |
 | `src/anatomy/math.ts` | 241 | 🟢 合规 | 向量/四元数数学、`evalProgressBlend` C1 平滑多段插值曲线 |
 | `src/anatomy/anatomyBuilder.ts` | 259 | 🟢 合规 | 解剖装配管线：调度骨架、肌肉、外皮、体素与筋膜整体构建 |
-| `src/anatomy/bindPose.ts` | 273 | 🟢 合规 | 45° A-pose 规范绑定姿态变换，统一静态生成坐标系 |
+| `src/anatomy/bindPose.ts` | 273 | 🟢 合规 | 45° 上肢 / ~19° 下肢 A-pose 规范绑定姿态变换，统一静态生成坐标系 |
 | `src/anatomy/bodyWeight.ts` | 169 | 🟢 合规 | 基于骨骼/肌肉/脂肪网格几何的真实体成分重量积分计算 |
 | `src/anatomy/skeleton.ts` | 418 | 🟢 合规 | 20 关节 / 19 骨骼生成，骨盆/胸廓/四肢比例尺度计算 |
 | `src/anatomy/osteologySdf.ts` | 372 | 🟢 合规 | 胸廓/骨盆/肩胛/膝关节骨科 SDF 代理与胸腹空腔排空 |
@@ -147,10 +147,10 @@
 | `src/anatomy/fasciaTracts.ts` | 152 | 🟢 合规 | 筋膜束、骨筋膜室刚度场及肌肉/外皮双向钳制规则 |
 | `src/anatomy/skin.ts` | 210 | 🟢 合规 | 皮肤截面控制环初始化与节点拖拽应用 |
 | `src/anatomy/skinPresets.ts` | 600 | 🟡 临界 | 各体型外皮截面预设参数（瘦削、标准、超重及高体型悬垂） |
-| `src/anatomy/skinEnvelope.ts` | 1311 | 🔴 超标 | 连续外皮包络、乳房/胸下皱襞分离、腹部下垂脂垫生成（**软/硬上限超标，需优先重构拆分**） |
+| `src/anatomy/skinEnvelope.ts` | 1322 | 🔴 超标 | 连续外皮包络、乳房/胸下皱襞分离、双臀/腿根防粘连、腹部下垂脂垫（**软/硬上限超标，需优先重构拆分**） |
 | `src/anatomy/surfaceNets.ts` | 450 | 🟢 合规 | 双线性 Surface Nets 算法，从 3D 标量场抽取平滑等值面网格 |
 | `src/anatomy/skinMesh.ts` | 97 | 🟢 合规 | 最终水密人体外皮网格装配与法线平滑 |
-| `src/anatomy/skinMeshVertexBindings.ts` | 555 | 🟡 临界 | 5 区隔严格隔离的骨骼蒙皮权重绑定，48 轮区隔内 Laplacian 扩散 |
+| `src/anatomy/skinMeshVertexBindings.ts` | 557 | 🟡 临界 | 5 区隔严格隔离的骨骼蒙皮权重绑定，48 轮区隔内 Laplacian 扩散 |
 | `src/anatomy/skinZoneRules.ts` | 302 | 🟢 合规 | 5 个独立解剖区隔规则（躯干/双臂/双腿）、关节环带与腋下衰减 |
 | `src/anatomy/skinBindingSmoothing.ts` | 198 | 🟢 合规 | 区隔内顶点权重平滑与 C0 软阈值（第 5 权重剔除）修剪 |
 | `src/anatomy/skinVoxelBinding.ts` | 160 | 🟢 合规 | 皮肤网格顶点与皮下脂肪体素的双向索引绑定 |
@@ -170,16 +170,17 @@
 | `src/anatomy/simWasmFatKernels.ts` | 685 | 🟡 临界 | WASM 脂肪融合双半步积分、渐进软膝钳制与后处理/速度回写内核 |
 | `src/anatomy/simWasmMeshKernels.ts` | 511 | 🟡 临界 | WASM 网格 DQS 蒙皮（单骨快路径）、脂肪位移叠加与折痕松弛内核 |
 | `src/anatomy/simWasmMuscleKernel.ts` | 249 | 🟢 合规 | WASM 肌肉批量形变与法线旋转内核（36B/顶点、刚体 3x3 预计算、Bhaskara 正弦） |
-| `src/anatomy/selfCollision.ts` | 1121 | 🟡 临界 | 实时胶囊体碰撞代理（预扩展 AABB + WASM 推斥）、脂肪凹陷与臀沟钳制 |
+| `src/anatomy/selfCollision.ts` | 1101 | 🟡 临界 | 实时胶囊体碰撞代理（预扩展 AABB + WASM 推斥）、脂肪凹陷与臀沟上下文 |
+| `src/anatomy/gluteThighContact.ts` | 232 | 🟢 合规 | 姿态驱动臀沟/大腿根内侧贴合、会阴底上托与抬腿外展开合修正（与 WGSL 等价） |
 | `src/anatomy/pokeProbe.ts` | 136 | 🟢 合规 | 交互式按压探针物理模型与脂肪凹陷驱动 |
-| `src/anatomy/runCycle.ts` | 414 | 🟢 合规 | 奔跑轨迹动画参数、肩肱节律驱动与关节旋转四元数计算 |
-| `src/anatomy/staticPoses.ts` | 394 | 🟢 合规 | 7 组独立静态极限姿势评估器（`armUpBack`、`strideLeft` 等） |
-| `src/anatomy/webgpuDevice.ts` | 350 | 🟢 合规 | 共享 `GPUDevice` 单例、双四元数打包、自碰撞 Uniform 与 CSR 图构建工具 |
+| `src/anatomy/runCycle.ts` | 416 | 🟢 合规 | 奔跑轨迹动画参数、肩肱节律驱动与关节旋转四元数计算 |
+| `src/anatomy/staticPoses.ts` | 437 | 🟢 合规 | 8 组独立静态极限姿势评估器（含 `legsDown`、`legLiftAbduct` 等） |
+| `src/anatomy/webgpuDevice.ts` | 355 | 🟢 合规 | 共享 `GPUDevice` 单例、双四元数打包、自碰撞 Uniform 与 CSR 图构建工具 |
 | `src/anatomy/webgpuFramePipeline.ts` | 692 | 🟡 临界 | WebGPU 全流程统一计算调度器（单编码器 + 单次回读 + 平方距离 `maxDisp` 归约） |
 | `src/anatomy/webgpuMuscleSim.ts` | 259 | 🟢 合规 | WebGPU 肌肉动力学与 219 块肌肉批量形变（每帧推斥、`computeMuscleNormals`、`wg=64`） |
 | `src/anatomy/webgpuMuscleShader.ts` | 564 | 🟡 临界 | WebGPU 肌肉收缩、骨科 SDF 推斥、顶点形变与三角面积加权平滑法线 WGSL |
 | `src/anatomy/webgpuSkinDeform.ts` | 384 | 🟢 合规 | WebGPU 每帧皮肤-脂肪耦合与全质量外皮/筋膜形变（16+10 拉伸、2 环晕圈、8 折痕） |
-| `src/anatomy/webgpuSkinDeformShader.ts` | 951 | 🟡 临界 | WebGPU 全质量真皮膜耦合、4 骨 DQS、`meshSmoothFatDisp`、晕圈 Taubin 平滑与法线 WGSL |
+| `src/anatomy/webgpuSkinDeformShader.ts` | 1063 | 🟡 临界 | WebGPU 真皮膜耦合、4 骨 DQS、臀沟/腿根贴合、晕圈 Taubin 平滑与法线 WGSL |
 | `src/anatomy/webgpuSoftBody.ts` | 515 | 🟡 临界 | WebGPU XPBD 软组织求解器（2 子步 × 5 轮迭代 + 6 邻域 `couple`、`wg=64`） |
 | `src/anatomy/webgpuSoftBodyShader.ts` | 680 | 🟡 临界 | WebGPU XPBD WGSL（单子步积分、`couple`、正向耦合刚度与渐进软膝上限） |
 | `src/anatomy/legacyFatSolver.ts` | 199 | 🟢 合规 | *历史遗留* Legacy 弹性求解器（保留用于对照页） |
@@ -224,14 +225,14 @@
 依据工程规范（**单文件建议 500 行以内，硬上限 1200 行**），对接近或超出上限的文件特别标注：
 
 - 🔴 **已超硬上限（需优先模块化拆分）**：
-  - `src/anatomy/skinEnvelope.ts` (1311 行)：承担了外皮包络、乳房/胸下皱襞分离、躯干单调切片表与腹部悬垂脂垫过多职责，应将乳房几何与腹壁悬垂拆分为独立子模块。
+  - `src/anatomy/skinEnvelope.ts` (1322 行)：承担了外皮包络、乳房/胸下皱襞分离、躯干单调切片表与腹部悬垂脂垫过多职责，应将乳房几何与腹壁悬垂拆分为独立子模块。
 - 🟡 **超出软上限（建议注意职责隔离）**：
-  - `src/anatomy/selfCollision.ts` (1121 行)
   - `src/anatomy/skinStretchCoupling.ts` (1114 行)
+  - `src/anatomy/selfCollision.ts` (1101 行)
   - `src/anatomy/simWasmKernels.ts` (1069 行)
+  - `src/anatomy/webgpuSkinDeformShader.ts` (1063 行)
   - `tools/compare-skin-run.ts` (947 行)
   - `src/anatomy/xpbdFatSolver.ts` (945 行)
-  - `src/anatomy/webgpuSkinDeformShader.ts` (803 行)
   - `src/anatomy/softBody.ts` (723 行)
   - `src/anatomy/webgpuFramePipeline.ts` (692 行)
   - `tools/perf-benchmark.ts` (683 行)
@@ -240,7 +241,7 @@
   - `src/anatomy/webgpuSoftBodyShader.ts` (686 行)
   - `src/anatomy/skinSwingHeatmap.ts` (646 行)
   - `src/anatomy/skinPresets.ts` (600 行)
-  - `src/anatomy/skinMeshVertexBindings.ts` (555 行)
+  - `src/anatomy/skinMeshVertexBindings.ts` (557 行)
   - `src/components/ControlDockSwing.tsx` (546 行)
   - `src/hooks/useAnatomyEditorState.ts` (546 行)
   - `src/scene/armatureGeometry.ts` (544 行)

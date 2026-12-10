@@ -192,7 +192,7 @@ Options:
   --boot                  Spawn Vite dev server on --boot-port if not using --url
   --page main|visual      Target page (default main)
   --mode <mode>           preview|poseCheck|armature|muscle|skin|paint|inspect
-  --pose <poseId>         armUpBack|legsDown|armSweep|strideLeft|strideRight|armReachBack|customPhase
+  --pose <poseId>         armUpBack|legsDown|armSweep|strideLeft|strideRight|armReachBack|legLiftAbduct|customPhase
   --arm-deg <0..180>      Single arm elevation angle (armSweep)
   --arm-angles <list>     Comma-separated sweep angles, e.g. 0,45,90,135,180
   --phase <rad>           Gait cycle phase in radians

@@ -381,9 +381,9 @@ export function bindSkinMeshVertices(
       const latMask = smoothstepZone(0.06, 0.22, Math.abs(p[0]));
       if (zoneId === SKIN_ZONE_PELVIS_ABDOMEN && latMask > 1e-4) {
         // Taper thigh weight smoothly up across the lateral hip saddle so wide body types don't form a crease cliff
-        const upperSpan = 0.15 + Math.max(0, Math.abs(p[0]) - 0.18) * 0.28;
-        const tHip = 1.0 - smoothstepZone(hipCreaseY - 0.04, hipCreaseY + upperSpan, p[1]);
-        limbBleed = 0.44 * tHip * latMask;
+        const upperSpan = 0.11 + Math.max(0, Math.abs(p[0]) - 0.18) * 0.14;
+        const tHip = 1.0 - smoothstepZone(hipCreaseY - 0.03, hipCreaseY + upperSpan, p[1]);
+        limbBleed = 0.36 * tHip * latMask;
         bleedBone = isLeftSide ? biThighL : biThighR;
       } else if (
         (zoneId === SKIN_ZONE_CHEST_THORAX || zoneId === SKIN_ZONE_TRAPS_NECK) &&
@@ -455,14 +455,16 @@ export function bindSkinMeshVertices(
     ) {
       const isL = zoneId === SKIN_ZONE_HIP_CREASE_L || zoneId === SKIN_ZONE_THIGH_L;
       const isHipCollar = zoneId === SKIN_ZONE_HIP_CREASE_L || zoneId === SKIN_ZONE_HIP_CREASE_R;
-      const sdfTorso = 1.0 - smoothstepZone(-0.045, 0.155, legVsTorsoDiff);
-      const axialTorso = 1.0 - smoothstepZone(-0.015, 0.255, dHip);
-      const yTorso = smoothstepZone(hipCreaseY - 0.145, hipCreaseY + 0.045, p[1]);
-      // Protect upper posterior glutes smoothly without steep local gradients on wide outer saddles
-      const postGluteBoost = p[2] < hp[2] - 0.03 ? 0.22 * smoothstepZone(hp[1] - 0.11, hp[1] + 0.02, p[1]) : 0;
+      const sdfTorso = 1.0 - smoothstepZone(-0.045, 0.105, legVsTorsoDiff);
+      const axialTorso = 1.0 - smoothstepZone(-0.045, 0.135, dHip);
+      const yTorso =
+        smoothstepZone(hipCreaseY - 0.070, hipCreaseY + 0.040, p[1]) *
+        (1.0 - smoothstepZone(0.035, 0.145, dHip));
+      // Protect upper posterior glutes smoothly without freezing the outer lateral thigh below the hip socket
+      const postGluteBoost = p[2] < hp[2] - 0.03 ? 0.22 * smoothstepZone(hp[1] - 0.10, hp[1] + 0.02, p[1]) : 0;
       const torsoFrac = isHipCollar
-        ? Math.min(0.94, Math.max(yTorso, 0.40 * sdfTorso + 0.60 * axialTorso) + postGluteBoost)
-        : 0.34 * (1.0 - smoothstepZone(0.05, 0.28, dHip));
+        ? Math.min(0.94, Math.max(yTorso, 0.35 * sdfTorso + 0.65 * axialTorso) + postGluteBoost)
+        : 0.24 * (1.0 - smoothstepZone(0.015, 0.145, dHip));
       const limbShare = 1.0 - torsoFrac;
       const shinFrac = !isHipCollar ? smoothstepZone(-0.105, 0.105, dKnee) : 0;
       const thighShare = limbShare * (1.0 - shinFrac);

@@ -4,7 +4,7 @@
  * Outputs: RigPoseResult joint positions plus cached rig data.
  * To change the rest-pose skeleton, edit skeleton.ts; not this animation file.
  */
-import { add3, cross3, dist3, normalize3, scale3, sub3 } from './math';
+import { add3, clamp, cross3, dist3, normalize3, scale3, sub3 } from './math';
 import { getJointMap } from './skeleton';
 import type { SkeletonBone, SkeletonJoint, Vec3 } from './types';
 
@@ -278,7 +278,9 @@ export function evaluateRunPose(
       const kneeBend = 0.20 + 1.15 * swingTuck + stanceCushion;
       const legYaw = pelvisYaw * 0.45;
 
-      const thighDir = normalize3(rotateY(rotateX([0, -1, 0], hipPitch), legYaw));
+      const sign = side === 'L' ? 1 : -1;
+      const adductX = -sign * clamp((Math.abs(hip[0]) - 0.072) * 0.34, 0.010, 0.038);
+      const thighDir = normalize3(rotateY(rotateX(normalize3([adductX, -1, 0]), hipPitch), legYaw));
       const knee = add3(hip, scale3(thighDir, cache.thighLen));
 
       const shinDir = normalize3(rotateY(rotateX([0, -1, 0], hipPitch + kneeBend), legYaw));

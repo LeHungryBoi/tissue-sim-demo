@@ -160,9 +160,9 @@ export function packSelfCollisionUniform(
     return out;
   }
   out[0] = ctx.activeCount;
-  out[1] = 0;
-  out[2] = 0;
-  out[3] = 0;
+  out[1] = ctx.gluteOpenL;
+  out[2] = ctx.gluteOpenR;
+  out[3] = ctx.medialReach;
 
   const landmarks = [
     ctx.pelvis,

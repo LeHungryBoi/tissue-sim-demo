@@ -440,8 +440,8 @@ export function createDefaultSkinBranches(
       radii: [
         (0.064 + 0.025 * f + 0.011 * mBase + 0.038 * fatExtra + 0.014 * musShift) * skLimbR,
         (0.082 + 0.026 * f + 0.014 * mBase + 0.042 * fatExtra + 0.016 * musShift) * skLimbR,
-        (0.056 + 0.010 * f + 0.006 * mBase + 0.014 * fatExtra + 0.008 * musShift) * skLimbR,
-        (0.060 + 0.010 * f + 0.010 * mBase + 0.015 * fatExtra + 0.014 * musShift) * skLimbR,
+        (0.056 + 0.010 * f + 0.006 * mBase + 0.016 * fatExtra + 0.008 * musShift) * skLimbR,
+        (0.054 + 0.009 * f + 0.009 * mBase + 0.011 * fatExtra + 0.012 * musShift) * skLimbR,
       ],
     },
     {
@@ -453,21 +453,21 @@ export function createDefaultSkinBranches(
       radii: [
         (0.064 + 0.022 * f + 0.016 * mBase + 0.032 * fatExtra + (0.010 + 0.010 * mRelief) * musShift) * skLimbR,
         (0.074 + 0.024 * f + 0.018 * mBase + 0.036 * fatExtra + (0.010 + 0.010 * mRelief) * musShift) * skLimbR,
-        (0.062 + 0.013 * f + 0.009 * mBase + 0.020 * fatExtra + 0.012 * musShift) * skLimbR,
-        (0.052 + 0.011 * f + 0.012 * mBase + 0.016 * fatExtra + 0.020 * musShift) * skLimbR,
+        (0.062 + 0.013 * f + 0.009 * mBase + 0.023 * fatExtra + 0.012 * musShift) * skLimbR,
+        (0.053 + 0.011 * f + 0.011 * mBase + 0.017 * fatExtra + 0.017 * musShift) * skLimbR,
       ],
     },
     {
       id: 'thigh_L',
       label: 'Left Mid Thigh',
-      center: [0.090 + getLegAxisOffsetX(0.655, frame) + frame.legPush * 0.14, 0.655, -0.006],
+      center: [0.090 + getLegAxisOffsetX(0.655, frame), 0.655, -0.006],
       axis: [-0.025, -1, 0],
       frontRef: [0, 0, 1],
       radii: [
         (0.060 + 0.020 * f + 0.018 * mBase + 0.031 * fatExtra + (0.012 + 0.012 * mRelief) * musShift) * skLimbR,
         (0.062 + 0.022 * f + 0.019 * mBase + 0.034 * fatExtra + (0.012 + 0.012 * mRelief) * musShift) * skLimbR,
-        (0.053 + 0.011 * f + 0.009 * mBase + 0.018 * fatExtra + 0.014 * musShift) * skLimbR,
-        (0.046 + 0.012 * f + 0.015 * mBase + 0.024 * fatExtra + 0.024 * musShift) * skLimbR,
+        (0.054 + 0.011 * f + 0.009 * mBase + 0.021 * fatExtra + 0.014 * musShift) * skLimbR,
+        (0.048 + 0.011 * f + 0.014 * mBase + 0.017 * fatExtra + 0.022 * musShift) * skLimbR,
       ],
     },
     {
@@ -479,8 +479,8 @@ export function createDefaultSkinBranches(
       radii: [
         (0.054 + 0.016 * f + 0.015 * mBase + 0.026 * fatExtra + (0.009 + 0.009 * mRelief) * musShift) * skLimbR,
         (0.049 + 0.016 * f + 0.015 * mBase + 0.026 * fatExtra + 0.016 * musShift) * skLimbR,
-        (0.045 + 0.009 * f + 0.008 * mBase + 0.017 * fatExtra + 0.013 * musShift) * skLimbR,
-        (0.050 + 0.014 * f + 0.014 * mBase + 0.026 * fatExtra + 0.018 * musShift) * skLimbR,
+        (0.045 + 0.009 * f + 0.008 * mBase + 0.018 * fatExtra + 0.013 * musShift) * skLimbR,
+        (0.044 + 0.010 * f + 0.012 * mBase + 0.013 * fatExtra + 0.016 * musShift) * skLimbR,
       ],
     },
     {
@@ -492,8 +492,8 @@ export function createDefaultSkinBranches(
       radii: [
         (0.046 + 0.012 * f + 0.009 * mBase + 0.024 * fatExtra + 0.009 * musShift) * skLimbR,
         (0.039 + 0.012 * f + 0.009 * mBase + 0.024 * fatExtra + 0.009 * musShift) * skLimbR,
-        (0.036 + 0.006 * f + 0.005 * mBase + 0.016 * fatExtra + 0.007 * musShift) * skLimbR,
-        (0.043 + 0.010 * f + 0.008 * mBase + 0.024 * fatExtra + 0.009 * musShift) * skLimbR,
+        (0.037 + 0.007 * f + 0.005 * mBase + 0.017 * fatExtra + 0.007 * musShift) * skLimbR,
+        (0.039 + 0.008 * f + 0.008 * mBase + 0.014 * fatExtra + 0.009 * musShift) * skLimbR,
       ],
     },
     {
@@ -505,8 +505,8 @@ export function createDefaultSkinBranches(
       radii: [
         (0.036 + 0.010 * f + 0.009 * mBase + 0.014 * fatExtra + 0.010 * musShift) * skLimbR,
         (0.058 + 0.014 * f + 0.019 * mBase + 0.024 * fatExtra + (0.009 + 0.009 * mRelief) * musShift) * skLimbR,
-        (0.052 + 0.010 * f + 0.011 * mBase + 0.014 * fatExtra + 0.016 * musShift) * skLimbR,
-        (0.046 + 0.011 * f + 0.013 * mBase + 0.018 * fatExtra + 0.015 * musShift) * skLimbR,
+        (0.044 + 0.008 * f + 0.010 * mBase + 0.012 * fatExtra + 0.015 * musShift) * skLimbR,
+        (0.044 + 0.010 * f + 0.012 * mBase + 0.014 * fatExtra + 0.015 * musShift) * skLimbR,
       ],
     },
     {

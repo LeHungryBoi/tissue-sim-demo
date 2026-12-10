@@ -25,8 +25,8 @@ import type { MuscleDef, SkeletonJoint, SkinBranch, Vec3 } from './types';
 /** Target lateral arm abduction from vertical downward (45 degrees A-pose). */
 export const STAR_POSE_ARM_ABDUCTION_RAD = Math.PI / 4;
 
-/** Target lateral leg abduction from vertical downward (45 degrees). */
-export const STAR_POSE_LEG_ABDUCTION_RAD = Math.PI / 4;
+/** Target lateral leg abduction from vertical downward (~18.9 degrees narrow A-pose). */
+export const STAR_POSE_LEG_ABDUCTION_RAD = 0.33;
 
 /** Baseline A-pose limb angles in the XY plane (radians from +X axis, left side). */
 const APOSE_ARM_L_ANGLE = Math.atan2(BASE_ELBOW_Y - BASE_SHOULDER_Y, BASE_ELBOW_X - BASE_SHOULDER_X);

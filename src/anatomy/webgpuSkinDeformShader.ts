@@ -4,8 +4,24 @@
  * Outputs: WEBGPU_SKIN_DEFORM_SHADER and packed GPU vertex/topology buffers.
  * To change pipeline dispatch or readback, edit webgpuSkinDeform.ts; not this file.
  */
-import { buildVertexEdgeCsr, buildVertexTriCsr } from './webgpuDevice';
+import {
+  SKIN_ZONE_FOREARM_L,
+  SKIN_ZONE_FOREARM_R,
+  SKIN_ZONE_HIP_CREASE_L,
+  SKIN_ZONE_HIP_CREASE_R,
+  SKIN_ZONE_PELVIS_ABDOMEN,
+  SKIN_ZONE_SHIN_L,
+  SKIN_ZONE_SHIN_R,
+  SKIN_ZONE_SHOULDER_L,
+  SKIN_ZONE_SHOULDER_R,
+  SKIN_ZONE_THIGH_L,
+  SKIN_ZONE_THIGH_R,
+  SKIN_ZONE_TRAPS_NECK,
+  SKIN_ZONE_UPPER_ARM_L,
+  SKIN_ZONE_UPPER_ARM_R,
+} from './skinZoneRules';
 import type { FasciaMeshData, UnifiedSkinMeshData } from './types';
+import { buildVertexEdgeCsr, buildVertexTriCsr } from './webgpuDevice';
 
 // Per vertex static record: 9 vec4s = 36 floats (144 bytes)
 // 0: restPos.xyz, fatMobility
@@ -70,19 +86,20 @@ const PART_THIGH_R: u32 = 6u;
 const PART_SHIN_L: u32 = 7u;
 const PART_SHIN_R: u32 = 8u;
 
-const ZONE_SHOULDER_L: u32 = 2u;
-const ZONE_SHOULDER_R: u32 = 3u;
-const ZONE_UPPER_ARM_L: u32 = 4u;
-const ZONE_UPPER_ARM_R: u32 = 5u;
-const ZONE_FOREARM_L: u32 = 6u;
-const ZONE_FOREARM_R: u32 = 7u;
-const ZONE_THIGH_L: u32 = 8u;
-const ZONE_THIGH_R: u32 = 9u;
-const ZONE_SHIN_L: u32 = 10u;
-const ZONE_SHIN_R: u32 = 11u;
-const ZONE_TRAPS_NECK: u32 = 12u;
-const ZONE_HIP_CREASE_L: u32 = 13u;
-const ZONE_HIP_CREASE_R: u32 = 14u;
+const ZONE_PELVIS_ABDOMEN: u32 = ${SKIN_ZONE_PELVIS_ABDOMEN}u;
+const ZONE_TRAPS_NECK: u32 = ${SKIN_ZONE_TRAPS_NECK}u;
+const ZONE_SHOULDER_L: u32 = ${SKIN_ZONE_SHOULDER_L}u;
+const ZONE_UPPER_ARM_L: u32 = ${SKIN_ZONE_UPPER_ARM_L}u;
+const ZONE_FOREARM_L: u32 = ${SKIN_ZONE_FOREARM_L}u;
+const ZONE_SHOULDER_R: u32 = ${SKIN_ZONE_SHOULDER_R}u;
+const ZONE_UPPER_ARM_R: u32 = ${SKIN_ZONE_UPPER_ARM_R}u;
+const ZONE_FOREARM_R: u32 = ${SKIN_ZONE_FOREARM_R}u;
+const ZONE_HIP_CREASE_L: u32 = ${SKIN_ZONE_HIP_CREASE_L}u;
+const ZONE_THIGH_L: u32 = ${SKIN_ZONE_THIGH_L}u;
+const ZONE_SHIN_L: u32 = ${SKIN_ZONE_SHIN_L}u;
+const ZONE_HIP_CREASE_R: u32 = ${SKIN_ZONE_HIP_CREASE_R}u;
+const ZONE_THIGH_R: u32 = ${SKIN_ZONE_THIGH_R}u;
+const ZONE_SHIN_R: u32 = ${SKIN_ZONE_SHIN_R}u;
 
 fn zoneToPart(z: u32) -> u32 {
   if (z == ZONE_UPPER_ARM_L || z == ZONE_SHOULDER_L) { return PART_ARM_L; }
@@ -745,32 +762,127 @@ fn capsuleSelfCollisionAndCleft(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
   }
 
-  // Gluteal cleft clamp for outer skin
+  // Posed pelvic-frame gluteal cleft apposition/opening & upper inner-thigh contact
   if (!isFascia) {
     let restPos = meshVerts[v * 8u].xyz;
     let absRestX = abs(restPos.x);
-    if (absRestX < 0.068 && restPos.z < -0.020) {
+    if (absRestX < 0.14 && restPos.y > 0.44 && restPos.y < 1.02) {
       let rAxis = normalize(hipL - hipR);
       var uAxis = thorax - pelvis;
       uAxis = normalize(uAxis - rAxis * dot(uAxis, rAxis));
       let fAxis = cross(rAxis, uAxis);
       let midHip = (hipL + hipR) * 0.5;
       let dH = p - midHip;
-      let posedZ = dot(dH, fAxis);
-      if (posedZ < -0.010) {
-        let posedY = dot(p - pelvis, uAxis);
-        if (posedY > -0.15 && posedY < 0.045) {
-          let posedX = dot(dH, rAxis);
-          let restSign = select(-1.0, 1.0, restPos.x >= 0.0);
-          let signedX = posedX * restSign;
-          let maxX = max(0.002, absRestX + 0.0006);
-          let targetSignedX = clamp(signedX, 0.001, maxX);
-          let deltaSigned = targetSignedX - signedX;
-          if (abs(deltaSigned) >= 1e-6) {
-            let latFade = clamp(1.0 - (absRestX - 0.032) / 0.036, 0.0, 1.0);
-            let yFade = clamp((posedY + 0.15) / 0.035, 0.0, 1.0) * clamp((0.045 - posedY) / 0.030, 0.0, 1.0);
-            p += rAxis * (deltaSigned * restSign * latFade * yFade);
+      let posedY = dot(p - pelvis, uAxis);
+      if (posedY > -0.44 && posedY < 0.080) {
+        let posedX = dot(dH, rAxis);
+        let posedZ = dot(dH, fAxis);
+        let restSign = select(-1.0, 1.0, restPos.x >= 0.0);
+        let signedX = posedX * restSign;
+
+        let gluteOpenL = sc.data[0u].y;
+        let gluteOpenR = sc.data[0u].z;
+        let medialReach = sc.data[0u].w;
+        let openSide = select(gluteOpenR, gluteOpenL, restSign > 0.0);
+        let openOther = select(gluteOpenL, gluteOpenR, restSign > 0.0);
+        let cleftClose = (1.0 - openSide) * (1.0 - 0.50 * openOther);
+
+        let rCleft = 0.044 + medialReach * 0.40;
+        let rOuter: f32 = 0.142;
+        let rRoot = 0.042 + medialReach * 0.40;
+        let rRootOut: f32 = 0.130;
+        let wallX: f32 = 0.0018;
+
+        let fatScale = max(0.0, medialReach - 0.016);
+        let yLowA = -0.155 - fatScale * 2.4;
+        let yFloor = -0.132 - fatScale * 2.95;
+
+        var pullA: f32 = 0.0;
+        var openPushA: f32 = 0.0;
+        var wallWeightA: f32 = 0.0;
+        if (posedZ < 0.008 && posedY > yLowA && posedY < 0.080) {
+          let yFade = smoothstep(yLowA, yLowA + 0.050, posedY) * (1.0 - smoothstep(0.015, 0.078, posedY));
+          let zFade = smoothstep(0.008, -0.030, posedZ);
+          let env = yFade * zFade;
+          if (env > 1e-4) {
+            wallWeightA = env * (1.0 - smoothstep(0.035, 0.085, absRestX));
+            let closeA = cleftClose * env;
+            if (closeA > 1e-4 && signedX > wallX && signedX < wallX + rOuter) {
+              let d = signedX - wallX;
+              let k0 = 1.0 - 0.74 * closeA;
+              if (d <= rCleft) {
+                let u = d / rCleft;
+                pullA = d - d * (k0 + (1.0 - k0) * 0.16 * u * u);
+              } else {
+                let pullAtR = rCleft * (1.0 - k0) * 0.84;
+                let falloff = 1.0 - smoothstep(rCleft, rOuter, d);
+                pullA = pullAtR * falloff;
+              }
+            }
+            if (openSide > 1e-4 && absRestX < 0.138) {
+              let openBell = smoothstep(0.000, 0.008, absRestX) * (1.0 - smoothstep(0.068, 0.138, absRestX));
+              openPushA = (0.024 + medialReach * 0.35) * openSide * openBell * env;
+            }
           }
+        }
+
+        var pullB: f32 = 0.0;
+        var wallWeightB: f32 = 0.0;
+        let isLegOrPelvis =
+          zoneId == ZONE_THIGH_L ||
+          zoneId == ZONE_THIGH_R ||
+          zoneId == ZONE_HIP_CREASE_L ||
+          zoneId == ZONE_HIP_CREASE_R ||
+          (zoneId == ZONE_PELVIS_ABDOMEN && posedY < -0.052);
+        if (isLegOrPelvis && posedY > -0.44 && posedY < -0.045) {
+          let yWall = smoothstep(-0.44, -0.34, posedY) * (1.0 - smoothstep(-0.075, -0.045, posedY));
+          wallWeightB = clamp(1.0 - (openSide - 0.20) / 0.40, 0.0, 1.0) * yWall;
+          if (posedY > -0.26 && abs(posedZ) < 0.12) {
+            let yRoot = smoothstep(-0.26, -0.14, posedY) * (1.0 - smoothstep(-0.080, -0.045, posedY));
+            let zRoot = 1.0 - smoothstep(0.055, 0.12, abs(posedZ));
+            let closeB = cleftClose * yRoot * zRoot;
+            if (closeB > 1e-4 && signedX > wallX && signedX < wallX + rRootOut) {
+              let d = signedX - wallX;
+              let k0 = 1.0 - 0.78 * closeB;
+              if (d <= rRoot) {
+                let u = d / rRoot;
+                pullB = d - d * (k0 + (1.0 - k0) * 0.16 * u * u);
+              } else {
+                let pullAtR = rRoot * (1.0 - k0) * 0.84;
+                let falloff = 1.0 - smoothstep(rRoot, rRootOut, d);
+                pullB = pullAtR * falloff;
+              }
+            }
+          }
+        }
+
+        var tuckY: f32 = 0.0;
+        if (
+          cleftClose > 1e-4 &&
+          absRestX < 0.064 &&
+          posedY > yFloor - 0.055 &&
+          posedY < yFloor + 0.115 &&
+          posedZ > -0.195 &&
+          posedZ < 0.035
+        ) {
+          let xPerin = 1.0 - smoothstep(0.012, 0.064, absRestX);
+          let yPerin =
+            smoothstep(yFloor - 0.055, yFloor - 0.025, posedY) *
+            (1.0 - smoothstep(yFloor + 0.020, yFloor + 0.115, posedY));
+          let zPerin =
+            smoothstep(-0.195, -0.125, posedZ) * (1.0 - smoothstep(-0.005, 0.035, posedZ));
+          tuckY = (0.006 + fatScale * 1.25) * cleftClose * xPerin * yPerin * zPerin;
+        }
+
+        let totalPull = max(pullA, pullB);
+        let minWall = max(wallWeightA, wallWeightB);
+        var targetSignedX = signedX - totalPull + openPushA;
+        if (minWall > 1e-4 && targetSignedX < wallX) {
+          targetSignedX = targetSignedX + (wallX - targetSignedX) * minWall;
+        }
+        let deltaSigned = targetSignedX - signedX;
+        if (abs(deltaSigned) >= 1e-6 || tuckY >= 1e-6) {
+          p += rAxis * (deltaSigned * restSign) + uAxis * tuckY;
         }
       }
     }

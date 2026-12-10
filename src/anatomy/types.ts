@@ -32,6 +32,7 @@ export type StaticPoseId =
   | 'strideLeft'
   | 'strideRight'
   | 'armReachBack'
+  | 'legLiftAbduct'
   | 'customPhase';
 
 export interface StaticPoseSettings {

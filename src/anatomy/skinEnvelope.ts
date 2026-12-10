@@ -674,7 +674,7 @@ export function buildEnvelopedSkinSurface(
   const proxyById = new Map<string, SkinBranchSDFProxy>();
   for (const sp of skinProxies) proxyById.set(sp.id, sp);
   const torsoBranch = skinBranches.find((b) => b.id === 'skin_torso');
-  const torsoCapH = 0.046 * sf.pelvisScaleX + Math.min(fatExtra, 2.4) * 0.012;
+  const torsoCapH = 0.026 * sf.pelvisScaleX + Math.min(fatExtra, 2.2) * 0.0045;
   const torsoSlices = torsoBranch ? buildTorsoSliceTable(torsoBranch, torsoCapH, 64) : null;
   const proxyTorso = proxyById.get('skin_torso');
   const proxyArmL = proxyById.get('skin_arm_L');
@@ -838,6 +838,7 @@ export function buildEnvelopedSkinSurface(
     knee: Vec3,
     ankle: Vec3,
     ankleDir: Vec3,
+    legSign: 1 | -1,
   ): number => {
     const px = p[0], py = p[1], pz = p[2];
     const dEnv = proxy
@@ -852,27 +853,37 @@ export function buildEnvelopedSkinSurface(
     }
     if (mExact < Infinity) d = Math.min(d, mExact - minClearance);
 
+    // Keep left and right thigh meshes strictly separated below the perineum arch in static setup (no mesh merge)
+    if (py < hipY - 0.052) {
+      const clipT = smoothstep01(hipY - 0.052, hipY - 0.084, py);
+      const dMid = legSign > 0 ? 0.009 - px : px + 0.009;
+      if (dMid > d - 0.02) {
+        const clipped = smoothMax(d, dMid, 0.004);
+        d += (clipped - d) * clipT;
+      }
+    }
+
     const dAnklePlane =
       (px - ankle[0]) * ankleDir[0] + (py - ankle[1]) * ankleDir[1] + (pz - ankle[2]) * ankleDir[2];
     return smoothMax(d, dAnklePlane, 0.004);
   };
 
   // Smooth neutral pelvic floor / mons pubis -> perineum arch (no organ/slit, no hard Y cutoff)
-  const monsPubis: Vec3 = [0, hipY - 0.028, 0.036 + 0.016 * f + fatExtra * 0.021];
-  const perineumMid: Vec3 = [0, hipY - 0.052, -0.002 + fatExtra * 0.004];
-  const perineumR = 0.034 * sf.pelvisScaleX + Math.min(fatExtra, 2.4) * 0.007;
+  const monsPubis: Vec3 = [0, hipY - 0.026, 0.036 + 0.016 * f + fatExtra * 0.021];
+  const perineumMid: Vec3 = [0, hipY - 0.038, 0.002 + fatExtra * 0.004];
+  const perineumR = 0.028 * sf.pelvisScaleX + Math.min(fatExtra, 2.4) * 0.005;
 
-  // Distinct bilateral anatomical gluteal cheek lobes, tightly apposed along midline cleft
-  const gluteX = 0.054 * sf.pelvisScaleX + fatExtra * 0.017;
+  // Distinct bilateral anatomical gluteal cheek lobes, clearly separated in static setup and apposable along midline in simulation
+  const gluteX = 0.062 + (sf.pelvisScaleX - 1.0) * 0.028 + Math.min(fatExtra, 2.2) * 0.016;
   const gluteY = hipY + 0.016 - Math.min(fatExtra, 2.4) * 0.005;
-  const gluteRx = 0.068 * sf.pelvisScaleX + 0.012 * f + fatExtra * 0.020 + musShift * 0.010;
+  const gluteRx = 0.064 + (sf.pelvisScaleX - 1.0) * 0.024 + 0.010 * f + fatExtra * 0.017 + musShift * 0.010;
   const gluteRy = 0.082 + 0.011 * f + fatExtra * 0.014 + musShift * 0.012;
   const gluteRz = 0.058 + 0.020 * f + fatExtra * 0.026 + musShift * 0.018;
   const gluteCenterZ = (torsoSlices ? evalTorsoSliceCenterZ(gluteY, torsoSlices) : -0.012)
     - (0.048 + 0.015 * f + fatExtra * 0.017 + musShift * 0.010);
   const kGluteTorso = 0.032 + Math.min(fatExtra, 2.2) * 0.020;
-  const cleftHalfW = 0.010 + Math.min(fatExtra, 2.2) * 0.004;
-  const cleftDepth = 0.018 + 0.005 * Math.max(0, f - 0.62) + Math.min(fatExtra, 2.2) * 0.008;
+  const cleftHalfW = 0.017 + Math.min(fatExtra, 2.2) * 0.0045;
+  const cleftDepth = 0.015 + 0.0035 * Math.max(0, f - 0.62) + Math.min(fatExtra, 2.2) * 0.0045;
   const spineHalfW = 0.032 + Math.min(fatExtra, 2.2) * 0.008;
   const spineDepth = 0.0065 + Math.min(fatExtra, 2.2) * 0.0035;
   const infraGluteY = gluteY - gluteRy * 0.80;
@@ -1090,8 +1101,8 @@ export function buildEnvelopedSkinSurface(
     if (py <= legMaxY) {
       const inLegL = px >= legLBox[0] && px <= legLBox[2] && py >= legLBox[1] && py <= legLBox[3];
       const inLegR = px >= legRBox[0] && px <= legRBox[2] && py >= legRBox[1] && py <= legRBox[3];
-      const dLegL = inLegL ? evalLeg(p, proxyLegL, muscleGrids.legL, hipL, kneeL, ankleL, shinDirL) : Infinity;
-      const dLegR = inLegR ? evalLeg(p, proxyLegR, muscleGrids.legR, hipR, kneeR, ankleR, shinDirR) : Infinity;
+      const dLegL = inLegL ? evalLeg(p, proxyLegL, muscleGrids.legL, hipL, kneeL, ankleL, shinDirL, 1) : Infinity;
+      const dLegR = inLegR ? evalLeg(p, proxyLegR, muscleGrids.legR, hipR, kneeR, ankleR, shinDirR, -1) : Infinity;
       const legIsL = dLegL <= dLegR;
       const dLegs = legIsL ? dLegL : dLegR;
       if (dBody === Infinity) {
@@ -1260,7 +1271,7 @@ export function buildEnvelopedSkinSurface(
     const isHighGluteMound = z < hip[2] - 0.028 && y > hip[1] - 0.025;
     const isMedialGluteBack = z < hip[2] - 0.015 && Math.abs(x) < 0.056 && y > hip[1] - 0.115;
     const shoulderCollarSpan = 0.100 + Math.min(fatExtra, 2.0) * 0.018;
-    const hipCollarSpan = 0.110 + Math.min(fatExtra, 2.0) * 0.042;
+    const hipCollarSpan = 0.088 + Math.min(fatExtra, 2.0) * 0.018;
     const armMinAxial = -0.058;
     if (
       dArmB < dTorsoB &&
@@ -1284,7 +1295,7 @@ export function buildEnvelopedSkinSurface(
     ) {
       if (uShin > 0.008) {
         vertexZones[v] = isLeft ? SKIN_ZONE_SHIN_L : SKIN_ZONE_SHIN_R;
-      } else if (uLeg < hipCollarSpan || y > hipCreaseY - 0.045) {
+      } else if (uLeg < hipCollarSpan || (y > hipCreaseY - 0.040 && uLeg < hipCollarSpan + 0.035)) {
         vertexZones[v] = isLeft ? SKIN_ZONE_HIP_CREASE_L : SKIN_ZONE_HIP_CREASE_R;
       } else {
         vertexZones[v] = isLeft ? SKIN_ZONE_THIGH_L : SKIN_ZONE_THIGH_R;

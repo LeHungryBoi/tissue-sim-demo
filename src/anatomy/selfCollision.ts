@@ -4,6 +4,10 @@
  * Outputs: SelfCollisionContext plus zero-GC fat and surface collision/crease passes.
  * To change XPBD constraints, edit xpbdFatSolver.ts; to change bone skinning, edit skinDeformation.ts.
  */
+import {
+  applyGluteAndInnerThighContact,
+  computeHipLiftAbductOpenness,
+} from './gluteThighContact';
 import { clamp } from './math';
 import type { SkinWasmCache } from './skinStretchCoupling';
 import type { FatSimBuffers } from './softBody';
@@ -75,6 +79,9 @@ export interface SelfCollisionContext {
   shoulderR: Vec3;
   hipL: Vec3;
   hipR: Vec3;
+  gluteOpenL: number;
+  gluteOpenR: number;
+  medialReach: number;
 }
 
 let _creaseNeighborAccum = new Float32Array(0);
@@ -124,6 +131,9 @@ export function createSelfCollisionContext(): SelfCollisionContext {
     shoulderR: [-0.176, 1.372, -0.024],
     hipL: [0.094, 0.868, -0.008],
     hipR: [-0.094, 0.868, -0.008],
+    gluteOpenL: 0,
+    gluteOpenR: 0,
+    medialReach: 0.016,
   };
 }
 
@@ -232,6 +242,10 @@ export function updateSelfCollisionContext(
 
   const fatExtra = Math.max(0, bodyFat - 0.10);
   const musExtra = Math.max(0, muscleMass - 0.10);
+  const { openL, openR } = computeHipLiftAbductOpenness(pelvis, thorax, hpL, hpR, knL, knR);
+  ctx.gluteOpenL = openL;
+  ctx.gluteOpenR = openR;
+  ctx.medialReach = 0.016 + Math.min(fatExtra, 2.0) * 0.015 + Math.min(musExtra, 2.0) * 0.0045;
 
   const shVecX = shL[0] - shR[0];
   const shVecY = shL[1] - shR[1];
@@ -573,7 +587,8 @@ function getFoldEdgeCache(
     }
     const v3 = v * 3;
     const rx = restPositions[v3];
-    if ((rx < 0 ? -rx : rx) < 0.068 && restPositions[v3 + 2] < -0.020) {
+    const ry = restPositions[v3 + 1];
+    if ((rx < 0 ? -rx : rx) < 0.14 && ry > 0.44 && ry < 1.02) {
       cleftVertList.push(v);
     }
   }
@@ -1067,55 +1082,20 @@ export function applySurfaceCreaseAndSelfCollision(
     }
   }
 
-  // 3. Posed pelvic-frame gluteal cleft clamp (iterates only cached candidate strip vertices)
+  // 3. Posed pelvic-frame gluteal cleft apposition/opening & upper inner-thigh contact
   if (!isFascia && cachedFold && restPositions) {
-    const cleftVerts = cachedFold.cleftVerts;
-    const cvLen = cleftVerts.length;
-    if (cvLen === 0) return;
-
-    let rX = hipLx - hipRx, rY = hipLy - hipRy, rZ = hipLz - hipRz;
-    const rLen = Math.sqrt(rX * rX + rY * rY + rZ * rZ) || 1;
-    rX /= rLen; rY /= rLen; rZ /= rLen;
-
-    let uX = ctx.thorax[0] - spAx, uY = ctx.thorax[1] - spAy, uZ = ctx.thorax[2] - spAz;
-    const ur = uX * rX + uY * rY + uZ * rZ;
-    uX -= ur * rX; uY -= ur * rY; uZ -= ur * rZ;
-    const uLen = Math.sqrt(uX * uX + uY * uY + uZ * uZ) || 1;
-    uX /= uLen; uY /= uLen; uZ /= uLen;
-
-    const fX = rY * uZ - rZ * uY;
-    const fY = rZ * uX - rX * uZ;
-    const fZ = rX * uY - rY * uX;
-    const midHipX = (hipLx + hipRx) * 0.5;
-    const midHipY = (hipLy + hipRy) * 0.5;
-    const midHipZ = (hipLz + hipRz) * 0.5;
-
-    for (let i = 0; i < cvLen; i++) {
-      const v = cleftVerts[i];
-      const v3 = v * 3;
-      const px = positions[v3], py = positions[v3 + 1], pz = positions[v3 + 2];
-      const dxH = px - midHipX, dyH = py - midHipY, dzH = pz - midHipZ;
-      if (dxH * fX + dyH * fY + dzH * fZ >= -0.010) continue;
-
-      const posedY = (px - spAx) * uX + (py - spAy) * uY + (pz - spAz) * uZ;
-      if (posedY <= -0.15 || posedY >= 0.045) continue;
-
-      const restX = restPositions[v3];
-      const absRestX = restX < 0 ? -restX : restX;
-      const posedX = dxH * rX + dyH * rY + dzH * rZ;
-      const restSign = restX >= 0 ? 1 : -1;
-      const signedX = posedX * restSign;
-      const maxX = absRestX + 0.0006 > 0.002 ? absRestX + 0.0006 : 0.002;
-      const targetSignedX = clamp(signedX, 0.001, maxX);
-      const deltaSigned = targetSignedX - signedX;
-      if (deltaSigned > -1e-6 && deltaSigned < 1e-6) continue;
-
-      const latFade = clamp(1.0 - (absRestX - 0.032) / 0.036, 0, 1);
-      const yFade = clamp((posedY + 0.15) / 0.035, 0, 1) * clamp((0.045 - posedY) / 0.030, 0, 1);
-      const corr = deltaSigned * restSign * latFade * yFade;
-      positions[v3] = px + rX * corr;
-      positions[v3 + 1] = py + rY * corr;
-      positions[v3 + 2] = pz + rZ * corr;
-    }
+    applyGluteAndInnerThighContact(
+      cachedFold.cleftVerts,
+      positions,
+      restPositions,
+      skinZones,
+      ctx.pelvis,
+      ctx.thorax,
+      ctx.hipL,
+      ctx.hipR,
+      ctx.gluteOpenL,
+      ctx.gluteOpenR,
+      ctx.medialReach,
+    );
   }
 }

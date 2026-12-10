@@ -51,6 +51,7 @@ const VALID_POSES = new Set<StaticPoseId>([
   'strideLeft',
   'strideRight',
   'armReachBack',
+  'legLiftAbduct',
   'customPhase',
 ]);
 const VALID_CAMERAS = new Set<CameraPreset>(['front', 'threeQuarter', 'right', 'top']);

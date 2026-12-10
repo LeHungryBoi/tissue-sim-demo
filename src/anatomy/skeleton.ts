@@ -124,16 +124,16 @@ export function computeSkeletonFrameParams(
   const fatLegPush = evalProgressBlend(bf, [
     [0.0, 0.0],
     [0.10, 0.0],
-    [1.0, 0.022],
-    [1.5, 0.040],
-    [2.0, 0.056],
+    [1.0, 0.010],
+    [1.5, 0.018],
+    [2.0, 0.026],
   ]);
   const musLegPush = evalProgressBlend(mm, [
     [0.0, 0.0],
     [0.10, 0.0],
-    [1.0, 0.026],
-    [1.5, 0.044],
-    [2.0, 0.062],
+    [1.0, 0.018],
+    [1.5, 0.030],
+    [2.0, 0.042],
   ]);
   const legPush = fatLegPush + musLegPush;
 
