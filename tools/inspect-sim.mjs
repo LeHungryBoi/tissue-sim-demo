@@ -208,7 +208,7 @@ Options:
   --page main|visual      Target page (default main)
   --mode <mode>           preview|poseCheck|armature|muscle|skin|paint|inspect
   --pose <poseId>         armUpBack|legsDown|armSweep|strideLeft|strideRight|armReachBack|legLiftAbduct|customPhase
-  --animation <id>        run|tripleSpinKick|aerialSplitJump|airSplitDescent
+  --animation <id>        run|walk|tripleSpinKick|aerialSplitJump|airSplitDescent
   --speed <0..2.5>        Animation speed multiplier (0 freezes frame cleanly at --phase)
   --arm-deg <0..180>      Single arm elevation angle (armSweep)
   --arm-angles <list>     Comma-separated sweep angles, e.g. 0,45,90,135,180

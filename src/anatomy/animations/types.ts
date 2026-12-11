@@ -8,6 +8,7 @@ import type { SkeletonBone, SkeletonJoint, Vec3 } from '../types';
 
 export type AnimationId =
   | 'run'
+  | 'walk'
   | 'tripleSpinKick'
   | 'aerialSplitJump'
   | 'airSplitDescent';
@@ -20,6 +21,8 @@ export interface AnimationMeta {
   basePhaseSpeed: number;
   /** Whether RunnerViewport moves the character along the oval ground track. */
   ovalLocomotion: boolean;
+  /** Optional angular speed along the oval track (rad/s at 1.0x speed). Defaults to 0.22. */
+  ovalSpeed?: number;
   /** Whether default framing should accommodate high aerial jumps above ground. */
   aerialFraming: boolean;
 }

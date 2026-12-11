@@ -784,8 +784,8 @@ export function buildEnvelopedSkinSurface(
       const dPerineum = capsuleSDF(p, monsPubis, perineumMid, perineumR);
       dEnv = smoothMin(dEnv, dPerineum, 0.032);
       // Bilateral rounded gluteal cheeks (merge each side into torso, keeping midline separation)
-      const dCheekL = evalTeardropCheekSDF(px, py, pz, gluteX, gluteY, gluteCenterZ, gluteRx, gluteRy, gluteRz, 0.24);
-      const dCheekR = evalTeardropCheekSDF(px, py, pz, -gluteX, gluteY, gluteCenterZ, gluteRx, gluteRy, gluteRz, 0.24);
+      const dCheekL = evalTeardropCheekSDF(px, py, pz, gluteX, gluteY, gluteCenterZ, gluteRx, gluteRy, gluteRz, -0.06);
+      const dCheekR = evalTeardropCheekSDF(px, py, pz, -gluteX, gluteY, gluteCenterZ, gluteRx, gluteRy, gluteRz, -0.06);
       const dCheek = Math.min(dCheekL, dCheekR);
       dEnv = smoothMin(dEnv, dCheek, kGluteTorso);
 
@@ -885,7 +885,7 @@ export function buildEnvelopedSkinSurface(
     return smoothMax(d, py - neckCut[1], 0.004);
   };
 
-  const kLegMax = 0.042 + Math.min(fatExtra, 1.8) * 0.016;
+  const kLegMax = 0.050 + Math.min(fatExtra, 1.8) * 0.018;
   const kArmMax = 0.042 + Math.min(fatExtra, 1.8) * 0.022;
 
   const evalFullSkinSDF = (p: Vec3): number => {
@@ -908,7 +908,7 @@ export function buildEnvelopedSkinSurface(
         const h = legIsL ? hipL : hipR;
         const td = legIsL ? thighDirL : thighDirR;
         const uLeg = (px - h[0]) * td[0] + (py - h[1]) * td[1] + (pz - h[2]) * td[2];
-        const tLeg = 1 - clamp((uLeg - 0.01) / 0.125, 0, 1);
+        const tLeg = 1 - clamp((uLeg - 0.01) / 0.160, 0, 1);
         const kLeg = kLegMax * tLeg * tLeg * (3 - 2 * tLeg);
         dBody = kLeg > 0.0005 ? smoothMin(dBody, dLegs, kLeg) : Math.min(dBody, dLegs);
       }

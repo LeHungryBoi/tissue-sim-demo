@@ -136,7 +136,9 @@ export async function stepAnatomyViewportFrame({
       p.mode === 'skin' ||
       p.mode === 'paint';
     if (runActive && animMeta.ovalLocomotion) {
-      sr.travelPhase = (sr.travelPhase + simDt * p.runSettings.speed * 0.22) % (Math.PI * 2);
+      sr.travelPhase =
+        (sr.travelPhase + simDt * p.runSettings.speed * (animMeta.ovalSpeed ?? 0.22)) %
+        (Math.PI * 2);
       const theta = sr.travelPhase;
       const x = 5.5 * (1 - Math.cos(theta));
       const z = -4.4 * Math.sin(theta);

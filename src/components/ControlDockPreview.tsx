@@ -57,10 +57,14 @@ export function ControlDockPreview({ ...props }: Pick<ControlDockProps, 'runSett
                     {runSettings.playing
                       ? activeAnimationId === 'run'
                         ? 'Pause Run'
-                        : 'Pause'
+                        : activeAnimationId === 'walk'
+                          ? 'Pause Walk'
+                          : 'Pause'
                       : activeAnimationId === 'run'
                         ? 'Play Run'
-                        : 'Play'}
+                        : activeAnimationId === 'walk'
+                          ? 'Play Walk'
+                          : 'Play'}
                   </span>
                 </button>
 

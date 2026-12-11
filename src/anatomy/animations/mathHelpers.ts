@@ -38,6 +38,58 @@ export function plateauPulse(u: number, a: number, b: number, c: number, d: numb
   return smoothstep01((d - u) / Math.max(1e-5, d - c));
 }
 
+/**
+ * Zero-allocation C1 periodic non-uniform Catmull-Rom spline over normalized phase `u` in [0, 1).
+ * `keys` must have strictly increasing phase timestamps in [0, 1).
+ */
+export function evalPeriodicCatmull(
+  keys: readonly (readonly [number, number])[],
+  u: number,
+): number {
+  const n = keys.length;
+  const x = wrap01(u);
+  let i = 0;
+  for (let k = 0; k < n; k++) {
+    const u0 = keys[k][0];
+    const u1 = k === n - 1 ? keys[0][0] + 1 : keys[k + 1][0];
+    if (x >= u0 && x <= u1) {
+      i = k;
+      break;
+    }
+  }
+  const idx0 = (((i - 1) % n) + n) % n;
+  const idx1 = i;
+  const idx2 = (i + 1) % n;
+  const idx3 = (i + 2) % n;
+  const w0 = Math.floor((i - 1 - idx0) / n);
+  const w2 = Math.floor((i + 1 - idx2) / n);
+  const w3 = Math.floor((i + 2 - idx3) / n);
+
+  const p0x = keys[idx0][0] + w0;
+  const p0y = keys[idx0][1];
+  const p1x = keys[idx1][0];
+  const p1y = keys[idx1][1];
+  const p2x = keys[idx2][0] + w2;
+  const p2y = keys[idx2][1];
+  const p3x = keys[idx3][0] + w3;
+  const p3y = keys[idx3][1];
+
+  const dt = p2x - p1x;
+  const t = (x - p1x) / dt;
+  const m1 =
+    (((p2y - p1y) / dt) * (p1x - p0x) + ((p1y - p0y) / (p1x - p0x)) * dt) / (p2x - p0x) * dt;
+  const m2 =
+    (((p3y - p2y) / (p3x - p2x)) * dt + ((p2y - p1y) / dt) * (p3x - p2x)) / (p3x - p1x) * dt;
+  const t2 = t * t;
+  const t3 = t2 * t;
+  return (
+    (2 * t3 - 3 * t2 + 1) * p1y +
+    (t3 - 2 * t2 + t) * m1 +
+    (-2 * t3 + 3 * t2) * p2y +
+    (t3 - t2) * m2
+  );
+}
+
 export function makeBasisMatrix4(
   origin: Vec3,
   dirY: Vec3,

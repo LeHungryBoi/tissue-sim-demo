@@ -30,7 +30,7 @@
 | **蒙皮 5 分区权重与体素绑定** | `src/anatomy/skinMeshVertexBindings.ts` | `src/anatomy/skinZoneRules.ts` | 躯干/双臂/双腿隔离绑定、48 轮扩散与 C0 软阈值 |
 | **真皮膜拉伸与脂肪耦合** | `src/anatomy/skinStretchCoupling.ts` | `src/anatomy/skinDeformation.ts` | 2 环活跃邻域 Gauss-Seidel PBD 约束与应变牵引 |
 | **自碰撞代理与臀沟贴合** | `src/anatomy/selfCollision.ts` | `src/anatomy/gluteThighContact.ts` | 胶囊体碰撞、脂肪凹陷与姿态驱动臀沟/大腿根内侧贴合开合 |
-| **动画注册与姿态序列（独立单文件）** | `src/anatomy/animations/` | `src/anatomy/index.ts` | 含 `run.ts`、`tripleSpinKick.ts`、`aerialSplitJump.ts`、`airSplitDescent.ts` 及公共数学助手 |
+| **动画注册与姿态序列（独立单文件）** | `src/anatomy/animations/` | `src/anatomy/index.ts` | 含 `run.ts`、`walk.ts`、`tripleSpinKick.ts`、`aerialSplitJump.ts`、`airSplitDescent.ts` 及公共数学助手 |
 | **极限静态姿势检查** | `src/anatomy/staticPoses.ts` | `src/components/ControlDockPoseCheck.tsx` | 举臂后伸、立正/抬腿外展、步态极值与手动相位评估 |
 | **视口 3D 场景与光照材质** | `src/scene/viewportSceneSetup.ts` | `src/scene/index.ts` | Three.js WebGLRenderer、舞台、阴影与关节软骨材质 |
 | **视口零堆分配单帧步进** | `src/scene/viewportFrameStep.ts` | `src/scene/index.ts` | 帧率监控、步态/跳跃踢腿动画、肌肉发力、XPBD 求解与网格刷新 |
@@ -147,9 +147,9 @@
 | `src/anatomy/fascia.ts` | 655 | 🟡 临界 | 珠光皮下筋膜网格生成、水密流形内缩与精简自碰撞/拉伸舒缓 |
 | `src/anatomy/fasciaTracts.ts` | 152 | 🟢 合规 | 筋膜束、骨筋膜室刚度场及肌肉/外皮双向钳制规则 |
 | `src/anatomy/skin.ts` | 210 | 🟢 合规 | 皮肤截面控制环初始化与节点拖拽应用 |
-| `src/anatomy/skinPresets.ts` | 601 | 🟡 临界 | 各体型外皮截面预设参数（瘦削、标准、超重及高体型悬垂） |
-| `src/anatomy/skinMorphTargets.ts` | 336 | 🟢 合规 | `[0%, 10%, 100%, 150%, 200%]` 多节点皮肤笼形变（center / 4 向 radii / 8 向 diagDelta + 100% 协同） |
-| `src/anatomy/skinEnvelopeMounds.ts` | 288 | 🟢 合规 | 多节点胸大肌、臀部与腹壁包络隆起及褶皱参数曲线 |
+| `src/anatomy/skinPresets.ts` | 640 | 🟡 临界 | 各体型外皮截面预设参数（11 躯干环、9 臂环含 `lowerUpperArm`/`brachioradialis`、9 腿环含 `subGlute`） |
+| `src/anatomy/skinMorphTargets.ts` | 348 | 🟢 合规 | `[0%, 10%, 100%, 150%, 200%]` 多节点皮肤笼形变（center / 4 向 radii / 8 向 diagDelta + 100% 协同） |
+| `src/anatomy/skinEnvelopeMounds.ts` | 289 | 🟢 合规 | 多节点胸大肌、臀部与腹壁包络隆起及褶皱参数曲线 |
 | `src/anatomy/skinTorsoSlice.ts` | 209 | 🟢 合规 | 躯干单调切片表、8 向 `diagRadii` SDF 求值与泪滴形颊部隆起 SDF |
 | `src/anatomy/skinEnvelope.ts` | 1119 | 🟡 临界 | 连续外皮包络、平滑肌肉间隙融合、乳房/胸下皱襞分离、双臀/腿根防粘连、腹部下垂脂垫 |
 | `src/anatomy/surfaceNets.ts` | 450 | 🟢 合规 | 双线性 Surface Nets 算法，从 3D 标量场抽取平滑等值面网格 |
@@ -180,7 +180,8 @@
 | `src/anatomy/animations/index.ts` | ~60 | 🟢 合规 | **动画模块总控与注册表**：`ANIMATION_PRESETS` 与 `evaluateAnimationPose` 分发器 |
 | `src/anatomy/animations/types.ts` | ~45 | 🟢 合规 | 动画标识 `AnimationId`、元数据 `AnimationMeta` 与骨骼缓存接口 |
 | `src/anatomy/animations/mathHelpers.ts` | ~320 | 🟢 合规 | 刚体矩阵、正交基底构建、脊柱/肩带及关节肢体解析辅助函数 |
-| `src/anatomy/animations/run.ts` | ~180 | 🟢 合规 | 奔跑周期步态动画（`run`）与肩肱节律 |
+| `src/anatomy/animations/run.ts` | ~195 | 🟢 合规 | 奔跑周期步态动画（`run`，含腾空浮空期、高抬膝驱动、深后折叠与屈肘摆臂） |
+| `src/anatomy/animations/walk.ts` | ~185 | 🟢 合规 | 行走周期步态动画（`walk`，含双支撑过渡与直立躯干自然摆臂） |
 | `src/anatomy/animations/tripleSpinKick.ts` | ~130 | 🟢 合规 | 三段升空回旋高踢（右高踢→左回旋高踢→双腿张开回旋踢，`tripleSpinKick`） |
 | `src/anatomy/animations/aerialSplitJump.ts` | ~100 | 🟢 合规 | 离地腾空 180° 一字马劈叉跳跃（`aerialSplitJump`） |
 | `src/anatomy/animations/airSplitDescent.ts` | ~105 | 🟢 合规 | 空中 180° 劈叉起手并随下落逐渐并拢双腿（`airSplitDescent`） |
@@ -227,6 +228,7 @@
 | `research/anatomy/README.md` | 解剖系统研发背景与 Z-Anatomy 资料整合说明 |
 | `research/anatomy/z-anatomy-metrics.json` | Z-Anatomy 0% 基础体型 3D 肌肉与骨骼度量指标数据表 |
 | `research/ImageReference/` | 人体肩膀、腿部、体型艺术化参考图像集 |
+| `research/*.glb` | 多档位体型（0%/15%/45%/100%）三维人体参考网格（GLB） |
 | `tests/fixtures/body-weight-reference.json` | 体成分质量漂移基准数据网格（供 `npm test` 校验） |
 
 ---
@@ -250,7 +252,7 @@
   - `src/anatomy/fascia.ts` (655 行)
   - `src/anatomy/webgpuSoftBodyShader.ts` (686 行)
   - `src/anatomy/skinSwingHeatmap.ts` (646 行)
-  - `src/anatomy/skinPresets.ts` (601 行)
+  - `src/anatomy/skinPresets.ts` (640 行)
   - `src/anatomy/skinMeshVertexBindings.ts` (557 行)
   - `src/components/ControlDockSwing.tsx` (546 行)
   - `src/hooks/useAnatomyEditorState.ts` (546 行)

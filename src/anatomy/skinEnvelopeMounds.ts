@@ -59,75 +59,76 @@ export function evalEnvelopeShapeParams(
 ): EnvelopeMoundParams {
   const syn = evalHundredSynergyWeight(bodyFat, muscleMass);
 
-  // Glute lobes: tall, smoothly blended into lumbar spine & upper hamstrings (avoid tight rear sphere bump)
-  const gluteX = 0.062 + (sf.pelvisScaleX - 1.0) * 0.028 + Math.min(fatExtra, 2.2) * 0.016;
+  // Glute lobes: compact anatomical height ending crisply at the subgluteal fold (~0.81m),
+  // protruding behind the 100% hips ring (-0.156m) to ~ -0.166m with smooth lumbar transition.
+  const gluteX = 0.068 + (sf.pelvisScaleX - 1.0) * 0.028 + Math.min(fatExtra, 2.2) * 0.016;
   const gluteY =
     hipY +
-    0.016 -
-    Math.min(fatExtra, 2.4) * 0.005 +
+    0.036 -
+    Math.min(fatExtra, 2.4) * 0.003 +
     evalProgressBlend(bodyFat, [
       [0.10, 0],
-      [1.0, 0.003],
+      [1.0, -0.002],
       [1.50, 0],
     ]) +
     evalProgressBlend(muscleMass, [
       [0.10, 0],
-      [1.0, 0.003],
+      [1.0, 0.002],
       [1.50, 0],
     ]);
   const gluteRx =
-    0.064 +
+    0.066 +
     (sf.pelvisScaleX - 1.0) * 0.024 +
     0.010 * f +
-    fatExtra * 0.017 +
+    fatExtra * 0.016 +
     musShift * 0.010 +
     evalProgressBlend(muscleMass, [
       [0.10, 0],
-      [1.0, 0.013],
+      [1.0, 0.012],
       [1.50, 0],
     ]);
   const gluteRy =
-    0.082 +
-    0.011 * f +
-    fatExtra * 0.014 +
-    musShift * 0.012 +
+    0.098 +
+    0.006 * f +
+    fatExtra * 0.005 +
+    musShift * 0.004 +
     evalProgressBlend(bodyFat, [
       [0.10, 0],
-      [1.0, 0.024],
-      [1.50, 0],
+      [1.0, 0.011],
+      [1.50, 0.008],
     ]) +
     evalProgressBlend(muscleMass, [
       [0.10, 0],
-      [1.0, 0.018],
-      [1.50, 0],
+      [1.0, 0.006],
+      [1.50, 0.006],
     ]);
   const gluteRz =
-    0.058 +
-    0.020 * f +
-    fatExtra * 0.026 +
-    musShift * 0.018 +
+    0.052 +
+    0.008 * f +
+    fatExtra * 0.012 +
+    musShift * 0.009 +
     evalProgressBlend(bodyFat, [
       [0.10, 0],
-      [1.0, -0.015],
+      [1.0, -0.005],
       [1.50, 0],
     ]);
   const gluteCenterZ =
     getSliceCenterZ(gluteY) -
-    (0.048 +
-      0.015 * f +
-      fatExtra * 0.017 +
-      musShift * 0.010 +
+    (0.028 +
+      0.008 * f +
+      fatExtra * 0.010 +
+      musShift * 0.006 +
       evalProgressBlend(bodyFat, [
         [0.10, 0],
-        [1.0, -0.014],
+        [1.0, -0.002],
         [1.50, 0],
       ]));
   const kGluteTorso =
-    0.032 +
-    Math.min(fatExtra, 2.2) * 0.020 +
+    0.038 +
+    Math.min(fatExtra, 2.2) * 0.016 +
     evalProgressBlend(Math.max(bodyFat, muscleMass), [
       [0.10, 0],
-      [1.0, 0.030],
+      [1.0, 0.016],
       [1.50, 0],
     ]);
 
@@ -135,14 +136,14 @@ export function evalEnvelopeShapeParams(
   const cleftDepth = 0.015 + 0.0035 * Math.max(0, f - 0.62) + Math.min(fatExtra, 2.2) * 0.0045;
   const spineHalfW = 0.032 + Math.min(fatExtra, 2.2) * 0.008;
   const spineDepth = 0.0065 + Math.min(fatExtra, 2.2) * 0.0035;
-  const infraGluteY = gluteY - gluteRy * 0.80;
-  const infraGluteHalfH = 0.022 + Math.min(fatExtra, 2.2) * 0.007;
+  const infraGluteY = gluteY - gluteRy * 0.86;
+  const infraGluteHalfH = 0.018 + Math.min(fatExtra, 2.2) * 0.005;
   const infraGluteDepth =
-    0.007 +
-    Math.min(fatExtra, 2.2) * 0.005 +
+    0.0028 +
+    Math.min(fatExtra, 2.2) * 0.0022 +
     evalProgressBlend(bodyFat, [
       [0.10, 0],
-      [1.0, -0.0050],
+      [1.0, -0.0018],
       [1.50, 0],
     ]);
 

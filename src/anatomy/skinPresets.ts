@@ -168,7 +168,7 @@ export function createDefaultSkinBranches(
   ]);
   const armProxFat = fatExtra * (1.0 - armHighFatT * 0.16);
   const armTricepsFat = fatExtra * (1.0 + armHighFatT * 0.15);
-  const armElbowFat = fatExtra * (1.0 - armHighFatT * 0.14);
+  const armElbowFat = fatExtra * (1.0 - armHighFatT * 0.08);
   const armForearmFat = fatExtra * (1.0 - armHighFatT * 0.34);
 
   const bellyDiagBoost = 1.0 + armHighFatT * 0.09;
@@ -372,29 +372,55 @@ export function createDefaultSkinBranches(
       ],
     },
     {
+      id: 'lowerUpperArm_L',
+      label: 'Left Distal Upper Arm',
+      center: [0.236 + getArmAxisOffsetX(1.145, frame), 1.145, -0.026 - armHighFatT * 0.003],
+      axis: [0.258, -0.966, 0],
+      frontRef: [0, 0, 1],
+      radii: [
+        (0.040 + 0.008 * f + 0.010 * mBase + 0.012 * armProxFat + (0.006 + 0.007 * mRelief) * musShift) * skLimbR,
+        (0.042 + 0.008 * f + 0.010 * mBase + 0.014 * armTricepsFat + (0.006 + 0.007 * mRelief) * musShift) * skLimbR,
+        (0.032 + 0.005 * f + 0.006 * mBase + 0.010 * armProxFat + 0.007 * musShift) * skLimbR,
+        (0.036 + 0.006 * f + 0.007 * mBase + 0.012 * armProxFat + 0.009 * musShift) * skLimbR,
+      ],
+    },
+    {
       id: 'elbow_L',
       label: 'Left Elbow',
       center: [0.252 + getArmAxisOffsetX(1.088, frame), 1.088, -0.028],
       axis: [0.23, -0.96, 0.14],
       frontRef: [0, 0, 1],
       radii: [
-        (0.040 + 0.010 * f + 0.010 * mBase + 0.017 * armElbowFat + 0.010 * musShift) * skLimbR,
-        (0.041 + 0.010 * f + 0.010 * mBase + 0.020 * armElbowFat + 0.010 * musShift) * skLimbR,
-        (0.036 + 0.007 * f + 0.008 * mBase + 0.011 * armElbowFat + 0.008 * musShift) * skLimbR,
-        (0.038 + 0.009 * f + 0.009 * mBase + 0.019 * armElbowFat + 0.010 * musShift) * skLimbR,
+        (0.036 + 0.007 * f + 0.007 * mBase + 0.012 * armElbowFat + 0.007 * musShift) * skLimbR,
+        (0.037 + 0.007 * f + 0.007 * mBase + 0.014 * armElbowFat + 0.007 * musShift) * skLimbR,
+        (0.034 + 0.006 * f + 0.006 * mBase + 0.009 * armElbowFat + 0.006 * musShift) * skLimbR,
+        (0.036 + 0.007 * f + 0.007 * mBase + 0.012 * armElbowFat + 0.007 * musShift) * skLimbR,
+      ],
+    },
+    {
+      id: 'brachioradialis_L',
+      label: 'Left Proximal Forearm Flare',
+      center: [0.266 + getArmAxisOffsetX(1.035, frame), 1.035, -0.018],
+      axis: [0.22, -0.96, 0.16],
+      frontRef: [0, 0, 1],
+      radii: [
+        (0.037 + 0.007 * f + 0.009 * mBase + 0.011 * armForearmFat + (0.006 + 0.006 * mRelief) * musShift) * skLimbR,
+        (0.039 + 0.007 * f + 0.009 * mBase + 0.012 * armForearmFat + (0.006 + 0.006 * mRelief) * musShift) * skLimbR,
+        (0.034 + 0.006 * f + 0.007 * mBase + 0.008 * armForearmFat + 0.008 * musShift) * skLimbR,
+        (0.041 + 0.008 * f + 0.010 * mBase + 0.012 * armForearmFat + 0.011 * musShift) * skLimbR,
       ],
     },
     {
       id: 'forearm_L',
-      label: 'Left Forearm',
-      center: [0.278 + getArmAxisOffsetX(0.972, frame), 0.972, -0.010],
+      label: 'Left Mid Forearm',
+      center: [0.280 + getArmAxisOffsetX(0.960, frame), 0.960, -0.008],
       axis: [0.22, -0.96, 0.16],
       frontRef: [0, 0, 1],
       radii: [
-        (0.038 + 0.008 * f + 0.012 * mBase + 0.013 * armForearmFat + (0.008 + 0.008 * mRelief) * musShift) * skLimbR,
-        (0.040 + 0.008 * f + 0.012 * mBase + 0.015 * armForearmFat + (0.008 + 0.008 * mRelief) * musShift) * skLimbR,
-        (0.036 + 0.007 * f + 0.010 * mBase + 0.009 * armForearmFat + 0.012 * musShift) * skLimbR,
-        (0.040 + 0.008 * f + 0.012 * mBase + 0.014 * armForearmFat + 0.014 * musShift) * skLimbR,
+        (0.033 + 0.006 * f + 0.008 * mBase + 0.009 * armForearmFat + (0.005 + 0.005 * mRelief) * musShift) * skLimbR,
+        (0.035 + 0.006 * f + 0.008 * mBase + 0.010 * armForearmFat + (0.005 + 0.005 * mRelief) * musShift) * skLimbR,
+        (0.031 + 0.005 * f + 0.007 * mBase + 0.007 * armForearmFat + 0.007 * musShift) * skLimbR,
+        (0.035 + 0.006 * f + 0.008 * mBase + 0.010 * armForearmFat + 0.009 * musShift) * skLimbR,
       ],
     },
     {
@@ -404,10 +430,10 @@ export function createDefaultSkinBranches(
       axis: [0.22, -0.96, 0.16],
       frontRef: [0, 0, 1],
       radii: [
-        (0.028 + 0.006 * f + 0.008 * mBase + 0.008 * armForearmFat + 0.007 * musShift) * skLimbR,
-        (0.029 + 0.006 * f + 0.008 * mBase + 0.008 * armForearmFat + 0.007 * musShift) * skLimbR,
-        (0.030 + 0.006 * f + 0.007 * mBase + 0.007 * armForearmFat + 0.007 * musShift) * skLimbR,
-        (0.032 + 0.006 * f + 0.007 * mBase + 0.008 * armForearmFat + 0.007 * musShift) * skLimbR,
+        (0.027 + 0.005 * f + 0.006 * mBase + 0.007 * armForearmFat + 0.005 * musShift) * skLimbR,
+        (0.028 + 0.005 * f + 0.006 * mBase + 0.007 * armForearmFat + 0.005 * musShift) * skLimbR,
+        (0.029 + 0.005 * f + 0.006 * mBase + 0.006 * armForearmFat + 0.006 * musShift) * skLimbR,
+        (0.031 + 0.005 * f + 0.006 * mBase + 0.007 * armForearmFat + 0.006 * musShift) * skLimbR,
       ],
     },
     {
@@ -417,10 +443,10 @@ export function createDefaultSkinBranches(
       axis: [0.22, -0.96, 0.16],
       frontRef: [0, 0, 1],
       radii: [
-        (0.023 + 0.004 * f + 0.004 * mBase + 0.004 * armForearmFat + 0.003 * musShift) * skLimbR,
-        (0.023 + 0.004 * f + 0.004 * mBase + 0.004 * armForearmFat + 0.003 * musShift) * skLimbR,
-        (0.027 + 0.004 * f + 0.004 * mBase + 0.004 * armForearmFat + 0.003 * musShift) * skLimbR,
-        (0.027 + 0.004 * f + 0.004 * mBase + 0.004 * armForearmFat + 0.003 * musShift) * skLimbR,
+        (0.022 + 0.004 * f + 0.004 * mBase + 0.004 * armForearmFat + 0.003 * musShift) * skLimbR,
+        (0.022 + 0.004 * f + 0.004 * mBase + 0.004 * armForearmFat + 0.003 * musShift) * skLimbR,
+        (0.026 + 0.004 * f + 0.004 * mBase + 0.004 * armForearmFat + 0.003 * musShift) * skLimbR,
+        (0.026 + 0.004 * f + 0.004 * mBase + 0.004 * armForearmFat + 0.003 * musShift) * skLimbR,
       ],
       isCutoff: true,
     },
@@ -439,6 +465,19 @@ export function createDefaultSkinBranches(
         (0.082 + 0.026 * f + 0.014 * mBase + 0.042 * fatExtra + 0.016 * musShift) * skLimbR,
         (0.056 + 0.010 * f + 0.006 * mBase + 0.016 * fatExtra + 0.008 * musShift) * skLimbR,
         (0.054 + 0.009 * f + 0.009 * mBase + 0.011 * fatExtra + 0.012 * musShift) * skLimbR,
+      ],
+    },
+    {
+      id: 'subGlute_L',
+      label: 'Left Sub-Gluteal Transition',
+      center: [0.093 + getLegAxisOffsetX(0.818, frame) * 0.95, 0.818, -0.008],
+      axis: [-0.025, -1, 0],
+      frontRef: [0, 0, 1],
+      radii: [
+        (0.064 + 0.024 * f + 0.014 * mBase + 0.035 * fatExtra + 0.015 * musShift) * skLimbR,
+        (0.077 + 0.025 * f + 0.016 * mBase + 0.039 * fatExtra + 0.016 * musShift) * skLimbR,
+        (0.059 + 0.012 * f + 0.008 * mBase + 0.020 * fatExtra + 0.010 * musShift) * skLimbR,
+        (0.054 + 0.010 * f + 0.010 * mBase + 0.014 * fatExtra + 0.015 * musShift) * skLimbR,
       ],
     },
     {
