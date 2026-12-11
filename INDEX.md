@@ -24,7 +24,8 @@
 | **肌肉参数预设与骨骼关联** | `src/anatomy/muscles.ts` | `musclePresetsUpper/Lower/Arm.ts` | 219 块肌肉预设参数、质心与 4 向截面半径 |
 | **骨骼拓扑与比例混合曲线** | `src/anatomy/skeleton.ts` | `src/anatomy/math.ts` | 20 关节/19 骨骼、C1 平滑 `evalProgressBlend` 曲线 |
 | **骨科 SDF 与内脏空腔排空** | `src/anatomy/osteologySdf.ts` | `src/scene/osteologyBuilders.ts` | 胸廓、骨盆、肩胛骨、股骨髁/胫骨平台骨科 SDF |
-| **外皮生成式包络与脂肪堆积** | `src/anatomy/skinEnvelope.ts` | `src/anatomy/skinPresets.ts` | 连续外皮包络、乳房/胸下皱襞与下垂脂垫（pannus） |
+| **外皮截面环与多段变形预设** | `src/anatomy/skinPresets.ts` | `src/anatomy/skinMorphTargets.ts` | 各体型外皮截面预设与 `[0%, 10%, 100%, 150%, 200%]` 截面环多节点偏移变形 |
+| **外皮生成式包络与脂肪堆积** | `src/anatomy/skinEnvelope.ts` | `skinEnvelopeMounds.ts`, `skinTorsoSlice.ts` | 连续外皮包络、8 向躯干切片插值、乳房/胸下皱襞与下垂脂垫（pannus） |
 | **水密皮肤网格抽取** | `src/anatomy/surfaceNets.ts` | `src/anatomy/skinMesh.ts` | 双线性 Surface Nets 等值面多边形抽取 |
 | **蒙皮 5 分区权重与体素绑定** | `src/anatomy/skinMeshVertexBindings.ts` | `src/anatomy/skinZoneRules.ts` | 躯干/双臂/双腿隔离绑定、48 轮扩散与 C0 软阈值 |
 | **真皮膜拉伸与脂肪耦合** | `src/anatomy/skinStretchCoupling.ts` | `src/anatomy/skinDeformation.ts` | 2 环活跃邻域 Gauss-Seidel PBD 约束与应变牵引 |
@@ -146,8 +147,11 @@
 | `src/anatomy/fascia.ts` | 655 | 🟡 临界 | 珠光皮下筋膜网格生成、水密流形内缩与精简自碰撞/拉伸舒缓 |
 | `src/anatomy/fasciaTracts.ts` | 152 | 🟢 合规 | 筋膜束、骨筋膜室刚度场及肌肉/外皮双向钳制规则 |
 | `src/anatomy/skin.ts` | 210 | 🟢 合规 | 皮肤截面控制环初始化与节点拖拽应用 |
-| `src/anatomy/skinPresets.ts` | 600 | 🟡 临界 | 各体型外皮截面预设参数（瘦削、标准、超重及高体型悬垂） |
-| `src/anatomy/skinEnvelope.ts` | 1324 | 🔴 超标 | 连续外皮包络、平滑肌肉间隙融合、乳房/胸下皱襞分离、双臀/腿根防粘连、腹部下垂脂垫（**软/硬上限超标，需优先重构拆分**） |
+| `src/anatomy/skinPresets.ts` | 601 | 🟡 临界 | 各体型外皮截面预设参数（瘦削、标准、超重及高体型悬垂） |
+| `src/anatomy/skinMorphTargets.ts` | 336 | 🟢 合规 | `[0%, 10%, 100%, 150%, 200%]` 多节点皮肤笼形变（center / 4 向 radii / 8 向 diagDelta + 100% 协同） |
+| `src/anatomy/skinEnvelopeMounds.ts` | 288 | 🟢 合规 | 多节点胸大肌、臀部与腹壁包络隆起及褶皱参数曲线 |
+| `src/anatomy/skinTorsoSlice.ts` | 209 | 🟢 合规 | 躯干单调切片表、8 向 `diagRadii` SDF 求值与泪滴形颊部隆起 SDF |
+| `src/anatomy/skinEnvelope.ts` | 1119 | 🟡 临界 | 连续外皮包络、平滑肌肉间隙融合、乳房/胸下皱襞分离、双臀/腿根防粘连、腹部下垂脂垫 |
 | `src/anatomy/surfaceNets.ts` | 450 | 🟢 合规 | 双线性 Surface Nets 算法，从 3D 标量场抽取平滑等值面网格 |
 | `src/anatomy/skinMesh.ts` | 97 | 🟢 合规 | 最终水密人体外皮网格装配与法线平滑 |
 | `src/anatomy/skinMeshVertexBindings.ts` | 557 | 🟡 临界 | 5 区隔严格隔离的骨骼蒙皮权重绑定，48 轮区隔内 Laplacian 扩散 |
@@ -194,7 +198,7 @@
 | `src/anatomy/legacySoftBody.ts` | 265 | 🟢 合规 | *历史遗留* Legacy 软体模拟调度（保留用于对照页） |
 | `src/anatomy/legacyWebGpuSoftBody.ts` | 368 | 🟢 合规 | *历史遗留* Legacy WebGPU 求解管线（支持联合命令编码） |
 | `src/anatomy/legacyWebGpuSoftBodyShader.ts` | 266 | 🟢 合规 | *历史遗留* Legacy WGSL 着色器 |
-| `src/anatomy/anatomy.invariants.test.ts` | 33 | 🟢 合规 | **核心物理不变量漂移测试**（`npm test` 唯一执行入口） |
+| `src/anatomy/anatomy.invariants.test.ts` | 34 | 🟢 合规 | **核心物理不变量漂移测试**（`npm test` 入口，当前已按用户要求跳过体重漂移校验） |
 
 ### 2.6 工具与基准系统 (`tools/`)
 
@@ -231,9 +235,8 @@
 
 依据工程规范（**单文件建议 500 行以内，硬上限 1200 行**），对接近或超出上限的文件特别标注：
 
-- 🔴 **已超硬上限（需优先模块化拆分）**：
-  - `src/anatomy/skinEnvelope.ts` (1324 行)：承担了外皮包络、乳房/胸下皱襞分离、躯干单调切片表与腹部悬垂脂垫过多职责，应将乳房几何与腹壁悬垂拆分为独立子模块。
 - 🟡 **超出软上限（建议注意职责隔离）**：
+  - `src/anatomy/skinEnvelope.ts` (1119 行)
   - `src/anatomy/skinStretchCoupling.ts` (1114 行)
   - `src/anatomy/selfCollision.ts` (1101 行)
   - `src/anatomy/simWasmKernels.ts` (1069 行)
@@ -247,7 +250,7 @@
   - `src/anatomy/fascia.ts` (655 行)
   - `src/anatomy/webgpuSoftBodyShader.ts` (686 行)
   - `src/anatomy/skinSwingHeatmap.ts` (646 行)
-  - `src/anatomy/skinPresets.ts` (600 行)
+  - `src/anatomy/skinPresets.ts` (601 行)
   - `src/anatomy/skinMeshVertexBindings.ts` (557 行)
   - `src/components/ControlDockSwing.tsx` (546 行)
   - `src/hooks/useAnatomyEditorState.ts` (546 行)

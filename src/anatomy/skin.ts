@@ -18,7 +18,7 @@ import {
   mapBodyFatToFactor,
   mapMuscleMassToDelta,
 } from './skeleton';
-import { evalWaistFatFrontDelta } from './skinPresets';
+import { evalWaistFatFrontDelta, evalWaistMuscleFrontDelta } from './skinPresets';
 import type {
   MuscleDef,
   SkinBranch,
@@ -79,10 +79,7 @@ export function inferAnatomyParams(
   const torso = skinBranches.find((b) => b.id === 'skin_torso') ?? skinBranches[0];
   const waist = torso?.rings.find((r) => r.id === 'waist');
   if (waist) {
-    const mDelta = mapMuscleMassToDelta(muscleMass);
-    const mBase = Math.min(1.0, mDelta);
-    const musShift = Math.max(0, mDelta - 1.0);
-    const rem = waist.radii[0] - 0.058 - 0.011 * mBase - 0.024 * musShift;
+    const rem = waist.radii[0] - 0.058 - evalWaistMuscleFrontDelta(muscleMass);
     bodyFat = invertMonotonicProgress(rem, evalWaistFatFrontDelta);
   }
 

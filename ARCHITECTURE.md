@@ -97,8 +97,8 @@
   - 定义全身 219 块肌肉几何；基于双四元数（DQS）进行骨骼形变，结合肌肉激活程度计算主动向心收缩发力与膨起；多点骨科滑移推斥防止肌肉穿透骨骼（GPU 优先计算，CPU 保留完整回退路径）。
 - **皮下筋膜系统** (`fascia.ts`, `fasciaTracts.ts`)：
   - 基于包络外皮流形平滑内缩生成的珠光色水密筋膜网格；通过各解剖分区刚度场在肌肉与外皮之间维持严密的层级间距（`肌肉 < 筋膜 < 外皮`），并对深层折痕执行自碰撞舒缓。
-- **皮肤、脂肪场与体素化** (`skinEnvelope.ts`, `surfaceNets.ts`, `skin.ts`, `skinPresets.ts`, `skinMesh.ts`, `skinMeshVertexBindings.ts`, `skinZoneRules.ts`, `skinVoxelBinding.ts`, `skinBindingSmoothing.ts`, `voxelizer.ts`, `fatDistribution.ts`)：
-  - 基于 Surface Nets 的连续包络与解剖细节混合外皮，针对高体脂塑造自然的腹部悬垂脂垫（pannus）、三头肌后侧脂肪堆积与独立双侧胸部乳房体积（胸骨中线粘连凹槽与胸下皱襞）。
+- **皮肤、脂肪场与体素化** (`skinEnvelope.ts`, `skinEnvelopeMounds.ts`, `skinTorsoSlice.ts`, `skinMorphTargets.ts`, `surfaceNets.ts`, `skin.ts`, `skinPresets.ts`, `skinMesh.ts`, `skinMeshVertexBindings.ts`, `skinZoneRules.ts`, `skinVoxelBinding.ts`, `skinBindingSmoothing.ts`, `voxelizer.ts`, `fatDistribution.ts`)：
+  - 基于 Surface Nets 的连续包络、多节点皮肤笼（`0% / 10% / 100% / 150% / 200%` 截面环缩放 + 8 向 `diagRadii` 躯干切片）与解剖细节混合外皮，针对 100% 强壮体型与高体脂分别塑造匀称胸腹衔接、臀腿曲线、腹部悬垂脂垫（pannus）、三头肌后侧脂肪堆积与独立双侧胸部体积（胸骨中线粘连凹槽与胸下皱襞）。
   - **5 个独立解剖区隔**（躯干、左右臂、左右腿）严格隔离蒙皮权重与体素绑定；经 48 轮区隔内 Laplacian 扩散与 C0 软阈值修剪，彻底根除关节过度弯曲时的撕裂跳变。
 - **软组织求解器、WASM 内核与 GPU 统一计算管线** (`softBody.ts`, `xpbdFatSolver.ts`, `softBodyTopology.ts`, `skinStretchCoupling.ts`, `skinSwingHeatmap.ts`, `selfCollision.ts`, `gluteThighContact.ts`, `wasmEmit.ts`, `simWasmKernels.ts`, `simWasmFatKernels.ts`, `simWasmMeshKernels.ts`, `simWasmMuscleKernel.ts`, `webgpuDevice.ts`, `webgpuMuscleSim.ts`, `webgpuSkinDeform.ts`, `webgpuSoftBody.ts`, `legacyWebGpuSoftBody.ts`, `webgpuFramePipeline.ts`, `animations/`, `staticPoses.ts`)：
   - 核心求解器采用 `CUBE2` 四面体/晶格拓扑（每个体素立方体 2 个中心对角四面体）与扩展位置动力学（XPBD），默认耦合度 `0.80`（正向增强锚点刚度并收敛位移上限）、平滑加速度限幅（`20 / 30 / 20 m/s²`）与渐进式胶原牵拉软膝上限（超出 `75%` 局部上限平滑饱和，硬上限 `88mm`）；所有 12 项扩展晃动参数均通过 `resolveFatSwingTuning` 实时同步至 CPU WASM/JS 与 WebGPU（160B `Params` Uniform）路径，`skinSwingHeatmap.ts` 提供零堆分配顶点热力图着色（复用既有 WebGPU 回读与 `skinColorAttr`）。CPU 路径采用融合双半步隐式欧拉积分、3 轮 Jacobi 约束迭代（按整帧 `dt` 折算速度回写；紧致 24B 边 / 40B 四面体布局）、活跃边压缩 Gauss-Seidel PBD 真皮膜拉伸（皮肤前/后各 6 轮、筋膜后置 2 轮）与 2 帧步幅的皮肤-脂肪应变牵引。
@@ -175,14 +175,13 @@
    - 本地基于 Playwright 的无头截屏诊断工具，自动加载 `/visual.html` 与主界面，输出各组织图层对照截图至 `.playwright-cli/`。
 
 5. **物理体成分漂移隔离网 (`tests/fixtures/body-weight-reference.json`, `src/anatomy/anatomy.invariants.test.ts`)**
-   - 执行 `npm test`：对网格各体型网格点进行体成分（骨骼/肌肉/脂肪）质量积分校验，漂移容差严格锁定在 8% 以内。
-   - 保护解剖形变算法调整时不发生物理质量失真漂移。
+   - 执行 `npm test`：包含各体型网格点体成分（骨骼/肌肉/脂肪）质量积分校验逻辑；当前按用户要求使用 `test.skip` 禁用体重漂移校验以便自由雕琢体型预设。
 
 ---
 
 ## 五、规范与边界守则 (Engineering Invariants)
 
-1. **单文件行数软上限**：核心代码库提倡模块细分，单文件建议控制在 500 行以内，绝对硬上限为 1200 行；超过上限的大型历史文件（如 `skinEnvelope.ts`）应优先拆分提取独立子模块。
+1. **单文件行数软上限**：核心代码库提倡模块细分，单文件建议控制在 500 行以内，绝对硬上限为 1200 行；接近或超过上限的大型文件应优先拆分提取独立子模块。
 2. **零堆分配热路径**：`src/scene/viewportFrameStep.ts` 及各物理求解子循环严禁在单帧步进内分配临时数组或对象，一律通过预分配的 Scratch 缓冲原地更新。
 3. **测试约束**：遵照 `AGENTS.md` 规定，不随意编写非必要的单元测试，唯一维护的测试集为 `npm test` 对应的物理质量不变量网（`anatomy.invariants.test.ts`）。
 4. **文档同步**：代码结构或导出新增时，务必保持 `ARCHITECTURE.md`（系统宏观架构）与 `INDEX.md`（代码全景索引表）以及 `docs/` 下的指南实时同步。

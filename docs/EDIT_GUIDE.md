@@ -26,8 +26,8 @@ header banner that repeats this routing.
 | Progress-blended scaling math | `src/anatomy/math.ts` | `skeleton.ts` |
 | Skeleton joints and bones | `src/anatomy/skeleton.ts` | `osteologySdf.ts` |
 | Osteology (bone/knee) SDF and visceral core | `src/anatomy/osteologySdf.ts` | `skeleton.ts` |
-| Outer skin cage ring presets & high-% scaling | `src/anatomy/skinPresets.ts` | `skinEnvelope.ts` |
-| Skin envelope, chest separation & muscle clearance | `src/anatomy/skinEnvelope.ts` | `skinMesh.ts` |
+| Outer skin cage ring presets & multi-stop morph targets | `src/anatomy/skinPresets.ts`, `src/anatomy/skinMorphTargets.ts` | `skinEnvelope.ts` |
+| Skin envelope, torso 8-way slices, chest/glute mounds | `src/anatomy/skinEnvelope.ts`, `skinEnvelopeMounds.ts`, `skinTorsoSlice.ts` | `skinMesh.ts` |
 | Final skinned mesh assembly | `src/anatomy/skinMesh.ts` | `skinEnvelope.ts` |
 | Skin bone binding per vertex | `src/anatomy/skinMeshVertexBindings.ts` | `skinZoneRules.ts` |
 | Skin 5-region compartment rules (torso/arms/legs) | `src/anatomy/skinZoneRules.ts` | `skinMeshVertexBindings.ts` |

@@ -12,7 +12,14 @@ import {
   mapBodyFatToFactor,
   mapMuscleMassToDelta,
 } from './skeleton';
+import {
+  applySkinRingMorphTargets,
+  evalWaistFatFrontDelta,
+  evalWaistMuscleFrontDelta,
+} from './skinMorphTargets';
 import type { SkinBranch, SkinRing } from './types';
+
+export { evalWaistFatFrontDelta, evalWaistMuscleFrontDelta };
 
 function mirrorRings(rings: SkinRing[]): SkinRing[] {
   return rings.map((r) => ({
@@ -52,18 +59,7 @@ function withDiagRing(
   };
 }
 
-/**
- * Shared progress-blended waist anterior fat radius helper (used by both skinPresets and inferAnatomyParams).
- */
-export function evalWaistFatFrontDelta(bodyFat: number): number {
-  return evalProgressBlend(bodyFat, [
-    [0.0, 0.044 * 0.62],
-    [0.10, 0.044],
-    [1.0, 0.044 * 2.062 + 0.056 * 1.062],
-    [1.50, 0.044 * 2.652 + 0.054 * 1.652],
-    [2.0, 0.044 * 3.242 + 0.049 * 2.242],
-  ]);
-}
+// Multi-stop waist front deltas are defined in skinMorphTargets.ts and re-exported above.
 
 /**
  * Anatomically proportioned outer skin envelope rings calibrated to Z-Anatomy at 0%
@@ -124,6 +120,7 @@ export function createDefaultSkinBranches(
     [2.0, 0.025 * 3.242 + 0.054 * 2.242],
   ]);
   const waistFrontAdd = evalWaistFatFrontDelta(bf);
+  const waistMusFrontAdd = evalWaistMuscleFrontDelta(muscleMass);
   const waistSideAdd = evalProgressBlend(bf, [
     [0.0, 0.023 * 0.62],
     [0.10, 0.023],
@@ -229,7 +226,7 @@ export function createDefaultSkinBranches(
         axis: [0, 1, 0],
         frontRef: [0, 0, 1],
         radii: [
-          0.058 + waistFrontAdd + 0.011 * mBase + 0.024 * musShift,
+          0.058 + waistFrontAdd + waistMusFrontAdd,
           0.076 + 0.026 * f + 0.015 * mBase + 0.032 * fatExtra + 0.020 * musShift,
           0.110 + waistSideAdd + 0.012 * mBase + 0.022 * musShift,
           0.110 + waistSideAdd + 0.012 * mBase + 0.022 * musShift,
@@ -538,6 +535,10 @@ export function createDefaultSkinBranches(
     },
   ];
 
+  torso.rings = torso.rings.map((r) => applySkinRingMorphTargets(r, bf, muscleMass, 1.0));
+  const morphedArmLRings = armLRings.map((r) => applySkinRingMorphTargets(r, bf, muscleMass, skLimbR));
+  const morphedLegLRings = legLRings.map((r) => applySkinRingMorphTargets(r, bf, muscleMass, skLimbR));
+
   if (Math.abs(frameDelta) > 1e-4) {
     for (const r of torso.rings) {
       const isNeck = r.id === 'neckBase' || r.id === 'neckCut';
@@ -563,7 +564,7 @@ export function createDefaultSkinBranches(
     mirrorId: 'skin_arm_R',
     capStart: true,
     capEnd: true,
-    rings: armLRings,
+    rings: morphedArmLRings,
   };
 
   const armR: SkinBranch = {
@@ -573,7 +574,7 @@ export function createDefaultSkinBranches(
     mirrorId: 'skin_arm_L',
     capStart: true,
     capEnd: true,
-    rings: mirrorRings(armLRings),
+    rings: mirrorRings(morphedArmLRings),
   };
 
   const legL: SkinBranch = {
@@ -583,7 +584,7 @@ export function createDefaultSkinBranches(
     mirrorId: 'skin_leg_R',
     capStart: true,
     capEnd: true,
-    rings: legLRings,
+    rings: morphedLegLRings,
   };
 
   const legR: SkinBranch = {
@@ -593,7 +594,7 @@ export function createDefaultSkinBranches(
     mirrorId: 'skin_leg_L',
     capStart: true,
     capEnd: true,
-    rings: mirrorRings(legLRings),
+    rings: mirrorRings(morphedLegLRings),
   };
 
   return [torso, armL, armR, legL, legR];

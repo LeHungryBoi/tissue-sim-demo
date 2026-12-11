@@ -19,7 +19,8 @@ interface FixtureCell {
   totalKg: number;
 }
 
-test('body weight stays within the recorded drift fence at every grid cell', () => {
+// Disabled per user request: body shape / skin cage tuning intentionally overrides fixed body-weight baselines.
+test.skip('body weight stays within the recorded drift fence at every grid cell', () => {
   const fixture = JSON.parse(readFileSync(fixturePath, 'utf8')) as { grid: number[]; cells: FixtureCell[] };
   assert.equal(fixture.cells.length, fixture.grid.length ** 2);
   for (const cell of fixture.cells) {
