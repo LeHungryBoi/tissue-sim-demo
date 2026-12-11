@@ -53,8 +53,9 @@ export const Viewport3D = forwardRef<ViewportHandle, Viewport3DProps>(function V
       sr.pokePhase = phase;
       resetFatSimBuffers(sr.simBuffers);
       resetMuscleSimBuffers(sr.muscleSimBuffers);
-      sr.tissueSettling = false;
-      sr.wasSimActive = false;
+      sr.lastPoseCheckKey = '';
+      sr.poseCheckSettleFrames = 10;
+      sr.tissueSettling = true;
       sr.requestRender();
     },
     settleStaticPose: () => {

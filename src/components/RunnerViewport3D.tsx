@@ -1,5 +1,10 @@
 import { forwardRef, useImperativeHandle, useRef, useState } from 'react';
-import type { ActivePokeInput, Vec3 } from '../anatomy';
+import {
+  resetFatSimBuffers,
+  resetMuscleSimBuffers,
+  type ActivePokeInput,
+  type Vec3,
+} from '../anatomy';
 import { updateBrushGizmoForRuntime } from '../scene';
 import { useViewportSceneMount } from './useViewportSceneMount';
 import { useViewportSyncEffects } from './useViewportSyncEffects';
@@ -28,6 +33,18 @@ export const RunnerViewport3D = forwardRef<ViewportHandle, Viewport3DProps>(func
     },
     stepZoom: (dir) => {
       sceneRefs.current?.controls.stepZoom(dir);
+    },
+    setRunPhase: (phase) => {
+      const sr = sceneRefs.current;
+      if (!sr) return;
+      sr.runPhase = phase;
+      sr.pokePhase = phase;
+      resetFatSimBuffers(sr.simBuffers);
+      resetMuscleSimBuffers(sr.muscleSimBuffers);
+      sr.lastPoseCheckKey = '';
+      sr.poseCheckSettleFrames = 10;
+      sr.tissueSettling = true;
+      sr.requestRender();
     },
   }));
 

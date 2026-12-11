@@ -30,7 +30,7 @@
 | **蒙皮 5 分区权重与体素绑定** | `src/anatomy/skinMeshVertexBindings.ts` | `src/anatomy/skinZoneRules.ts` | 躯干/双臂/双腿隔离绑定、48 轮扩散与 C0 软阈值 |
 | **真皮膜拉伸与脂肪耦合** | `src/anatomy/skinStretchCoupling.ts` | `src/anatomy/skinDeformation.ts` | 2 环活跃邻域 Gauss-Seidel PBD 约束与应变牵引 |
 | **自碰撞代理与臀沟贴合** | `src/anatomy/selfCollision.ts` | `src/anatomy/gluteThighContact.ts` | 胶囊体碰撞、脂肪凹陷与姿态驱动臀沟/大腿根内侧贴合开合 |
-| **动画注册与姿态序列（独立单文件）** | `src/anatomy/animations/` | `src/anatomy/index.ts` | 含 `run.ts`、`walk.ts`、`tripleSpinKick.ts`、`aerialSplitJump.ts`、`airSplitDescent.ts` 及公共数学助手 |
+| **动画注册与姿态序列（独立单文件）** | `src/anatomy/animations/` | `src/anatomy/index.ts` | 含 `static.ts`、`run.ts`、`walk.ts`、`tripleSpinKick.ts`、`aerialSplitJump.ts`、`airSplitDescent.ts` 及公共数学助手 |
 | **极限静态姿势检查** | `src/anatomy/staticPoses.ts` | `src/components/ControlDockPoseCheck.tsx` | 举臂后伸、立正/抬腿外展、步态极值与手动相位评估 |
 | **视口 3D 场景与光照材质** | `src/scene/viewportSceneSetup.ts` | `src/scene/index.ts` | Three.js WebGLRenderer、舞台、阴影与关节软骨材质 |
 | **视口零堆分配单帧步进** | `src/scene/viewportFrameStep.ts` | `src/scene/index.ts` | 帧率监控、步态/跳跃踢腿动画、肌肉发力、XPBD 求解与网格刷新 |
@@ -82,7 +82,7 @@
 |---|---|---|---|
 | `src/components/TopBar.tsx` | 132 | 🟢 合规 | 顶部导航栏，展示标题、预设体型切换与全局状态 |
 | `src/components/ControlDock.tsx` | 364 | 🟢 合规 | 底部可折叠控制坞容器，调度 8 组独立标签页面板 |
-| `src/components/ControlDockPreview.tsx` | 358 | 🟢 合规 | 快速体型预设（0%、150%/180%、190%/80%）与奔跑播放控制 |
+| `src/components/ControlDockPreview.tsx` | 405 | 🟢 合规 | 快速体型预设（0%、150%/180%、190%/80%）、动画选择（含 `Static Pose`）与帧相位滑条定位 |
 | `src/components/ControlDockSwing.tsx` | 546 | 🟡 临界 | 脂肪晃动强度热力图（Swing mm / Cap Pressure %）、16 项实时调参与悬停说明面板 |
 | `src/components/ControlDockPoseCheck.tsx` | 472 | 🟢 合规 | 静态极限姿势检查（举臂后伸、前伸后摆、步态极值）、组织稳定与图层显隐 |
 | `src/components/ControlDockArmature.tsx` | 64 | 🟢 合规 | 骨骼骨架尺度与关节编辑面板 |
@@ -180,6 +180,7 @@
 | `src/anatomy/animations/index.ts` | ~60 | 🟢 合规 | **动画模块总控与注册表**：`ANIMATION_PRESETS` 与 `evaluateAnimationPose` 分发器 |
 | `src/anatomy/animations/types.ts` | ~45 | 🟢 合规 | 动画标识 `AnimationId`、元数据 `AnimationMeta` 与骨骼缓存接口 |
 | `src/anatomy/animations/mathHelpers.ts` | ~320 | 🟢 合规 | 刚体矩阵、正交基底构建、脊柱/肩带及关节肢体解析辅助函数 |
+| `src/anatomy/animations/static.ts` | ~25 | 🟢 合规 | 静态休止姿态（`static`，标准 A-pose，无步态运动） |
 | `src/anatomy/animations/run.ts` | ~195 | 🟢 合规 | 奔跑周期步态动画（`run`，含腾空浮空期、高抬膝驱动、深后折叠与屈肘摆臂） |
 | `src/anatomy/animations/walk.ts` | ~185 | 🟢 合规 | 行走周期步态动画（`walk`，含双支撑过渡与直立躯干自然摆臂） |
 | `src/anatomy/animations/tripleSpinKick.ts` | ~130 | 🟢 合规 | 三段升空回旋高踢（右高踢→左回旋高踢→双腿张开回旋踢，`tripleSpinKick`） |

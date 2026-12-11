@@ -7,6 +7,7 @@
 import { AIR_SPLIT_DESCENT_META, evaluateAirSplitDescentPose } from './airSplitDescent';
 import { AERIAL_SPLIT_JUMP_META, evaluateAerialSplitJumpPose } from './aerialSplitJump';
 import { RUN_ANIMATION_META, evaluateRunPose } from './run';
+import { evaluateStaticAnimationPose, STATIC_POSE_ANIMATION_META } from './static';
 import { TRIPLE_SPIN_KICK_META, evaluateTripleSpinKickPose } from './tripleSpinKick';
 import { WALK_ANIMATION_META, evaluateWalkPose } from './walk';
 import type { AnimationId, AnimationMeta, RigPoseResult, RunRigCache } from './types';
@@ -22,6 +23,7 @@ export {
   rotateY,
   rotateZ,
 } from './mathHelpers';
+export { evaluateStaticAnimationPose, STATIC_POSE_ANIMATION_META } from './static';
 export { evaluateRunPose, RUN_ANIMATION_META } from './run';
 export { evaluateWalkPose, WALK_ANIMATION_META } from './walk';
 export { evaluateTripleSpinKickPose, TRIPLE_SPIN_KICK_META } from './tripleSpinKick';
@@ -34,6 +36,7 @@ export const ANIMATION_PRESETS: readonly AnimationMeta[] = [
   TRIPLE_SPIN_KICK_META,
   AERIAL_SPLIT_JUMP_META,
   AIR_SPLIT_DESCENT_META,
+  STATIC_POSE_ANIMATION_META,
 ];
 
 const ANIMATION_EVALUATORS: Record<
@@ -43,6 +46,7 @@ const ANIMATION_EVALUATORS: Record<
     evaluate: (cache: RunRigCache, phase: number, active: boolean) => RigPoseResult;
   }
 > = {
+  static: { meta: STATIC_POSE_ANIMATION_META, evaluate: evaluateStaticAnimationPose },
   run: { meta: RUN_ANIMATION_META, evaluate: evaluateRunPose },
   walk: { meta: WALK_ANIMATION_META, evaluate: evaluateWalkPose },
   tripleSpinKick: { meta: TRIPLE_SPIN_KICK_META, evaluate: evaluateTripleSpinKickPose },

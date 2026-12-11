@@ -51,6 +51,7 @@ export default function AppCore({ Viewport }: { Viewport: ViewportComponent }) {
       onChangeMode: s.handleChangeMode,
       onUpdateStaticPose: s.handleUpdateStaticPose,
       onUpdateRunSettings: s.handleUpdateRunSettings,
+      onSyncAnimPhase: s.setAnimPhase,
       onSetRunning: (playing) => s.handleUpdateRunSettings({ playing }),
       onSetGreySkin: s.setGreySkin,
       onSetSkinWireframe: s.setSkinWireframe,
@@ -139,6 +140,7 @@ export default function AppCore({ Viewport }: { Viewport: ViewportComponent }) {
         onWheelAdjust={s.handleWheelAdjust}
         onFpsChange={setFps}
         onComputeBackendChange={setComputeBackend}
+        onRunPhaseChange={s.setAnimPhase}
       />
 
       <ControlDock
@@ -148,6 +150,8 @@ export default function AppCore({ Viewport }: { Viewport: ViewportComponent }) {
         onChangeMode={s.handleChangeMode}
         runSettings={s.runSettings}
         onUpdateRunSettings={s.handleUpdateRunSettings}
+        animPhase={s.animPhase}
+        onScrubRunPhase={s.handleScrubRunPhase}
         staticPose={s.staticPose}
         onUpdateStaticPose={s.handleUpdateStaticPose}
         onSettleStaticPose={s.handleSettleStaticPose}

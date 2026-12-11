@@ -42,6 +42,8 @@ export interface ControlDockProps {
   onChangeMode: (mode: EditMode) => void;
   runSettings: RunSettings;
   onUpdateRunSettings: (patch: Partial<RunSettings>) => void;
+  animPhase: number;
+  onScrubRunPhase: (phase: number) => void;
   staticPose: StaticPoseSettings;
   onUpdateStaticPose: (patch: Partial<StaticPoseSettings>) => void;
   onSettleStaticPose: () => void;

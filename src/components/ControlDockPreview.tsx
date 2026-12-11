@@ -8,10 +8,12 @@ const BODY_PRESETS: readonly { label: string; fat: number; muscle: number }[] = 
   { label: '190% Fat / 80% Muscle', fat: 1.9, muscle: 0.8 },
 ];
 
-export function ControlDockPreview({ ...props }: Pick<ControlDockProps, 'runSettings' | 'onUpdateRunSettings' | 'bodyFat' | 'onChangeBodyFat' | 'fatRounding' | 'onChangeFatRounding' | 'muscleMass' | 'onChangeMuscleMass' | 'skeletonScale' | 'onChangeSkeletonScale' | 'bodyWeight' | 'onApplyBodyPreset' | 'poke' | 'onUpdatePoke' | 'onResetAll' | 'fatPhysics' | 'onUpdateFatPhysics' | 'fatSolver' | 'onChangeFatSolver' | 'legacyBulge' | 'onChangeLegacyBulge'>) {
+export function ControlDockPreview({ ...props }: Pick<ControlDockProps, 'runSettings' | 'onUpdateRunSettings' | 'animPhase' | 'onScrubRunPhase' | 'bodyFat' | 'onChangeBodyFat' | 'fatRounding' | 'onChangeFatRounding' | 'muscleMass' | 'onChangeMuscleMass' | 'skeletonScale' | 'onChangeSkeletonScale' | 'bodyWeight' | 'onApplyBodyPreset' | 'poke' | 'onUpdatePoke' | 'onResetAll' | 'fatPhysics' | 'onUpdateFatPhysics' | 'fatSolver' | 'onChangeFatSolver' | 'legacyBulge' | 'onChangeLegacyBulge'>) {
   const {
     runSettings,
     onUpdateRunSettings,
+    animPhase,
+    onScrubRunPhase,
     bodyFat,
     onChangeBodyFat,
     fatRounding,
@@ -33,6 +35,8 @@ export function ControlDockPreview({ ...props }: Pick<ControlDockProps, 'runSett
     onChangeLegacyBulge,
   } = props;
   const activeAnimationId = runSettings.animationId ?? 'run';
+  const isStaticAnim = activeAnimationId === 'static';
+  const framePct = Math.round(((animPhase % (Math.PI * 2)) / (Math.PI * 2)) * 100);
   return (
           <div className="space-y-2.5 text-xs text-slate-300">
             {/* Animation & Cycle Poke Row */}
@@ -40,31 +44,36 @@ export function ControlDockPreview({ ...props }: Pick<ControlDockProps, 'runSett
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
+                  disabled={isStaticAnim}
                   onClick={() => onUpdateRunSettings({ playing: !runSettings.playing })}
-                  aria-pressed={runSettings.playing}
+                  aria-pressed={runSettings.playing && !isStaticAnim}
                   className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md font-medium transition-colors whitespace-nowrap shrink-0 ${
-                    runSettings.playing
-                      ? 'bg-[#e58a3c] text-[#14171d] font-semibold'
-                      : 'bg-white/10 text-slate-200 hover:bg-white/16'
+                    isStaticAnim
+                      ? 'bg-white/6 text-slate-500 cursor-not-allowed'
+                      : runSettings.playing
+                        ? 'bg-[#e58a3c] text-[#14171d] font-semibold'
+                        : 'bg-white/10 text-slate-200 hover:bg-white/16'
                   }`}
                 >
-                  {runSettings.playing ? (
+                  {runSettings.playing && !isStaticAnim ? (
                     <Pause className="w-3.5 h-3.5" />
                   ) : (
                     <Play className="w-3.5 h-3.5" />
                   )}
                   <span>
-                    {runSettings.playing
-                      ? activeAnimationId === 'run'
-                        ? 'Pause Run'
-                        : activeAnimationId === 'walk'
-                          ? 'Pause Walk'
-                          : 'Pause'
-                      : activeAnimationId === 'run'
-                        ? 'Play Run'
-                        : activeAnimationId === 'walk'
-                          ? 'Play Walk'
-                          : 'Play'}
+                    {isStaticAnim
+                      ? 'Static'
+                      : runSettings.playing
+                        ? activeAnimationId === 'run'
+                          ? 'Pause Run'
+                          : activeAnimationId === 'walk'
+                            ? 'Pause Walk'
+                            : 'Pause'
+                        : activeAnimationId === 'run'
+                          ? 'Play Run'
+                          : activeAnimationId === 'walk'
+                            ? 'Play Walk'
+                            : 'Play'}
                   </span>
                 </button>
 
@@ -190,14 +199,34 @@ export function ControlDockPreview({ ...props }: Pick<ControlDockProps, 'runSett
                 </label>
               </div>
 
-              <button
-                type="button"
-                onClick={onResetAll}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-white/8 hover:bg-white/14 text-slate-200 transition-colors whitespace-nowrap shrink-0"
-              >
-                <RotateCcw className="w-3 h-3" />
-                <span>Reset Body</span>
-              </button>
+              <div className="flex flex-wrap items-center justify-between gap-2 w-full pt-0.5">
+                <label className="flex items-center gap-2 text-slate-200 whitespace-nowrap">
+                  <span>Frame</span>
+                  <input
+                    type="range"
+                    aria-label="Animation Frame"
+                    min={0}
+                    max={Math.PI * 2}
+                    step={0.01}
+                    disabled={isStaticAnim}
+                    value={isStaticAnim ? 0 : animPhase}
+                    onChange={(e) => onScrubRunPhase(parseFloat(e.target.value))}
+                    className="studio-slider w-56 disabled:opacity-40 disabled:cursor-not-allowed"
+                  />
+                  <span className="font-mono-num text-slate-400 w-24">
+                    {isStaticAnim ? 'Static Pose' : `${framePct}% · ${animPhase.toFixed(2)}`}
+                  </span>
+                </label>
+
+                <button
+                  type="button"
+                  onClick={onResetAll}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-white/8 hover:bg-white/14 text-slate-200 transition-colors whitespace-nowrap shrink-0"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  <span>Reset Body</span>
+                </button>
+              </div>
             </div>
 
             {/* Viscoelastic Fat Tissue Physics Row */}

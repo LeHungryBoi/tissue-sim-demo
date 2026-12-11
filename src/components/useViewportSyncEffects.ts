@@ -40,8 +40,8 @@ export function useViewportSyncEffects(
     if (!props.runSettings.playing && props.poke.preset !== 'none') {
       sr.pokePhase = Math.max(sr.pokePhase, 1.4);
     }
-    if (props.mode === 'poseCheck') {
-      sr.poseCheckSettleFrames = Math.max(sr.poseCheckSettleFrames, 18);
+    if (props.mode === 'poseCheck' || (!props.runSettings.playing && nextAnim !== 'static')) {
+      sr.poseCheckSettleFrames = Math.max(sr.poseCheckSettleFrames, 12);
       sr.tissueSettling = true;
     }
     updateBrushGizmo(lastSurfaceHitRef.current);
@@ -76,8 +76,9 @@ export function useViewportSyncEffects(
     }
     const { isSoftwareGl } = sr.muscleGroup.userData as { isSoftwareGl: boolean };
     const p = propsRef.current;
+    const animId = p.runSettings.animationId ?? 'run';
     const poseActive =
-      p.runSettings.playing &&
+      animId !== 'static' &&
       (p.mode === 'preview' || p.mode === 'swing' || p.mode === 'armature' || p.mode === 'inspect');
     syncArmatureRuntime(
       sr,
@@ -102,6 +103,16 @@ export function useViewportSyncEffects(
     const sr = sceneRefs.current;
     if (!sr) return;
     rebuildSkinMeshForRuntime(sr, props);
+    const p = propsRef.current;
+    if (
+      !p.runSettings.playing &&
+      (p.runSettings.animationId ?? 'run') !== 'static' &&
+      (p.mode === 'preview' || p.mode === 'swing' || p.mode === 'armature' || p.mode === 'inspect')
+    ) {
+      sr.lastPoseCheckKey = '';
+      sr.poseCheckSettleFrames = Math.max(sr.poseCheckSettleFrames, 10);
+      sr.tissueSettling = true;
+    }
     sr.requestRender();
   }, [props.unifiedSkin]);
 

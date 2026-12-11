@@ -244,6 +244,7 @@ export function useEditorTestBridge(params: {
     onChangeMode: (m: EditMode) => void;
     onUpdateStaticPose: (patch: Partial<StaticPoseSettings>) => void;
     onUpdateRunSettings: (patch: Partial<RunSettings>) => void;
+    onSyncAnimPhase?: (phase: number) => void;
     onSetRunning: (playing: boolean) => void;
     onSetGreySkin: (v: boolean) => void;
     onSetSkinWireframe: (v: boolean) => void;
@@ -348,7 +349,10 @@ export function useEditorTestBridge(params: {
         } else if (opts.camera !== undefined) {
           cur.viewportRef.current?.setCameraPreset(opts.camera);
         }
-        if (opts.phase !== undefined) cur.viewportRef.current?.setRunPhase?.(opts.phase);
+        if (opts.phase !== undefined) {
+          cur.handlers.onSyncAnimPhase?.(opts.phase);
+          cur.viewportRef.current?.setRunPhase?.(opts.phase);
+        }
       },
       setCameraView: (opts) => latestRef.current.viewportRef.current?.setCameraView?.(opts),
       setRegionView: (region) => {

@@ -48,6 +48,8 @@ export interface FrameStepScratch {
   tmpMat4: THREE.Matrix4;
   upVec: THREE.Vector3;
   lastSwingStatsMs: number;
+  lastPhaseReportMs: number;
+  wasPlayingAnim: boolean;
 }
 
 export function createFrameStepScratch(): FrameStepScratch {
@@ -59,6 +61,8 @@ export function createFrameStepScratch(): FrameStepScratch {
     tmpMat4: new THREE.Matrix4(),
     upVec: new THREE.Vector3(0, 1, 0),
     lastSwingStatsMs: 0,
+    lastPhaseReportMs: 0,
+    wasPlayingAnim: false,
   };
 }
 
@@ -119,13 +123,14 @@ export async function stepAnatomyViewportFrame({
 
   const simDt = isSoftwareGl ? 0.032 : Math.min(Math.max(dt, 0.001), 0.05);
   const poseCheckActive = p.mode === 'poseCheck';
-  const runActive =
-    !poseCheckActive &&
-    p.runSettings.playing &&
-    (p.mode === 'preview' || p.mode === 'swing' || p.mode === 'armature' || p.mode === 'inspect');
-
   const animationId = p.runSettings.animationId ?? 'run';
   const animMeta = getAnimationMeta(animationId);
+  const isAnimMode =
+    !poseCheckActive &&
+    animationId !== 'static' &&
+    (p.mode === 'preview' || p.mode === 'swing' || p.mode === 'armature' || p.mode === 'inspect');
+  const runActive = isAnimMode && p.runSettings.playing;
+  const holdAnimFrame = isAnimMode && !p.runSettings.playing;
 
   // Optional runner oval locomotion: track camera alongside the runner in world space (only for Run Cycle)
   if (sr.characterRoot) {
@@ -169,8 +174,14 @@ export async function stepAnatomyViewportFrame({
     sr.characterRoot.updateMatrixWorld(true);
   }
 
+  const cyclePokeActive =
+    (p.mode === 'preview' || p.mode === 'swing') && p.poke.preset !== 'none';
+  const manualPoke =
+    p.mode === 'preview' || p.mode === 'swing' || poseCheckActive ? interactivePoke : null;
+  const manualPokeActive = Boolean(manualPoke && manualPoke.active);
+
   if (poseCheckActive) {
-    const poseKey = `${p.staticPose?.poseId ?? 'armUpBack'}:${(p.staticPose?.phase ?? 0).toFixed(4)}:${(p.staticPose?.armDeg ?? 90).toFixed(2)}`;
+    const poseKey = `pose:${p.staticPose?.poseId ?? 'armUpBack'}:${(p.staticPose?.phase ?? 0).toFixed(4)}:${(p.staticPose?.armDeg ?? 90).toFixed(2)}`;
     if (sr.lastPoseCheckKey !== poseKey) {
       sr.lastPoseCheckKey = poseKey;
       resetFatSimBuffers(sr.simBuffers);
@@ -179,18 +190,34 @@ export async function stepAnatomyViewportFrame({
       sr.poseCheckSettleFrames = 18;
       sr.tissueSettling = true;
     }
+  } else if (holdAnimFrame) {
+    const wrapped = ((sr.runPhase % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+    sr.runPhase = wrapped;
+    const animKey = `anim:${animationId}:${wrapped.toFixed(4)}:${p.mode}`;
+    if (sr.lastPoseCheckKey !== animKey) {
+      sr.lastPoseCheckKey = animKey;
+      sr.poseCheckSettleFrames = Math.max(sr.poseCheckSettleFrames, 12);
+      sr.tissueSettling = true;
+    }
+    if (scratch.wasPlayingAnim) {
+      p.onRunPhaseChange?.(wrapped);
+    }
   } else {
     sr.lastPoseCheckKey = '';
     sr.poseCheckSettleFrames = 0;
+    if (animationId === 'static' && !cyclePokeActive && !manualPokeActive) {
+      sr.tissueSettling = false;
+    }
   }
+  scratch.wasPlayingAnim = runActive;
 
-  const cyclePokeActive =
-    (p.mode === 'preview' || p.mode === 'swing') && p.poke.preset !== 'none';
-  const manualPoke =
-    p.mode === 'preview' || p.mode === 'swing' || poseCheckActive ? interactivePoke : null;
-  const manualPokeActive = Boolean(manualPoke && manualPoke.active);
   const simActive =
-    runActive || poseCheckActive || cyclePokeActive || manualPokeActive || sr.tissueSettling;
+    runActive ||
+    poseCheckActive ||
+    holdAnimFrame ||
+    cyclePokeActive ||
+    manualPokeActive ||
+    sr.tissueSettling;
 
   const transitioningToRest = !simActive && sr.wasSimActive;
   if (transitioningToRest) {
@@ -204,8 +231,16 @@ export async function stepAnatomyViewportFrame({
   }
 
   if (runActive) {
-    sr.runPhase += simDt * p.runSettings.speed * animMeta.basePhaseSpeed;
+    const tau = Math.PI * 2;
+    sr.runPhase = (((sr.runPhase + simDt * p.runSettings.speed * animMeta.basePhaseSpeed) % tau) + tau) % tau;
     sr.pokePhase = sr.runPhase;
+    if (p.onRunPhaseChange) {
+      const now = performance.now();
+      if (now - scratch.lastPhaseReportMs >= 65) {
+        scratch.lastPhaseReportMs = now;
+        p.onRunPhaseChange(sr.runPhase);
+      }
+    }
   } else if (cyclePokeActive) {
     sr.pokePhase += simDt * 5.6;
   } else if (!simActive && !sr.wasSimActive) {
@@ -216,7 +251,7 @@ export async function stepAnatomyViewportFrame({
 
   const pose = poseCheckActive
     ? evaluateStaticPose(sr.rigCache, p.staticPose ?? { poseId: 'armUpBack', phase: 0 })
-    : evaluateAnimationPose(sr.rigCache, animationId, sr.runPhase, runActive);
+    : evaluateAnimationPose(sr.rigCache, animationId, sr.runPhase, runActive || holdAnimFrame);
   updateSelfCollisionContext(
     sr.selfCollisionContext,
     pose.jointPositions,
@@ -503,7 +538,7 @@ export async function stepAnatomyViewportFrame({
   }
 
   if (sr.poseCheckSettleFrames > 0) sr.poseCheckSettleFrames -= 1;
-  sr.tissueSettling = poseCheckActive
+  sr.tissueSettling = poseCheckActive || holdAnimFrame
     ? sr.poseCheckSettleFrames > 0 || (maxDisp > 0.0005 && sr.tissueSettling)
     : maxDisp > 0.0005 && (cyclePokeActive || manualPokeActive || sr.tissueSettling || runActive);
 

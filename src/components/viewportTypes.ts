@@ -107,6 +107,7 @@ export interface Viewport3DProps {
   onWheelAdjust: (target: WheelTarget, deltaSign: number) => void;
   onFpsChange?: (fps: number | null) => void;
   onComputeBackendChange?: (backend: FatComputeBackend) => void;
+  onRunPhaseChange?: (phase: number) => void;
 }
 
 export type ViewportComponent = ForwardRefExoticComponent<

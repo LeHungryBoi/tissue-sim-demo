@@ -7,6 +7,7 @@
 import type { SkeletonBone, SkeletonJoint, Vec3 } from '../types';
 
 export type AnimationId =
+  | 'static'
   | 'run'
   | 'walk'
   | 'tripleSpinKick'

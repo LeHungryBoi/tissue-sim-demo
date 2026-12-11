@@ -98,6 +98,7 @@ export function useAnatomyEditorState() {
     jiggleScale: 1.05,
     animationId: urlDefaults.animationId,
   });
+  const [animPhase, setAnimPhase] = useState<number>(urlDefaults.phase);
   const [staticPose, setStaticPose] = useState<StaticPoseSettings>({
     poseId: urlDefaults.poseId,
     phase: urlDefaults.phase,
@@ -466,6 +467,7 @@ export function useAnatomyEditorState() {
       if (patch.animationId && patch.animationId !== (prev.animationId ?? 'run')) {
         const prevAerial = getAnimationMeta(prev.animationId ?? 'run').aerialFraming;
         const nextAerial = getAnimationMeta(patch.animationId).aerialFraming;
+        setAnimPhase(0);
         viewportRef.current?.setRunPhase?.(0);
         if (nextAerial && !prevAerial) {
           viewportRef.current?.setCameraView?.({
@@ -485,6 +487,13 @@ export function useAnatomyEditorState() {
       }
       return next;
     });
+  }, []);
+
+  const handleScrubRunPhase = useCallback((nextPhase: number) => {
+    const clamped = clamp(nextPhase, 0, Math.PI * 2);
+    setAnimPhase(clamped);
+    setRunSettings((prev) => (prev.playing ? { ...prev, playing: false } : prev));
+    viewportRef.current?.setRunPhase?.(clamped);
   }, []);
 
   const handleSettleStaticPose = useCallback(() => {
@@ -516,6 +525,9 @@ export function useAnatomyEditorState() {
     fatOpacity,
     runSettings,
     setRunSettings,
+    animPhase,
+    setAnimPhase,
+    handleScrubRunPhase,
     handleUpdateRunSettings,
     staticPose,
     handleUpdateStaticPose,
