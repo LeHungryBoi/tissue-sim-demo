@@ -7,10 +7,12 @@
 
 export const I32 = 0x7f;
 export const F32 = 0x7d;
+export const V128 = 0x7b;
 export const VOID = 0x40;
 
-const _f32Scratch = new ArrayBuffer(4);
+const _f32Scratch = new ArrayBuffer(16);
 const _f32View = new Float32Array(_f32Scratch);
+const _i32View = new Int32Array(_f32Scratch);
 const _u8View = new Uint8Array(_f32Scratch);
 
 function pushUleb(out: number[], value: number): void {
@@ -55,6 +57,7 @@ export class WasmFn {
   private nextLocal: number;
   private i32Locals = 0;
   private f32Locals = 0;
+  private v128Locals = 0;
   private readonly localOrder: number[] = [];
 
   constructor(
@@ -76,6 +79,13 @@ export class WasmFn {
     const id = this.nextLocal++;
     this.localOrder.push(F32);
     this.f32Locals++;
+    return id;
+  }
+
+  v128(): number {
+    const id = this.nextLocal++;
+    this.localOrder.push(V128);
+    this.v128Locals++;
     return id;
   }
 
@@ -208,6 +218,7 @@ export class WasmFn {
   f32Gt(): this { return this.op(0x5e); }
   f32Le(): this { return this.op(0x5f); }
   f32Ge(): this { return this.op(0x60); }
+  f32Abs(): this { return this.op(0x8b); }
   f32Neg(): this { return this.op(0x8c); }
   f32Sqrt(): this { return this.op(0x91); }
   f32Add(): this { return this.op(0x92); }
@@ -216,6 +227,89 @@ export class WasmFn {
   f32Div(): this { return this.op(0x95); }
   f32Min(): this { return this.op(0x96); }
   f32Max(): this { return this.op(0x97); }
+
+  // WebAssembly SIMD (0xfd prefix)
+  v128Load(offset = 0, align = 2): this {
+    this.code.push(0xfd, 0x00, align);
+    pushUleb(this.code, offset);
+    return this;
+  }
+  v128Load32Splat(offset = 0): this {
+    this.code.push(0xfd, 0x09, 2);
+    pushUleb(this.code, offset);
+    return this;
+  }
+  v128Store(offset = 0, align = 2): this {
+    this.code.push(0xfd, 0x0b, align);
+    pushUleb(this.code, offset);
+    return this;
+  }
+  v128Store32Lane(lane: number, offset = 0): this {
+    this.code.push(0xfd, 0x5a, 2);
+    pushUleb(this.code, offset);
+    this.code.push(lane & 3);
+    return this;
+  }
+  v128Load32Zero(offset = 0): this {
+    this.code.push(0xfd, 0x5c, 2);
+    pushUleb(this.code, offset);
+    return this;
+  }
+  v128Const(f0: number, f1: number, f2: number, f3: number): this {
+    _f32View[0] = f0;
+    _f32View[1] = f1;
+    _f32View[2] = f2;
+    _f32View[3] = f3;
+    this.code.push(0xfd, 0x0c);
+    for (let i = 0; i < 16; i++) this.code.push(_u8View[i]);
+    return this;
+  }
+  v128ConstI32(i0: number, i1: number, i2: number, i3: number): this {
+    _i32View[0] = i0;
+    _i32View[1] = i1;
+    _i32View[2] = i2;
+    _i32View[3] = i3;
+    this.code.push(0xfd, 0x0c);
+    for (let i = 0; i < 16; i++) this.code.push(_u8View[i]);
+    return this;
+  }
+  /** Permutes 32-bit lanes across two v128 inputs (lane indices 0..3 from first, 4..7 from second). */
+  f32x4Shuffle(l0: number, l1: number, l2: number, l3: number): this {
+    this.code.push(0xfd, 0x0d);
+    const lanes = [l0, l1, l2, l3];
+    for (let i = 0; i < 4; i++) {
+      const b = lanes[i] * 4;
+      this.code.push(b, b + 1, b + 2, b + 3);
+    }
+    return this;
+  }
+  i32x4Splat(): this { return this.op(0xfd, 0x11); }
+  f32x4Splat(): this { return this.op(0xfd, 0x13); }
+  f32x4ExtractLane(lane: number): this { return this.op(0xfd, 0x1f, lane & 3); }
+  f32x4ReplaceLane(lane: number): this { return this.op(0xfd, 0x20, lane & 3); }
+  f32x4Eq(): this { return this.op(0xfd, 0x41); }
+  f32x4Ne(): this { return this.op(0xfd, 0x42); }
+  f32x4Lt(): this { return this.op(0xfd, 0x43); }
+  f32x4Gt(): this { return this.op(0xfd, 0x44); }
+  f32x4Le(): this { return this.op(0xfd, 0x45); }
+  f32x4Ge(): this { return this.op(0xfd, 0x46); }
+  v128Not(): this { return this.op(0xfd, 0x4d); }
+  v128And(): this { return this.op(0xfd, 0x4e); }
+  v128AndNot(): this { return this.op(0xfd, 0x4f); }
+  v128Or(): this { return this.op(0xfd, 0x50); }
+  v128Xor(): this { return this.op(0xfd, 0x51); }
+  v128Bitselect(): this { return this.op(0xfd, 0x52); }
+  v128AnyTrue(): this { return this.op(0xfd, 0x53); }
+  i32x4Bitmask(): this { return this.op(0xfd, 0xa4, 0x01); }
+  f32x4Abs(): this { return this.op(0xfd, 0xe0, 0x01); }
+  f32x4Neg(): this { return this.op(0xfd, 0xe1, 0x01); }
+  f32x4Sqrt(): this { return this.op(0xfd, 0xe3, 0x01); }
+  f32x4Add(): this { return this.op(0xfd, 0xe4, 0x01); }
+  f32x4Sub(): this { return this.op(0xfd, 0xe5, 0x01); }
+  f32x4Mul(): this { return this.op(0xfd, 0xe6, 0x01); }
+  f32x4Div(): this { return this.op(0xfd, 0xe7, 0x01); }
+  f32x4Min(): this { return this.op(0xfd, 0xe8, 0x01); }
+  f32x4Max(): this { return this.op(0xfd, 0xe9, 0x01); }
 
   encodeBody(): number[] {
     // Run-length encode non-param local declarations preserving declaration order.
@@ -240,7 +334,7 @@ export class WasmFn {
   }
 
   get localCount(): number {
-    return this.i32Locals + this.f32Locals;
+    return this.i32Locals + this.f32Locals + this.v128Locals;
   }
 }
 

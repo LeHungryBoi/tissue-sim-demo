@@ -9,8 +9,11 @@ import { SimWasmArena } from './simWasmKernels';
 import {
   SKIN_ZONE_HIP_CREASE_L,
   SKIN_ZONE_HIP_CREASE_R,
+  SKIN_ZONE_PELVIS_ABDOMEN,
   SKIN_ZONE_SHOULDER_L,
   SKIN_ZONE_SHOULDER_R,
+  SKIN_ZONE_THIGH_L,
+  SKIN_ZONE_THIGH_R,
   SKIN_ZONE_TRAPS_NECK,
   SKIN_ZONE_UPPER_ARM_L,
   SKIN_ZONE_UPPER_ARM_R,
@@ -19,7 +22,7 @@ import type { FatSimBuffers } from './softBody';
 import type { UnifiedSkinMeshData } from './types';
 
 const MAX_WASM_BONES = 32;
-const DEFAULT_MUS_CAPACITY = 128;
+const DEFAULT_MUS_CAPACITY = 256;
 
 function isCreaseZone(z: number): boolean {
   return (
@@ -50,6 +53,9 @@ export interface SkinWasmCache {
   accumPtr: number;
   wsumPtr: number;
   partFlagsPtr: number;
+  surfBucketMetaPtr: number;
+  surfBucketVertsPtr: number;
+  infDummyVertByteOff: number;
   capPtr: number;
   partOffPtr: number;
   partListPtr: number;
@@ -59,6 +65,8 @@ export interface SkinWasmCache {
   // Optional DQS + fascia muscle blend buffers
   hasDqs: boolean;
   dqsVertsPtr: number;
+  dqsPosPtr: number;
+  dqsPos: Float32Array;
   dqPtr: number;
   dq: Float32Array;
   hasMuscle: boolean;
@@ -66,13 +74,18 @@ export interface SkinWasmCache {
   musStatePtr: number;
   musState: Float32Array;
   musCapacity: number;
-  // Optional K-voxel fat displacement blend buffers
+  // Optional K-voxel fat displacement & skin-to-fat pull scatter buffers
   kVox: number;
   voxBindPtr: number;
   voxDispPtr: number;
   voxDisp: Float32Array;
   voxDispCount: number;
-  // Optional fold-subgraph crease-relaxation buffers
+  pullReady: boolean;
+  pullSlotsPtr: number;
+  skinPullPtr: number;
+  skinPull: Float32Array;
+  voxWeightAccumPtr: number;
+  // Optional fold-subgraph crease-relaxation & glute/inner-thigh contact buffers
   creaseReady: boolean;
   foldVertsPtr: number;
   foldFlagsPtr: number;
@@ -87,11 +100,18 @@ export interface SkinWasmCache {
   activeTrisPtr: number;
   creaseParamsPtr: number;
   creaseParams: Float32Array;
+  cleftReady: boolean;
+  cleftVertsPtr: number;
+  cleftLen: number;
+  cleftParamsPtr: number;
+  cleftParams: Float32Array;
   pos: Float32Array;
   norm: Float32Array;
   accum: Float32Array;
   wsum: Float32Array;
   partFlags: Uint8Array;
+  surfBucketMeta: Int32Array;
+  surfBucketVerts: Int32Array;
   partFlagsReady: boolean;
   capData: Float32Array;
   partOff: Uint8Array;
@@ -106,6 +126,7 @@ export interface SkinWasmCache {
 export interface SkinEdgeCache {
   vertexCount: number;
   edgeCount: number;
+  paddedEdgeCount: number;
   edgeA: Int32Array;
   edgeB: Int32Array;
   edgeA3: Int32Array;
@@ -182,31 +203,106 @@ export function getSkinEdgeCache(skinData: StretchCouplableMesh): SkinEdgeCache 
     addEdge(c, a);
   }
 
-  const edgeCount = edgesA.length;
-  const edgeA = new Int32Array(edgesA);
-  const edgeB = new Int32Array(edgesB);
+  const rawEdgeCount = edgesA.length;
+  // Greedy graph coloring so every 4-edge AoSoA block contains 4 vertex-disjoint edges
+  // (up to 31 colors in bitmask, plus overflow bucket), sorted by min vertex index within each color.
+  const vertMask = new Uint32Array(vCount);
+  const rawColor = new Uint8Array(rawEdgeCount);
+  const colorCounts = new Int32Array(32);
+  let maxColor = 0;
+  for (let i = 0; i < rawEdgeCount; i++) {
+    const a = edgesA[i];
+    const b = edgesB[i];
+    const used = vertMask[a] | vertMask[b];
+    const avail = (~used) & 0x7fffffff;
+    let c = 31;
+    if (avail !== 0) {
+      const lowBit = avail & -avail;
+      c = 31 - Math.clz32(lowBit);
+      const bit = 1 << c;
+      vertMask[a] |= bit;
+      vertMask[b] |= bit;
+    }
+    rawColor[i] = c;
+    colorCounts[c]++;
+    if (c > maxColor) maxColor = c;
+  }
+
+  const colorOrder: number[] = [];
+  for (let c = 0; c <= maxColor; c++) {
+    if (colorCounts[c] > 0) colorOrder.push(c);
+  }
+  const colorStart = new Int32Array(32);
+  let totalBlocks = 0;
+  for (let ci = 0; ci < colorOrder.length; ci++) {
+    const c = colorOrder[ci];
+    colorStart[c] = totalBlocks * 4;
+    if (c < 31) {
+      totalBlocks += (colorCounts[c] + 3) >> 2;
+    } else {
+      totalBlocks += colorCounts[c]; // overflow color uses 1 real edge per block to guarantee disjointness
+    }
+  }
+  const paddedEdgeCount = Math.max(4, totalBlocks * 4);
+
+  // Bucket raw edges by color and sort by (a, b) for L1 vertex cache locality
+  const bucketedIdx = new Int32Array(rawEdgeCount);
+  const colorOffsets = new Int32Array(32);
+  let curOff = 0;
+  for (let ci = 0; ci < colorOrder.length; ci++) {
+    const c = colorOrder[ci];
+    colorOffsets[c] = curOff;
+    curOff += colorCounts[c];
+  }
+  const colorWrite = new Int32Array(colorOffsets);
+  for (let i = 0; i < rawEdgeCount; i++) {
+    const c = rawColor[i];
+    bucketedIdx[colorWrite[c]++] = i;
+  }
+  for (let ci = 0; ci < colorOrder.length; ci++) {
+    const c = colorOrder[ci];
+    const start = colorOffsets[c];
+    const end = start + colorCounts[c];
+    const sub = bucketedIdx.subarray(start, end);
+    sub.sort((ia, ib) => edgesA[ia] - edgesA[ib] || edgesB[ia] - edgesB[ib]);
+  }
+
+  const edgeCount = rawEdgeCount;
+  const edgeA = new Int32Array(edgeCount);
+  const edgeB = new Int32Array(edgeCount);
   const edgeA3 = new Int32Array(edgeCount);
   const edgeB3 = new Int32Array(edgeCount);
-  const restLen = new Float32Array(restLens);
+  const restLen = new Float32Array(edgeCount);
   const restLenSq = new Float32Array(edgeCount);
   const invRestLen = new Float32Array(edgeCount);
   const edgeFa = new Float32Array(edgeCount);
   const edgeFb = new Float32Array(edgeCount);
-  for (let i = 0; i < edgeCount; i++) {
-    const a = edgeA[i];
-    const b = edgeB[i];
-    edgeA3[i] = a * 3;
-    edgeB3[i] = b * 3;
-    const r = restLen[i];
-    restLenSq[i] = r * r;
-    invRestLen[i] = 1 / r;
-    const mobA = fatMobility ? fatMobility[a] : 1.0;
-    const mobB = fatMobility ? fatMobility[b] : 1.0;
-    const wa = 0.12 + 0.88 * mobA;
-    const wb = 0.12 + 0.88 * mobB;
-    const invSum = 1 / (wa + wb || 1);
-    edgeFa[i] = wa * invSum;
-    edgeFb[i] = wb * invSum;
+  let writeIdx = 0;
+  for (let ci = 0; ci < colorOrder.length; ci++) {
+    const c = colorOrder[ci];
+    const start = colorOffsets[c];
+    const end = start + colorCounts[c];
+    for (let k = start; k < end; k++) {
+      const src = bucketedIdx[k];
+      const a = edgesA[src];
+      const b = edgesB[src];
+      const r = restLens[src];
+      edgeA[writeIdx] = a;
+      edgeB[writeIdx] = b;
+      edgeA3[writeIdx] = a * 3;
+      edgeB3[writeIdx] = b * 3;
+      restLen[writeIdx] = r;
+      restLenSq[writeIdx] = r * r;
+      invRestLen[writeIdx] = 1 / r;
+      const mobA = fatMobility ? fatMobility[a] : 1.0;
+      const mobB = fatMobility ? fatMobility[b] : 1.0;
+      const wa = 0.12 + 0.88 * mobA;
+      const wb = 0.12 + 0.88 * mobB;
+      const invSum = 1 / (wa + wb || 1);
+      edgeFa[writeIdx] = wa * invSum;
+      edgeFb[writeIdx] = wb * invSum;
+      writeIdx++;
+    }
   }
 
   const triCount = (indices.length / 3) | 0;
@@ -329,89 +425,166 @@ export function getSkinEdgeCache(skinData: StretchCouplableMesh): SkinEdgeCache 
   const feLen = fEdgeA.length;
   const ftLen = fTriA.length;
   const creaseReady = canPackCrease && fvLen > 0;
+  let cleftVerts: number[] = [];
+  if (canPackCrease) {
+    for (let v = 0; v < vCount; v++) {
+      const v3 = v * 3;
+      const rx = restPositions[v3];
+      const ry = restPositions[v3 + 1];
+      if ((rx < 0 ? -rx : rx) < 0.14 && ry > 0.44 && ry < 1.02) {
+        cleftVerts.push(v);
+      }
+    }
+  }
+  const cleftLen = cleftVerts.length;
+  const cleftReady = canPackCrease && cleftLen > 0;
+  const pullSlotFloats = 1 + kVox * 2;
+  const pullReady = kVox > 0 && voxDispCount > 0 && Boolean(voxelIndices && voxelWeights);
 
   let wasm: SkinWasmCache | null = null;
+  // Reserve 4 trailing slots so dummyVertIdx = paddedVertCount - 1 and infDummy = paddedVertCount - 2
+  const dqsPaddedVertCount = (vCount + 3) & ~3;
+  const paddedVertCount = dqsPaddedVertCount + 4;
+  const infDummyVertByteOff = (paddedVertCount - 2) * 16;
+  const dummyVertByteOff = (paddedVertCount - 1) * 16;
+  const edgeBlockCount = Math.max(1, paddedEdgeCount >> 2);
+  const vertBlockCount = Math.max(1, dqsPaddedVertCount >> 2);
+  const surfBucketMaxVerts = vCount + 18 * 4;
   const totalBytes =
-    vCount * 12 + // pos
-    vCount * 12 + // norm
-    edgeCount * 32 + // edges
-    edgeCount * 4 + // activeEdgesPtr
+    paddedVertCount * 16 + // pos (16B aligned)
+    paddedVertCount * 16 + // norm (16B aligned)
+    edgeBlockCount * 128 + // edges (AoSoA-4 128B vertex-disjoint color blocks)
+    Math.max(1, edgeBlockCount) * 8 + // activeEdgesPtr (ping-pong 2x active 128B block ptrs)
     triCount * 12 + // triByteIdx
-    vCount * 12 + // accum
+    paddedVertCount * 16 + // accum (16B aligned)
     vCount * 4 + // wsum
     vCount + // partFlags
+    18 * 16 + // surfBucketMeta
+    surfBucketMaxVerts * 4 + // surfBucketVerts
     12 * 16 * 4 + // capData
     16 + 112 + 16 + 112 + // part/crease lists
     80 + // joints
-    (canPackDqs ? vCount * 32 + MAX_WASM_BONES * 32 : 0) +
-    (canPackMuscle ? vCount * 20 + musCapacity * 16 : 0) +
-    (kVox > 0 ? vCount * kVox * 8 + voxDispCount * 12 : 0) +
+    (canPackDqs ? vertBlockCount * 176 + paddedVertCount * 16 + MAX_WASM_BONES * 32 : 0) +
+    (canPackMuscle ? vertBlockCount * 80 + musCapacity * 16 : 0) +
+    (kVox > 0 ? vCount * kVox * 8 + voxDispCount * 12 + 4 : 0) +
+    (pullReady ? vCount * pullSlotFloats * 4 + voxDispCount * 16 : 0) +
     (creaseReady
       ? fvLen * 4 + fvLen + feLen * 12 + ftLen * 12 + vCount * 12 + ftLen * 4 + 48
       : 0) +
+    (cleftReady ? cleftLen * 16 + 80 : 0) +
     2048;
 
   const arena = SimWasmArena.create(totalBytes);
   if (arena) {
-    const posPtr = arena.allocBytes(vCount * 12);
-    const normPtr = arena.allocBytes(vCount * 12);
-    const edgesPtr = arena.allocBytes(edgeCount * 32);
-    const activeEdgesPtr = arena.allocBytes(Math.max(1, edgeCount) * 4);
+    const posPtr = arena.allocBytes(paddedVertCount * 16);
+    const normPtr = arena.allocBytes(paddedVertCount * 16);
+    const edgesPtr = arena.allocBytes(edgeBlockCount * 128);
+    const activeEdgesPtr = arena.allocBytes(Math.max(1, edgeBlockCount) * 8);
     const triByteIdxPtr = arena.allocBytes(triCount * 12);
-    const accumPtr = arena.allocBytes(vCount * 12);
+    const accumPtr = arena.allocBytes(paddedVertCount * 16);
     const wsumPtr = arena.allocBytes(vCount * 4);
     const partFlagsPtr = arena.allocBytes(vCount);
+    const surfBucketMetaPtr = arena.allocBytes(18 * 16);
+    const surfBucketVertsPtr = arena.allocBytes(surfBucketMaxVerts * 4);
     const capPtr = arena.allocBytes(12 * 16 * 4);
     const partOffPtr = arena.allocBytes(16);
     const partListPtr = arena.allocBytes(112);
     const creaseOffPtr = arena.allocBytes(16);
     const creaseListPtr = arena.allocBytes(112);
     const jointsPtr = arena.allocBytes(80);
+    const infDummyF32 = arena.f32(posPtr + infDummyVertByteOff, 4);
+    infDummyF32[0] = 1e9;
+    infDummyF32[1] = 1e9;
+    infDummyF32[2] = 1e9;
+    infDummyF32[3] = 0;
 
-    const eI32 = arena.i32(edgesPtr, edgeCount * 8);
-    const eF32 = arena.f32(edgesPtr, edgeCount * 8);
+    const eI32 = arena.i32(edgesPtr, edgeBlockCount * 32);
+    const eF32 = arena.f32(edgesPtr, edgeBlockCount * 32);
     const canPackU16 = vCount <= 65535;
-    for (let i = 0; i < edgeCount; i++) {
-      const o = i * 8;
-      eI32[o] = edgeA3[i] * 4;
-      eI32[o + 1] = edgeB3[i] * 4;
-      eF32[o + 2] = restLen[i];
-      eF32[o + 3] = restLenSq[i];
-      eF32[o + 4] = invRestLen[i];
-      eF32[o + 5] = edgeFa[i];
-      eF32[o + 6] = edgeFb[i];
-      eI32[o + 7] = canPackU16 ? (edgeA[i] | (edgeB[i] << 16)) : 0;
+    let b = 0;
+    let eCursor = 0;
+    for (let ci = 0; ci < colorOrder.length; ci++) {
+      const c = colorOrder[ci];
+      const cnt = colorCounts[c];
+      const endCursor = eCursor + cnt;
+      const step = c < 31 ? 4 : 1;
+      while (eCursor < endCursor) {
+        const o32 = b * 32;
+        for (let lane = 0; lane < 4; lane++) {
+          if (lane < step && eCursor < endCursor) {
+            const idx = eCursor++;
+            eI32[o32 + lane] = edgeA[idx] * 16;
+            eI32[o32 + 4 + lane] = edgeB[idx] * 16;
+            eF32[o32 + 8 + lane] = restLen[idx];
+            eF32[o32 + 12 + lane] = restLenSq[idx];
+            eF32[o32 + 16 + lane] = invRestLen[idx];
+            eF32[o32 + 20 + lane] = edgeFa[idx];
+            eF32[o32 + 24 + lane] = edgeFb[idx];
+            eI32[o32 + 28 + lane] = canPackU16 ? (edgeA[idx] | (edgeB[idx] << 16)) : 0;
+          } else {
+            eI32[o32 + lane] = dummyVertByteOff;
+            eI32[o32 + 4 + lane] = dummyVertByteOff;
+            eF32[o32 + 8 + lane] = 1;
+            eF32[o32 + 12 + lane] = 1;
+            eF32[o32 + 16 + lane] = 1;
+            eF32[o32 + 20 + lane] = 0;
+            eF32[o32 + 24 + lane] = 0;
+            eI32[o32 + 28 + lane] = 0;
+          }
+        }
+        b++;
+      }
     }
     const tI32 = arena.i32(triByteIdxPtr, triCount * 3);
     for (let i = 0; i < triCount * 3; i++) {
-      tI32[i] = indices[i] * 12;
+      tI32[i] = indices[i] * 16;
     }
 
     let dqsVertsPtr = 0;
+    let dqsPosPtr = 0;
+    let dqsPos: Float32Array = new Float32Array(0);
     let dqPtr = 0;
     let dq: Float32Array = new Float32Array(0);
     if (canPackDqs && boneIndices && boneWeights) {
-      dqsVertsPtr = arena.allocBytes(vCount * 32);
+      dqsVertsPtr = arena.allocBytes(vertBlockCount * 176);
+      dqsPosPtr = arena.allocBytes(paddedVertCount * 16);
+      dqsPos = arena.f32(dqsPosPtr, vCount * 3);
       dqPtr = arena.allocBytes(MAX_WASM_BONES * 32);
       dq = arena.f32(dqPtr, MAX_WASM_BONES * 8);
-      const dvF32 = arena.f32(dqsVertsPtr, vCount * 8);
-      const dvU8 = arena.u8(dqsVertsPtr, vCount * 32);
-      for (let v = 0; v < vCount; v++) {
-        const v3 = v * 3;
-        const v4 = v * 4;
-        const o8 = v * 8;
-        const o32 = v * 32;
-        dvF32[o8] = restPositions[v3];
-        dvF32[o8 + 1] = restPositions[v3 + 1];
-        dvF32[o8 + 2] = restPositions[v3 + 2];
-        dvU8[o32 + 12] = boneIndices[v4];
-        dvU8[o32 + 13] = boneIndices[v4 + 1];
-        dvU8[o32 + 14] = boneIndices[v4 + 2];
-        dvU8[o32 + 15] = boneIndices[v4 + 3];
-        dvF32[o8 + 4] = boneWeights[v4];
-        dvF32[o8 + 5] = boneWeights[v4 + 1];
-        dvF32[o8 + 6] = boneWeights[v4 + 2];
-        dvF32[o8 + 7] = boneWeights[v4 + 3];
+      const dvF32 = arena.f32(dqsVertsPtr, vertBlockCount * 44);
+      const dvI32 = arena.i32(dqsVertsPtr, vertBlockCount * 44);
+      for (let b = 0; b < vertBlockCount; b++) {
+        const o44 = b * 44;
+        for (let lane = 0; lane < 4; lane++) {
+          const v = b * 4 + lane;
+          if (v < vCount) {
+            const v3 = v * 3;
+            const v4 = v * 4;
+            dvF32[o44 + lane] = restPositions[v3];
+            dvF32[o44 + 4 + lane] = restPositions[v3 + 1];
+            dvF32[o44 + 8 + lane] = restPositions[v3 + 2];
+            dvI32[o44 + 12 + lane] = boneIndices[v4] * 32;
+            dvI32[o44 + 16 + lane] = boneIndices[v4 + 1] * 32;
+            dvI32[o44 + 20 + lane] = boneIndices[v4 + 2] * 32;
+            dvI32[o44 + 24 + lane] = boneIndices[v4 + 3] * 32;
+            dvF32[o44 + 28 + lane] = boneWeights[v4];
+            dvF32[o44 + 32 + lane] = boneWeights[v4 + 1];
+            dvF32[o44 + 36 + lane] = boneWeights[v4 + 2];
+            dvF32[o44 + 40 + lane] = boneWeights[v4 + 3];
+          } else {
+            dvF32[o44 + lane] = 0;
+            dvF32[o44 + 4 + lane] = 0;
+            dvF32[o44 + 8 + lane] = 0;
+            dvI32[o44 + 12 + lane] = 0;
+            dvI32[o44 + 16 + lane] = 0;
+            dvI32[o44 + 20 + lane] = 0;
+            dvI32[o44 + 24 + lane] = 0;
+            dvF32[o44 + 28 + lane] = 1;
+            dvF32[o44 + 32 + lane] = 0;
+            dvF32[o44 + 36 + lane] = 0;
+            dvF32[o44 + 40 + lane] = 0;
+          }
+        }
       }
     }
 
@@ -419,30 +592,45 @@ export function getSkinEdgeCache(skinData: StretchCouplableMesh): SkinEdgeCache 
     let musStatePtr = 0;
     let musState: Float32Array = new Float32Array(0);
     if (canPackMuscle && muscleIndices && muscleWeights && restNormals) {
-      musVertsPtr = arena.allocBytes(vCount * 20);
+      musVertsPtr = arena.allocBytes(vertBlockCount * 80);
       musStatePtr = arena.allocBytes(musCapacity * 16);
       musState = arena.f32(musStatePtr, musCapacity * 4);
-      const mvF32 = arena.f32(musVertsPtr, vCount * 5);
-      const mvI32 = arena.i32(musVertsPtr, vCount * 5);
-      for (let v = 0; v < vCount; v++) {
-        const v3 = v * 3;
-        const o5 = v * 5;
-        const mw = muscleWeights[v];
-        const mi = mw > 1e-4 ? muscleIndices[v] : -1;
-        mvF32[o5] = restNormals[v3];
-        mvF32[o5 + 1] = restNormals[v3 + 1];
-        mvF32[o5 + 2] = restNormals[v3 + 2];
-        mvI32[o5 + 3] = mi;
-        mvF32[o5 + 4] = mw;
+      const mvF32 = arena.f32(musVertsPtr, vertBlockCount * 20);
+      const mvI32 = arena.i32(musVertsPtr, vertBlockCount * 20);
+      for (let b = 0; b < vertBlockCount; b++) {
+        const o20 = b * 20;
+        for (let lane = 0; lane < 4; lane++) {
+          const v = b * 4 + lane;
+          if (v < vCount) {
+            const v3 = v * 3;
+            const mw = muscleWeights[v];
+            const mi = mw > 1e-4 ? muscleIndices[v] : -1;
+            mvF32[o20 + lane] = restNormals[v3];
+            mvF32[o20 + 4 + lane] = restNormals[v3 + 1];
+            mvF32[o20 + 8 + lane] = restNormals[v3 + 2];
+            mvI32[o20 + 12 + lane] = mi >= 0 ? mi * 16 : -1;
+            mvF32[o20 + 16 + lane] = mw;
+          } else {
+            mvF32[o20 + lane] = 0;
+            mvF32[o20 + 4 + lane] = 0;
+            mvF32[o20 + 8 + lane] = 0;
+            mvI32[o20 + 12 + lane] = -1;
+            mvF32[o20 + 16 + lane] = 0;
+          }
+        }
       }
     }
 
     let voxBindPtr = 0;
     let voxDispPtr = 0;
     let voxDisp: Float32Array = new Float32Array(0);
+    let pullSlotsPtr = 0;
+    let skinPullPtr = 0;
+    let skinPull: Float32Array = new Float32Array(0);
+    let voxWeightAccumPtr = 0;
     if (kVox > 0 && voxelIndices && voxelWeights) {
       voxBindPtr = arena.allocBytes(vCount * kVox * 8);
-      voxDispPtr = arena.allocBytes(voxDispCount * 12);
+      voxDispPtr = arena.allocBytes(voxDispCount * 12 + 4);
       voxDisp = arena.f32(voxDispPtr, voxDispCount * 3);
       const vbI32 = arena.i32(voxBindPtr, vCount * kVox * 2);
       const vbF32 = arena.f32(voxBindPtr, vCount * kVox * 2);
@@ -469,6 +657,37 @@ export function getSkinEdgeCache(skinData: StretchCouplableMesh): SkinEdgeCache 
           }
           vbI32[out] = vi * 12;
           vbF32[out + 1] = voxelWeights[baseSlot + k] * scale;
+        }
+      }
+
+      if (pullReady) {
+        pullSlotsPtr = arena.allocBytes(vCount * pullSlotFloats * 4);
+        skinPullPtr = arena.allocBytes(voxDispCount * 12);
+        skinPull = arena.f32(skinPullPtr, voxDispCount * 3);
+        voxWeightAccumPtr = arena.allocBytes(voxDispCount * 4);
+        const psI32 = arena.i32(pullSlotsPtr, vCount * pullSlotFloats);
+        const psF32 = arena.f32(pullSlotsPtr, vCount * pullSlotFloats);
+        for (let v = 0; v < vCount; v++) {
+          const mob = fatMobility ? fatMobility[v] : 1.0;
+          const base = v * pullSlotFloats;
+          if (mob <= 0.01) {
+            psF32[base] = 0;
+            psI32[base + 1] = -1;
+            continue;
+          }
+          psF32[base] = mob;
+          const vBase = v * kVox;
+          for (let k = 0; k < kVox; k++) {
+            const vi = voxelIndices[vBase + k];
+            const out = base + 1 + k * 2;
+            if (vi < 0) {
+              psI32[out] = -1;
+              psF32[out + 1] = 0;
+              break;
+            }
+            psI32[out] = vi * 4;
+            psF32[out + 1] = voxelWeights[vBase + k];
+          }
         }
       }
     }
@@ -500,7 +719,7 @@ export function getSkinEdgeCache(skinData: StretchCouplableMesh): SkinEdgeCache 
       for (let i = 0; i < fvLen; i++) {
         const v = fVerts[i];
         const z = skinZones[v];
-        fvI32[i] = v;
+        fvI32[i] = v * 4;
         ffU8[i] = (isCreaseZone(z) ? 1 : 0) | (isFoldZone(z) ? 2 : 0);
       }
       if (feLen > 0) {
@@ -508,8 +727,8 @@ export function getSkinEdgeCache(skinData: StretchCouplableMesh): SkinEdgeCache 
         const feF32 = arena.f32(foldEdgesPtr, feLen * 3);
         for (let i = 0; i < feLen; i++) {
           const o = i * 3;
-          feI32[o] = fEdgeA[i];
-          feI32[o + 1] = fEdgeB[i];
+          feI32[o] = fEdgeA[i] * 4;
+          feI32[o + 1] = fEdgeB[i] * 4;
           feF32[o + 2] = fEdgeInvSq[i];
         }
       }
@@ -517,10 +736,39 @@ export function getSkinEdgeCache(skinData: StretchCouplableMesh): SkinEdgeCache 
         const ftI32 = arena.i32(foldTrisPtr, ftLen * 3);
         for (let i = 0; i < ftLen; i++) {
           const o = i * 3;
-          ftI32[o] = fTriA[i];
-          ftI32[o + 1] = fTriB[i];
-          ftI32[o + 2] = fTriC[i];
+          ftI32[o] = fTriA[i] * 4;
+          ftI32[o + 1] = fTriB[i] * 4;
+          ftI32[o + 2] = fTriC[i] * 4;
         }
+      }
+    }
+
+    let cleftVertsPtr = 0;
+    let cleftParamsPtr = 0;
+    let cleftParams: Float32Array = new Float32Array(0);
+    if (cleftReady && skinZones) {
+      cleftVertsPtr = arena.allocBytes(cleftLen * 16);
+      cleftParamsPtr = arena.allocBytes(72);
+      cleftParams = arena.f32(cleftParamsPtr, 18);
+      const cvI32 = arena.i32(cleftVertsPtr, cleftLen * 4);
+      const cvF32 = arena.f32(cleftVertsPtr, cleftLen * 4);
+      for (let i = 0; i < cleftLen; i++) {
+        const v = cleftVerts[i];
+        const zId = skinZones[v];
+        const legFlag =
+          zId === SKIN_ZONE_THIGH_L ||
+          zId === SKIN_ZONE_THIGH_R ||
+          zId === SKIN_ZONE_HIP_CREASE_L ||
+          zId === SKIN_ZONE_HIP_CREASE_R
+            ? 1
+            : zId === SKIN_ZONE_PELVIS_ABDOMEN
+              ? 2
+              : 0;
+        const o4 = i * 4;
+        cvI32[o4] = v * 16;
+        cvF32[o4 + 1] = restPositions[v * 3];
+        cvI32[o4 + 2] = legFlag;
+        cvI32[o4 + 3] = 0;
       }
     }
 
@@ -535,6 +783,9 @@ export function getSkinEdgeCache(skinData: StretchCouplableMesh): SkinEdgeCache 
       accumPtr,
       wsumPtr,
       partFlagsPtr,
+      surfBucketMetaPtr,
+      surfBucketVertsPtr,
+      infDummyVertByteOff,
       capPtr,
       partOffPtr,
       partListPtr,
@@ -543,6 +794,8 @@ export function getSkinEdgeCache(skinData: StretchCouplableMesh): SkinEdgeCache 
       jointsPtr,
       hasDqs: canPackDqs,
       dqsVertsPtr,
+      dqsPosPtr,
+      dqsPos,
       dqPtr,
       dq,
       hasMuscle: canPackMuscle,
@@ -555,6 +808,11 @@ export function getSkinEdgeCache(skinData: StretchCouplableMesh): SkinEdgeCache 
       voxDispPtr,
       voxDisp,
       voxDispCount,
+      pullReady,
+      pullSlotsPtr,
+      skinPullPtr,
+      skinPull,
+      voxWeightAccumPtr,
       creaseReady,
       foldVertsPtr,
       foldFlagsPtr,
@@ -569,11 +827,18 @@ export function getSkinEdgeCache(skinData: StretchCouplableMesh): SkinEdgeCache 
       activeTrisPtr,
       creaseParamsPtr,
       creaseParams,
+      cleftReady,
+      cleftVertsPtr,
+      cleftLen,
+      cleftParamsPtr,
+      cleftParams,
       pos: arena.f32(posPtr, vCount * 3),
       norm: arena.f32(normPtr, vCount * 3),
-      accum: arena.f32(accumPtr, vCount * 3),
+      accum: arena.f32(accumPtr, paddedVertCount * 4),
       wsum: arena.f32(wsumPtr, vCount),
       partFlags: arena.u8(partFlagsPtr, vCount),
+      surfBucketMeta: arena.i32(surfBucketMetaPtr, 18 * 4),
+      surfBucketVerts: arena.i32(surfBucketVertsPtr, surfBucketMaxVerts),
       partFlagsReady: false,
       capData: arena.f32(capPtr, 12 * 16),
       partOff: arena.u8(partOffPtr, 16),
@@ -592,10 +857,12 @@ export function getSkinEdgeCache(skinData: StretchCouplableMesh): SkinEdgeCache 
   fTriA = [];
   fTriB = [];
   fTriC = [];
+  cleftVerts = [];
 
   const cache: SkinEdgeCache = {
     vertexCount: vCount,
     edgeCount,
+    paddedEdgeCount,
     edgeA,
     edgeB,
     edgeA3,
@@ -652,9 +919,14 @@ export function evalSkinDqsPositionsInto(
   const w = getSkinEdgeCache(skinData).wasm;
   if (w && w.hasDqs && boneCount <= MAX_WASM_BONES) {
     w.dq.set(dq.subarray(0, boneCount * 8));
-    w.arena.exports.evalDqsBlend(w.dqsVertsPtr, w.dqPtr, w.posPtr, vCount, 0, 0, 0, 0);
-    if (outPos !== w.pos) {
-      outPos.set(w.pos);
+    if (outPos === w.dqsPos) {
+      w.arena.exports.evalDqsBlend(w.dqsVertsPtr, w.dqPtr, w.dqsPosPtr, vCount, 0, 0, 0, 0);
+    } else {
+      w.arena.exports.evalDqsBlend(w.dqsVertsPtr, w.dqPtr, w.posPtr, vCount, 0, 0, 0, 0);
+      if (outPos !== w.pos) {
+        w.arena.exports.pack16To12(w.posPtr, vCount);
+        outPos.set(w.pos);
+      }
     }
     return;
   }
@@ -739,7 +1011,7 @@ export function getCachedSkinDqsPositions(
   if (!cache) return null;
   const boneCount = Math.min(32, (boneSkinMatrices.length / 16) | 0);
   if (!isSamePoseSnap(cache, boneSkinMatrices, boneCount)) return null;
-  return cache.posedPos;
+  return cache.wasm && cache.wasm.hasDqs ? cache.wasm.dqsPos : cache.posedPos;
 }
 
 const SKIN_TO_FAT_STRIDE = 2;
@@ -771,12 +1043,11 @@ export function computeSkinToFatCoupling(
     cache;
   const boneCount = Math.min(32, (boneSkinMatrices.length / 16) | 0);
   const samePose = isSamePoseSnap(cache, boneSkinMatrices, boneCount);
-  let posAlreadyInWasm = false;
+  const w = cache.wasm;
+  const useWasmDqs = Boolean(w && w.hasDqs && w.canPackU16);
   if (!samePose) {
-    if (cache.wasm && cache.wasm.hasDqs && cache.wasm.canPackU16) {
-      evalSkinDqsPositionsInto(skinData, boneSkinMatrices, cache.wasm.pos);
-      posedPos.set(cache.wasm.pos);
-      posAlreadyInWasm = true;
+    if (useWasmDqs && w) {
+      evalSkinDqsPositionsInto(skinData, boneSkinMatrices, w.dqsPos);
     } else {
       evalSkinDqsPositionsInto(skinData, boneSkinMatrices, posedPos);
     }
@@ -785,12 +1056,34 @@ export function computeSkinToFatCoupling(
 
   let strainAccum = accum;
   let strainWeight = weightSum;
-  if (cache.wasm && cache.wasm.canPackU16) {
-    const w = cache.wasm;
-    if (!posAlreadyInWasm) w.pos.set(posedPos);
+  if (w && w.canPackU16) {
+    const strainPosPtr = useWasmDqs ? w.dqsPosPtr : w.posPtr;
+    if (!useWasmDqs) {
+      w.pos.set(posedPos);
+      w.arena.exports.unpack12To16(w.posPtr, cache.vertexCount);
+    }
     w.accum.fill(0);
     w.wsum.fill(0);
-    w.arena.exports.skinEdgeStrain(w.posPtr, w.edgesPtr, w.accumPtr, w.wsumPtr, edgeCount);
+    w.arena.exports.skinEdgeStrain(strainPosPtr, w.edgesPtr, w.accumPtr, w.wsumPtr, cache.paddedEdgeCount);
+    if (w.pullReady && nVox <= w.voxDispCount) {
+      w.arena.exports.skinScatterPull(
+        w.accumPtr,
+        w.wsumPtr,
+        w.pullSlotsPtr,
+        w.skinPullPtr,
+        w.voxWeightAccumPtr,
+        cache.vertexCount,
+        nVox,
+        w.kVox,
+      );
+      if (nVox === w.voxDispCount) {
+        sim.skinPullForce.set(w.skinPull);
+      } else {
+        sim.skinPullForce.set(w.skinPull.subarray(0, nVox * 3));
+      }
+      return;
+    }
+    w.arena.exports.pack16To12(w.accumPtr, cache.vertexCount);
     strainAccum = w.accum;
     strainWeight = w.wsum;
   } else {
@@ -926,17 +1219,20 @@ export function applySkinMembraneStretchCoupling(
   if (!trackSeeds && cache.wasm) {
     const w = cache.wasm;
     const inPlace = outPositions === w.pos;
-    if (!inPlace) w.pos.set(outPositions);
+    if (!inPlace) {
+      w.pos.set(outPositions);
+      w.arena.exports.unpack12To16(w.posPtr, cache.vertexCount);
+    }
     // Compacted multi-pass stretch: apply mid/high-band relaxation across active edges only
     // after pass 0 (eliminates ~68% of sqrt/div work while keeping vertex deviation <0.25mm).
     const compactLow = iterations >= 2 || skipLowBand ? 0.0 : sLow;
-    const collectHiSq = iterations >= 2 ? 1.48 : 0.0;
+    const collectHiSq = iterations >= 2 ? 1.525 : 0.0;
     const reuseCount = reuseActiveEdges && w.lastActiveEdgeCount > 0 ? w.lastActiveEdgeCount : 0;
     const ret = w.arena.exports.skinStretchGs(
       w.posPtr,
       w.edgesPtr,
       w.activeEdgesPtr,
-      edgeCount,
+      cache.paddedEdgeCount,
       sHigh,
       sMid,
       compactLow,
@@ -948,7 +1244,10 @@ export function applySkinMembraneStretchCoupling(
     if (collectHiSq > 0 && reuseCount === 0) {
       w.lastActiveEdgeCount = ret;
     }
-    if (!inPlace) outPositions.set(w.pos);
+    if (!inPlace) {
+      w.arena.exports.pack16To12(w.posPtr, cache.vertexCount);
+      outPositions.set(w.pos);
+    }
     return;
   }
   let seedVertCount = 0;

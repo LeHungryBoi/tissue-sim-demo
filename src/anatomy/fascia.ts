@@ -444,7 +444,6 @@ export function deformFasciaMesh(
   const vCount = restPositions.length / 3;
   const edgeCache = getSkinEdgeCache(fasciaData);
   const wasm = edgeCache.wasm;
-  const workPos = wasm ? wasm.pos : outPositions;
   const mCount = muscleSim ? muscleSim.muscleCount : 0;
   const mBulges = muscleSim ? muscleSim.contractionBulges : null;
   const mPoke = muscleSim ? muscleSim.pokeIndent : null;
@@ -457,6 +456,8 @@ export function deformFasciaMesh(
       (!mBulges || (wasm.hasMuscle && mCount <= wasm.musCapacity)) &&
       (!voxelDisp || (wasm.kVox === 4 && voxelDisp.length >= wasm.voxDispCount * 3)),
   );
+  const activeWasm = canWasmDqs ? wasm : null;
+  const workPos = activeWasm ? activeWasm.pos : outPositions;
 
   if (canWasmDqs && wasm) {
     wasm.dq.set(dq.subarray(0, boneCount * 8));
@@ -633,22 +634,22 @@ export function deformFasciaMesh(
       indices,
       true,
       restPositions,
-      wasm,
+      activeWasm,
     );
   }
 
   applySkinMembraneStretchCoupling(fasciaData, workPos, 1, 1.6, 0, true);
 
-  if (wasm) {
-    wasm.arena.exports.computeNormals(
-      wasm.posPtr,
-      wasm.triByteIdxPtr,
-      wasm.normPtr,
+  if (activeWasm) {
+    activeWasm.arena.exports.computeNormals(
+      activeWasm.posPtr,
+      activeWasm.triByteIdxPtr,
+      activeWasm.normPtr,
       vCount,
-      wasm.triCount,
+      activeWasm.triCount,
     );
-    outPositions.set(wasm.pos);
-    outNormals.set(wasm.norm);
+    outPositions.set(activeWasm.pos);
+    outNormals.set(activeWasm.norm);
   } else {
     computeVertexNormalsFast(outPositions, indices, outNormals);
   }

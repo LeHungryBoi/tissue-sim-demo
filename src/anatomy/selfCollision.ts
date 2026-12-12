@@ -652,7 +652,10 @@ export function applySurfaceCreaseAndSelfCollision(
 
   if (wasmCache && wasmCache.creaseReady && hasRest) {
     const inPlace = positions === wasmCache.pos;
-    if (!inPlace) wasmCache.pos.set(positions);
+    if (!inPlace) {
+      wasmCache.pos.set(positions);
+      wasmCache.arena.exports.unpack12To16(wasmCache.posPtr, vCount);
+    }
     const pr = wasmCache.creaseParams;
     pr[0] = ctx ? 1 : 0;
     pr[1] = shLx; pr[2] = shLy; pr[3] = shLz;
@@ -677,7 +680,10 @@ export function applySurfaceCreaseAndSelfCollision(
       wasmCache.creaseParamsPtr,
       isFascia ? 2 : 4,
     );
-    if (!inPlace) positions.set(wasmCache.pos);
+    if (!inPlace) {
+      wasmCache.arena.exports.pack16To12(wasmCache.posPtr, vCount);
+      positions.set(wasmCache.pos);
+    }
   } else {
     if (_creaseNeighborAccum.length < vCount * 3) {
       _creaseNeighborAccum = new Float32Array(vCount * 3);
@@ -901,20 +907,30 @@ export function applySurfaceCreaseAndSelfCollision(
       wasmCache.partFlagsReady = true;
     }
     const inPlace = positions === wasmCache.pos;
-    if (!inPlace) wasmCache.pos.set(positions);
+    if (!inPlace) {
+      wasmCache.pos.set(positions);
+      wasmCache.arena.exports.unpack12To16(wasmCache.posPtr, vCount);
+    }
     const wCap = wasmCache.capData;
-    wCap.set(capData);
     for (let c = 0; c < ctx.activeCount; c++) {
       const o = c * CAP_STRIDE;
-      wCap[o + 8] -= surfPad;
-      wCap[o + 9] += surfPad;
-      wCap[o + 10] -= surfPad;
-      wCap[o + 11] += surfPad;
-      wCap[o + 12] -= surfPad;
-      wCap[o + 13] += surfPad;
-      const mr = wCap[o + 14] + surfPad;
-      wCap[o + 14] = mr;
-      wCap[o + 15] = mr * mr;
+      const mr = capData[o + 14] + surfPad;
+      wCap[o] = capData[o + 1];
+      wCap[o + 1] = capData[o + 2];
+      wCap[o + 2] = capData[o + 3];
+      wCap[o + 3] = capData[o + 7];
+      wCap[o + 4] = capData[o + 4];
+      wCap[o + 5] = capData[o + 5];
+      wCap[o + 6] = capData[o + 6];
+      wCap[o + 7] = mr;
+      wCap[o + 8] = capData[o + 8] - surfPad;
+      wCap[o + 9] = capData[o + 10] - surfPad;
+      wCap[o + 10] = capData[o + 12] - surfPad;
+      wCap[o + 11] = mr * mr;
+      wCap[o + 12] = capData[o + 9] + surfPad;
+      wCap[o + 13] = capData[o + 11] + surfPad;
+      wCap[o + 14] = capData[o + 13] + surfPad;
+      wCap[o + 15] = capData[o];
     }
     wasmCache.partOff.set(partCapOffsets);
     wasmCache.partList.set(partCapList);
@@ -940,7 +956,10 @@ export function applySurfaceCreaseAndSelfCollision(
       vCount,
       surfPad,
     );
-    if (!inPlace) positions.set(wasmCache.pos);
+    if (!inPlace) {
+      wasmCache.arena.exports.pack16To12(wasmCache.posPtr, vCount);
+      positions.set(wasmCache.pos);
+    }
   } else for (let v = 0; v < vCount; v++) {
     const zoneId = skinZones[v];
     const partA = _zonePartLut[zoneId];
@@ -1083,19 +1102,59 @@ export function applySurfaceCreaseAndSelfCollision(
   }
 
   // 3. Posed pelvic-frame gluteal cleft apposition/opening & upper inner-thigh contact
-  if (!isFascia && cachedFold && restPositions) {
-    applyGluteAndInnerThighContact(
-      cachedFold.cleftVerts,
-      positions,
-      restPositions,
-      skinZones,
-      ctx.pelvis,
-      ctx.thorax,
-      ctx.hipL,
-      ctx.hipR,
-      ctx.gluteOpenL,
-      ctx.gluteOpenR,
-      ctx.medialReach,
-    );
+  if (!isFascia && ctx) {
+    if (wasmCache && wasmCache.cleftReady) {
+      const inPlace = positions === wasmCache.pos;
+      if (!inPlace) {
+        wasmCache.pos.set(positions);
+        wasmCache.arena.exports.unpack12To16(wasmCache.posPtr, vCount);
+      }
+      const { pelvis, thorax, hipL, hipR, gluteOpenL, gluteOpenR, medialReach } = ctx;
+      let rX = hipL[0] - hipR[0], rY = hipL[1] - hipR[1], rZ = hipL[2] - hipR[2];
+      const rLen = Math.hypot(rX, rY, rZ) || 1;
+      rX /= rLen; rY /= rLen; rZ /= rLen;
+      let uX = thorax[0] - pelvis[0], uY = thorax[1] - pelvis[1], uZ = thorax[2] - pelvis[2];
+      const ur = uX * rX + uY * rY + uZ * rZ;
+      uX -= ur * rX; uY -= ur * rY; uZ -= ur * rZ;
+      const uLen = Math.hypot(uX, uY, uZ) || 1;
+      uX /= uLen; uY /= uLen; uZ /= uLen;
+      const cp = wasmCache.cleftParams;
+      cp[0] = rX; cp[1] = rY; cp[2] = rZ;
+      cp[3] = uX; cp[4] = uY; cp[5] = uZ;
+      cp[6] = rY * uZ - rZ * uY;
+      cp[7] = rZ * uX - rX * uZ;
+      cp[8] = rX * uY - rY * uX;
+      cp[9] = (hipL[0] + hipR[0]) * 0.5;
+      cp[10] = (hipL[1] + hipR[1]) * 0.5;
+      cp[11] = (hipL[2] + hipR[2]) * 0.5;
+      cp[12] = pelvis[0]; cp[13] = pelvis[1]; cp[14] = pelvis[2];
+      cp[15] = gluteOpenL;
+      cp[16] = gluteOpenR;
+      cp[17] = medialReach;
+      wasmCache.arena.exports.gluteThighContact(
+        wasmCache.posPtr,
+        wasmCache.cleftVertsPtr,
+        wasmCache.cleftLen,
+        wasmCache.cleftParamsPtr,
+      );
+      if (!inPlace) {
+        wasmCache.arena.exports.pack16To12(wasmCache.posPtr, vCount);
+        positions.set(wasmCache.pos);
+      }
+    } else if (cachedFold && restPositions) {
+      applyGluteAndInnerThighContact(
+        cachedFold.cleftVerts,
+        positions,
+        restPositions,
+        skinZones,
+        ctx.pelvis,
+        ctx.thorax,
+        ctx.hipL,
+        ctx.hipR,
+        ctx.gluteOpenL,
+        ctx.gluteOpenR,
+        ctx.medialReach,
+      );
+    }
   }
 }

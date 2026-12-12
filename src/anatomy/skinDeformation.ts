@@ -47,7 +47,12 @@ export function deformSkinMesh(
 
   const cachedDqs = getCachedSkinDqsPositions(skinData, boneSkinMatrices);
   if (cachedDqs) {
-    workPos.set(cachedDqs);
+    if (wasm && cachedDqs === wasm.dqsPos) {
+      wasm.arena.exports.copyBytesV128(wasm.posPtr, wasm.dqsPosPtr, vCount * 16);
+    } else {
+      workPos.set(cachedDqs);
+      if (wasm) wasm.arena.exports.unpack12To16(wasm.posPtr, vCount);
+    }
   } else {
     evalSkinDqsPositionsInto(skinData, boneSkinMatrices, workPos);
   }
@@ -56,6 +61,7 @@ export function deformSkinMesh(
     wasm.voxDisp.set(voxelDisp.subarray(0, wasm.voxDispCount * 3));
     wasm.arena.exports.addFatDisp(wasm.posPtr, wasm.voxBindPtr, wasm.voxDispPtr, vCount, 6);
   } else {
+    if (wasm) wasm.arena.exports.pack16To12(wasm.posPtr, vCount);
     for (let v = 0; v < vCount; v++) {
       const mob = fatMobility[v];
       if (mob <= 0.005) continue;
@@ -79,6 +85,7 @@ export function deformSkinMesh(
       workPos[v3 + 1] += jy * mob;
       workPos[v3 + 2] += jz * mob;
     }
+    if (wasm) wasm.arena.exports.unpack12To16(wasm.posPtr, vCount);
   }
 
   applySkinMembraneStretchCoupling(skinData, workPos, 6, 1.15, 0);

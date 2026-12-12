@@ -19,7 +19,7 @@ import type { FatSimBuffers } from './softBody';
 import type { FatVoxel } from './types';
 
 const MAX_WASM_FAT_BONES = 32;
-const DEFAULT_WASM_FAT_MUSCLES = 128;
+const DEFAULT_WASM_FAT_MUSCLES = 256;
 
 /** Shared calibrated Jacobi XPBD parameters (used by both CPU WASM/JS and WebGPU paths). */
 export const FAT_XPBD_SOLVER_ITERS = 3;
@@ -200,6 +200,8 @@ interface FatJacobiCache {
   vCount: number;
   edgeCount: number;
   tetCount: number;
+  paddedEdgeCount: number;
+  paddedTetCount: number;
   stiffVersion: number;
   jacobiWeights: Float32Array;
   arena: SimWasmArena | null;
@@ -229,6 +231,7 @@ interface FatJacobiCache {
   stateSynced: boolean;
   lastStepCounter: number;
   posView: Float32Array;
+  worldPosView: Float32Array;
   corrView: Float32Array;
   eLamView: Float32Array;
   tLamView: Float32Array;
@@ -285,31 +288,68 @@ function syncWasmConstraints(cache: FatJacobiCache, sim: FatSimBuffers): void {
     }
   }
   const restLen = sim.edgeRestLengths;
+  const edges = sim.constraintEdges;
   const eI32 = cache.edgesI32;
   const eF32 = cache.edgesF32;
-  for (let e = 0; e < cache.edgeCount; e++) {
-    const o = e * 6;
-    eI32[o] = soa.edgeA3[e] * 4;
-    eI32[o + 1] = soa.edgeB3[e] * 4;
-    eF32[o + 2] = restLen[e];
-    eF32[o + 3] = soa.edgeInvMassA[e];
-    eF32[o + 4] = soa.edgeInvMassB[e];
-    eF32[o + 5] = soa.edgeStiffFactor[e];
+  const eBlocks = cache.paddedEdgeCount >> 2;
+  for (let b = 0; b < eBlocks; b++) {
+    const o = b * 24;
+    const base = b * 4;
+    for (let k = 0; k < 4; k++) {
+      const e = base + k;
+      if (e < cache.edgeCount) {
+        const e2 = e * 2;
+        eI32[o + k] = edges[e2] * 16;
+        eI32[o + 4 + k] = edges[e2 + 1] * 16;
+        eF32[o + 8 + k] = restLen[e];
+        eF32[o + 12 + k] = soa.edgeInvMassA[e];
+        eF32[o + 16 + k] = soa.edgeInvMassB[e];
+        eF32[o + 20 + k] = soa.edgeStiffFactor[e];
+      } else {
+        eI32[o + k] = 0;
+        eI32[o + 4 + k] = 0;
+        eF32[o + 8 + k] = 1;
+        eF32[o + 12 + k] = 0;
+        eF32[o + 16 + k] = 0;
+        eF32[o + 20 + k] = 0;
+      }
+    }
   }
+
+  const tets = sim.tetrahedra;
   const tI32 = cache.tetsI32;
   const tF32 = cache.tetsF32;
-  for (let t = 0; t < cache.tetCount; t++) {
-    const o = t * 10;
-    tI32[o] = soa.tetO0[t] * 4;
-    tI32[o + 1] = soa.tetO1[t] * 4;
-    tI32[o + 2] = soa.tetO2[t] * 4;
-    tI32[o + 3] = soa.tetO3[t] * 4;
-    tF32[o + 4] = soa.tetInvSixRest[t];
-    tF32[o + 5] = soa.tetW0[t];
-    tF32[o + 6] = soa.tetW1[t];
-    tF32[o + 7] = soa.tetW2[t];
-    tF32[o + 8] = soa.tetW3[t];
-    tF32[o + 9] = soa.tetStiffFactor[t];
+  const tBlocks = cache.paddedTetCount >> 2;
+  for (let b = 0; b < tBlocks; b++) {
+    const o = b * 40;
+    const base = b * 4;
+    for (let k = 0; k < 4; k++) {
+      const t = base + k;
+      if (t < cache.tetCount) {
+        const t4 = t * 4;
+        tI32[o + k] = tets[t4] * 16;
+        tI32[o + 4 + k] = tets[t4 + 1] * 16;
+        tI32[o + 8 + k] = tets[t4 + 2] * 16;
+        tI32[o + 12 + k] = tets[t4 + 3] * 16;
+        tF32[o + 16 + k] = soa.tetInvSixRest[t];
+        tF32[o + 20 + k] = soa.tetW0[t];
+        tF32[o + 24 + k] = soa.tetW1[t];
+        tF32[o + 28 + k] = soa.tetW2[t];
+        tF32[o + 32 + k] = soa.tetW3[t];
+        tF32[o + 36 + k] = soa.tetStiffFactor[t];
+      } else {
+        tI32[o + k] = 0;
+        tI32[o + 4 + k] = 0;
+        tI32[o + 8 + k] = 0;
+        tI32[o + 12 + k] = 0;
+        tF32[o + 16 + k] = 0;
+        tF32[o + 20 + k] = 0;
+        tF32[o + 24 + k] = 0;
+        tF32[o + 28 + k] = 0;
+        tF32[o + 32 + k] = 0;
+        tF32[o + 36 + k] = 0;
+      }
+    }
   }
   cache.stiffVersion = soa.stiffVersion;
 }
@@ -352,20 +392,22 @@ function getFatJacobiCache(sim: FatSimBuffers): FatJacobiCache {
     if (soa.nearestMuscleIndex[i] > maxM) maxM = soa.nearestMuscleIndex[i];
   }
   const musCapacity = Math.max(DEFAULT_WASM_FAT_MUSCLES, maxM + 1);
+  const paddedEdgeCount = (edgeCount + 3) & ~3;
+  const paddedTetCount = (tetCount + 3) & ~3;
 
   const totalBytes =
-    vCount * 12 + // pos
-    vCount * 12 + // corr
+    vCount * 16 + // pos (16B strided during XPBD -> 12B packed in-place)
+    vCount * 16 + // corr (16B strided)
     vCount * 4 + // jw
-    edgeCount * 24 + // edges
-    tetCount * 40 + // tets
-    edgeCount * 4 + // eLam
-    tetCount * 4 + // tLam
+    paddedEdgeCount * 24 + // edges (96B AoSoA-4 blocks)
+    paddedTetCount * 40 + // tets (160B AoSoA-4 blocks)
+    paddedEdgeCount * 4 + // eLam
+    paddedTetCount * 4 + // tLam
     vCount * FAT_STATIC_STRIDE + // static
     vCount * FAT_STATE_STRIDE + // state
     MAX_WASM_FAT_BONES * 32 + // dq
     musCapacity * FAT_MUS_STRIDE + // musState
-    vCount * 12 + // pull
+    (vCount * 12 + 16) + // pull (+tail pad for v128Load)
     vCount * 12 + // skinDisp
     vCount * 12 + // dispOut
     12 * 16 * 4 + // capData
@@ -376,18 +418,18 @@ function getFatJacobiCache(sim: FatSimBuffers): FatJacobiCache {
   const arena = SimWasmArena.create(totalBytes);
 
   if (arena) {
-    const posPtr = arena.allocBytes(vCount * 12);
-    const corrPtr = arena.allocBytes(vCount * 12);
+    const posPtr = arena.allocBytes(vCount * 16);
+    const corrPtr = arena.allocBytes(vCount * 16);
     const jwPtr = arena.allocBytes(vCount * 4);
-    const edgesPtr = arena.allocBytes(edgeCount * 24);
-    const tetsPtr = arena.allocBytes(tetCount * 40);
-    const eLamPtr = arena.allocBytes(edgeCount * 4);
-    const tLamPtr = arena.allocBytes(tetCount * 4);
+    const edgesPtr = arena.allocBytes(paddedEdgeCount * 24);
+    const tetsPtr = arena.allocBytes(paddedTetCount * 40);
+    const eLamPtr = arena.allocBytes(paddedEdgeCount * 4);
+    const tLamPtr = arena.allocBytes(paddedTetCount * 4);
     const staticPtr = arena.allocBytes(vCount * FAT_STATIC_STRIDE);
     const statePtr = arena.allocBytes(vCount * FAT_STATE_STRIDE);
     const dqPtr = arena.allocBytes(MAX_WASM_FAT_BONES * 32);
     const musStatePtr = arena.allocBytes(musCapacity * FAT_MUS_STRIDE);
-    const pullPtr = arena.allocBytes(vCount * 12);
+    const pullPtr = arena.allocBytes(vCount * 12 + 16);
     const skinDispPtr = arena.allocBytes(vCount * 12);
     const dispOutPtr = arena.allocBytes(vCount * 12);
     const capPtr = arena.allocBytes(12 * 16 * 4);
@@ -436,6 +478,8 @@ function getFatJacobiCache(sim: FatSimBuffers): FatJacobiCache {
       vCount,
       edgeCount,
       tetCount,
+      paddedEdgeCount,
+      paddedTetCount,
       stiffVersion: -1,
       jacobiWeights: jw,
       arena,
@@ -463,14 +507,15 @@ function getFatJacobiCache(sim: FatSimBuffers): FatJacobiCache {
       packedBoneCount: -1,
       stateSynced: false,
       lastStepCounter: -1,
-      posView: arena.f32(posPtr, vCount * 3),
-      corrView: arena.f32(corrPtr, vCount * 3),
-      eLamView: arena.f32(eLamPtr, edgeCount),
-      tLamView: arena.f32(tLamPtr, tetCount),
-      edgesI32: arena.i32(edgesPtr, edgeCount * 6),
-      edgesF32: arena.f32(edgesPtr, edgeCount * 6),
-      tetsI32: arena.i32(tetsPtr, tetCount * 10),
-      tetsF32: arena.f32(tetsPtr, tetCount * 10),
+      posView: arena.f32(posPtr, vCount * 4),
+      worldPosView: arena.f32(posPtr, vCount * 3),
+      corrView: arena.f32(corrPtr, vCount * 4),
+      eLamView: arena.f32(eLamPtr, paddedEdgeCount),
+      tLamView: arena.f32(tLamPtr, paddedTetCount),
+      edgesI32: arena.i32(edgesPtr, paddedEdgeCount * 6),
+      edgesF32: arena.f32(edgesPtr, paddedEdgeCount * 6),
+      tetsI32: arena.i32(tetsPtr, paddedTetCount * 10),
+      tetsF32: arena.f32(tetsPtr, paddedTetCount * 10),
       staticF32,
       staticI32,
       staticU8,
@@ -504,6 +549,8 @@ function getFatJacobiCache(sim: FatSimBuffers): FatJacobiCache {
     vCount,
     edgeCount,
     tetCount,
+    paddedEdgeCount: 0,
+    paddedTetCount: 0,
     stiffVersion: sim.soa.stiffVersion,
     jacobiWeights: jw,
     arena: null,
@@ -532,6 +579,7 @@ function getFatJacobiCache(sim: FatSimBuffers): FatJacobiCache {
     stateSynced: false,
     lastStepCounter: -1,
     posView: emptyF,
+    worldPosView: emptyF,
     corrView: emptyF,
     eLamView: emptyF,
     tLamView: emptyF,
@@ -572,15 +620,15 @@ export function syncFatWasmStateToJs(sim: FatSimBuffers): void {
     prevAnchorPos[i3] = st[o];
     prevAnchorPos[i3 + 1] = st[o + 1];
     prevAnchorPos[i3 + 2] = st[o + 2];
-    prevAnchorVel[i3] = st[o + 3];
-    prevAnchorVel[i3 + 1] = st[o + 4];
-    prevAnchorVel[i3 + 2] = st[o + 5];
-    voxelDisp[i3] = st[o + 6];
-    voxelDisp[i3 + 1] = st[o + 7];
-    voxelDisp[i3 + 2] = st[o + 8];
-    voxelVel[i3] = st[o + 9];
-    voxelVel[i3 + 1] = st[o + 10];
-    voxelVel[i3 + 2] = st[o + 11];
+    prevAnchorVel[i3] = st[o + 4];
+    prevAnchorVel[i3 + 1] = st[o + 5];
+    prevAnchorVel[i3 + 2] = st[o + 6];
+    voxelDisp[i3] = st[o + 8];
+    voxelDisp[i3 + 1] = st[o + 9];
+    voxelDisp[i3 + 2] = st[o + 10];
+    voxelVel[i3] = st[o + 12];
+    voxelVel[i3 + 1] = st[o + 13];
+    voxelVel[i3 + 2] = st[o + 14];
   }
   cache.stateSynced = false;
 }
@@ -627,15 +675,19 @@ export function stepFatSimulationWasm(
       st[o] = prevAnchorPos[i3];
       st[o + 1] = prevAnchorPos[i3 + 1];
       st[o + 2] = prevAnchorPos[i3 + 2];
-      st[o + 3] = prevAnchorVel[i3];
-      st[o + 4] = prevAnchorVel[i3 + 1];
-      st[o + 5] = prevAnchorVel[i3 + 2];
-      st[o + 6] = voxelDisp[i3];
-      st[o + 7] = voxelDisp[i3 + 1];
-      st[o + 8] = voxelDisp[i3 + 2];
-      st[o + 9] = voxelVel[i3];
-      st[o + 10] = voxelVel[i3 + 1];
-      st[o + 11] = voxelVel[i3 + 2];
+      st[o + 3] = 0;
+      st[o + 4] = prevAnchorVel[i3];
+      st[o + 5] = prevAnchorVel[i3 + 1];
+      st[o + 6] = prevAnchorVel[i3 + 2];
+      st[o + 7] = 0;
+      st[o + 8] = voxelDisp[i3];
+      st[o + 9] = voxelDisp[i3 + 1];
+      st[o + 10] = voxelDisp[i3 + 2];
+      st[o + 11] = 0;
+      st[o + 12] = voxelVel[i3];
+      st[o + 13] = voxelVel[i3 + 1];
+      st[o + 14] = voxelVel[i3 + 2];
+      st[o + 15] = 0;
     }
   }
 
@@ -712,11 +764,11 @@ export function stepFatSimulationWasm(
       const lamMode = iters > 1 ? (iter === 0 ? 2 : 1) : 0;
       ex.xpbdEdgeJacobi(
         cache.posPtr, cache.edgesPtr, cache.eLamPtr, cache.corrPtr,
-        cache.edgeCount, edgeAlpha, lamMode,
+        cache.paddedEdgeCount, edgeAlpha, lamMode,
       );
       ex.xpbdTetJacobi(
         cache.posPtr, cache.tetsPtr, cache.tLamPtr, cache.corrPtr,
-        cache.tetCount, volAlpha, FAT_XPBD_TET_SCALE, lamMode,
+        cache.paddedTetCount, volAlpha, FAT_XPBD_TET_SCALE, lamMode,
       );
       ex.xpbdApplyJacobi(cache.posPtr, cache.corrPtr, cache.jwPtr, cache.vCount, FAT_XPBD_MAX_ITER_CORR);
     }
@@ -763,7 +815,7 @@ export function stepFatSimulationWasm(
 
   sim.voxelDisp.set(cache.dispOutView);
   sim.skinDisp.set(cache.skinDispView);
-  sim.voxelWorldPos.set(cache.posView);
+  sim.voxelWorldPos.set(cache.worldPosView);
   sim.hasPrevFrame = true;
   sim.stepCounter++;
   cache.lastStepCounter = sim.stepCounter;
@@ -912,40 +964,70 @@ export function solveXpbdFatConstraints(
     ((0.00065 * (0.85 + softScale * 0.15)) / denomCoupling) * invSubDtSq * FAT_XPBD_TET_ALPHA_SCALE;
 
   let worldPos: Float32Array;
+  const maxStepCorr = 0.022 * Math.max(1, solverIterations);
+  const maxStepCorrSq = maxStepCorr * maxStepCorr;
+  const invSubDtTransfer = FAT_XPBD_VEL_TRANSFER / (subDt * 2.0);
+
   if (cache.arena) {
     worldPos = cache.posView;
-    for (let i = 0; i < n3; i++) {
-      worldPos[i] = anchorWorldPos[i] + voxelDisp[i];
+    for (let i = 0; i < n; i++) {
+      const i3 = i * 3;
+      const i4 = i * 4;
+      worldPos[i4] = anchorWorldPos[i3] + voxelDisp[i3];
+      worldPos[i4 + 1] = anchorWorldPos[i3 + 1] + voxelDisp[i3 + 1];
+      worldPos[i4 + 2] = anchorWorldPos[i3 + 2] + voxelDisp[i3 + 2];
+      worldPos[i4 + 3] = 0;
     }
     const ex = cache.arena.exports;
     for (let iter = 0; iter < solverIterations; iter++) {
       const lamMode = solverIterations > 1 ? (iter === 0 ? 2 : 1) : 0;
       ex.xpbdEdgeJacobi(
         cache.posPtr, cache.edgesPtr, cache.eLamPtr, cache.corrPtr,
-        cache.edgeCount, edgeComplianceAlpha, lamMode,
+        cache.paddedEdgeCount, edgeComplianceAlpha, lamMode,
       );
       ex.xpbdTetJacobi(
         cache.posPtr, cache.tetsPtr, cache.tLamPtr, cache.corrPtr,
-        cache.tetCount, volumeComplianceAlpha, FAT_XPBD_TET_SCALE, lamMode,
+        cache.paddedTetCount, volumeComplianceAlpha, FAT_XPBD_TET_SCALE, lamMode,
       );
       ex.xpbdApplyJacobi(cache.posPtr, cache.corrPtr, cache.jwPtr, n, FAT_XPBD_MAX_ITER_CORR);
     }
-  } else {
-    if (_fallbackWorldPos.length < n3) {
-      _fallbackWorldPos = new Float32Array(n3);
+
+    for (let i = 0; i < n; i++) {
+      const i3 = i * 3;
+      const i4 = i * 4;
+      const oldX = voxelDisp[i3];
+      const oldY = voxelDisp[i3 + 1];
+      const oldZ = voxelDisp[i3 + 2];
+      let cx = worldPos[i4] - anchorWorldPos[i3] - oldX;
+      let cy = worldPos[i4 + 1] - anchorWorldPos[i3 + 1] - oldY;
+      let cz = worldPos[i4 + 2] - anchorWorldPos[i3 + 2] - oldZ;
+      const cSq = cx * cx + cy * cy + cz * cz;
+      if (cSq > maxStepCorrSq) {
+        const s = maxStepCorr / Math.sqrt(cSq);
+        cx *= s;
+        cy *= s;
+        cz *= s;
+      }
+      voxelDisp[i3] = oldX + cx;
+      voxelDisp[i3 + 1] = oldY + cy;
+      voxelDisp[i3 + 2] = oldZ + cz;
+      voxelVel[i3] += cx * invSubDtTransfer;
+      voxelVel[i3 + 1] += cy * invSubDtTransfer;
+      voxelVel[i3 + 2] += cz * invSubDtTransfer;
     }
-    worldPos = _fallbackWorldPos;
-    for (let i = 0; i < n3; i++) {
-      worldPos[i] = anchorWorldPos[i] + voxelDisp[i];
-    }
-    solveJacobiFallbackJs(
-      sim, worldPos, cache.jacobiWeights, edgeComplianceAlpha, volumeComplianceAlpha, solverIterations,
-    );
+    return;
   }
 
-  const maxStepCorr = 0.022 * Math.max(1, solverIterations);
-  const maxStepCorrSq = maxStepCorr * maxStepCorr;
-  const invSubDtTransfer = FAT_XPBD_VEL_TRANSFER / (subDt * 2.0);
+  if (_fallbackWorldPos.length < n3) {
+    _fallbackWorldPos = new Float32Array(n3);
+  }
+  worldPos = _fallbackWorldPos;
+  for (let i = 0; i < n3; i++) {
+    worldPos[i] = anchorWorldPos[i] + voxelDisp[i];
+  }
+  solveJacobiFallbackJs(
+    sim, worldPos, cache.jacobiWeights, edgeComplianceAlpha, volumeComplianceAlpha, solverIterations,
+  );
 
   for (let i = 0; i < n3; i += 3) {
     const oldX = voxelDisp[i];

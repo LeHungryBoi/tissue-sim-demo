@@ -25,8 +25,6 @@ interface MuscleWasmPool {
   posOutF32: Float32Array;
   normOutPtr: number;
   normOutF32: Float32Array;
-  posSubByLen: Map<number, Float32Array>;
-  normSubByLen: Map<number, Float32Array>;
   usedBytes: number;
   capacityBytes: number;
 }
@@ -51,8 +49,6 @@ function createMuscleWasmPool(): MuscleWasmPool | null {
     posOutF32: arena.f32(posOutPtr, MUSCLE_WASM_MAX_SCRATCH_VERTS * 3),
     normOutPtr,
     normOutF32: arena.f32(normOutPtr, MUSCLE_WASM_MAX_SCRATCH_VERTS * 3),
-    posSubByLen: new Map(),
-    normSubByLen: new Map(),
     usedBytes: 0,
     capacityBytes: MUSCLE_WASM_POOL_BYTES,
   };
@@ -90,6 +86,8 @@ interface MuscleMeshCache {
   crossJoint: boolean;
   wasmGen: number;
   wasmVertsPtr: number;
+  posSub: Float32Array | null;
+  normSub: Float32Array | null;
 }
 
 const _muscleMeshCache = new WeakMap<MuscleMeshData, MuscleMeshCache>();
@@ -187,6 +185,8 @@ function getMuscleMeshCache(
     crossJoint,
     wasmGen: -1,
     wasmVertsPtr: 0,
+    posSub: null,
+    normSub: null,
   };
   _muscleMeshCache.set(restMesh, cache);
   return cache;
@@ -202,28 +202,45 @@ function ensureMuscleWasmVerts(
   if (_muscleWasmPool && cache.wasmGen === _muscleWasmPool.generation) {
     return _muscleWasmPool;
   }
-  const bytes = vCount * MUSCLE_VERT_STRIDE;
+  const paddedVCount = (vCount + 3) & ~3;
+  const bytes = paddedVCount * MUSCLE_VERT_STRIDE;
   const pool = getMuscleWasmPool(bytes);
   if (!pool) return null;
   const ptr = pool.arena.allocBytes(bytes);
   pool.usedBytes += bytes + 16;
-  const dst = pool.arena.f32(ptr, vCount * 9);
+  const dst = pool.arena.f32(ptr, paddedVCount * 9);
   const { axialT, sinPiAxialT, distalWeight, crossJoint } = cache;
-  for (let v = 0; v < vCount; v++) {
-    const v3 = v * 3;
-    const o = v * 9;
-    dst[o] = restPos[v3];
-    dst[o + 1] = restPos[v3 + 1];
-    dst[o + 2] = restPos[v3 + 2];
-    dst[o + 3] = restNorm[v3];
-    dst[o + 4] = restNorm[v3 + 1];
-    dst[o + 5] = restNorm[v3 + 2];
-    dst[o + 6] = axialT[v];
-    dst[o + 7] = sinPiAxialT[v];
-    dst[o + 8] = crossJoint ? distalWeight[v] : 0;
+  for (let v = 0; v < paddedVCount; v++) {
+    const block = (v >> 2) * 36;
+    const lane = v & 3;
+    if (v < vCount) {
+      const v3 = v * 3;
+      dst[block + lane] = restPos[v3];
+      dst[block + 4 + lane] = restPos[v3 + 1];
+      dst[block + 8 + lane] = restPos[v3 + 2];
+      dst[block + 12 + lane] = restNorm[v3];
+      dst[block + 16 + lane] = restNorm[v3 + 1];
+      dst[block + 20 + lane] = restNorm[v3 + 2];
+      dst[block + 24 + lane] = axialT[v];
+      dst[block + 28 + lane] = sinPiAxialT[v];
+      dst[block + 32 + lane] = crossJoint ? distalWeight[v] : 0;
+    } else {
+      dst[block + lane] = 0;
+      dst[block + 4 + lane] = 0;
+      dst[block + 8 + lane] = 0;
+      dst[block + 12 + lane] = 0;
+      dst[block + 16 + lane] = 1;
+      dst[block + 20 + lane] = 0;
+      dst[block + 24 + lane] = 0;
+      dst[block + 28 + lane] = 0;
+      dst[block + 32 + lane] = 0;
+    }
   }
   cache.wasmGen = pool.generation;
   cache.wasmVertsPtr = ptr;
+  const n3 = vCount * 3;
+  cache.posSub = pool.posOutF32.subarray(0, n3);
+  cache.normSub = pool.normOutF32.subarray(0, n3);
   return pool;
 }
 
@@ -331,19 +348,8 @@ export function deformMuscleMeshData(
       vCount,
       flags,
     );
-    const n3 = vCount * 3;
-    let pSub = wasmPool.posSubByLen.get(n3);
-    if (!pSub) {
-      pSub = wasmPool.posOutF32.subarray(0, n3);
-      wasmPool.posSubByLen.set(n3, pSub);
-    }
-    let nSub = wasmPool.normSubByLen.get(n3);
-    if (!nSub) {
-      nSub = wasmPool.normOutF32.subarray(0, n3);
-      wasmPool.normSubByLen.set(n3, nSub);
-    }
-    outPositions.set(pSub);
-    outNormals.set(nSub);
+    outPositions.set(cache.posSub!);
+    outNormals.set(cache.normSub!);
     return;
   }
 
