@@ -642,7 +642,7 @@ export function applySurfaceCreaseAndSelfCollision(
   const baseRelaxGain = isFascia ? 0.24 : 0.36;
   const multiPassThresh = baseRelaxGain + 0.02;
   const foldGainScale = isFascia ? 0.36 : 0.64;
-  const compRatioSqThresh = 0.6768 * 0.6768;
+  const compRatioSqThresh = 0.756 * 0.756;
   const shLx = ctx ? ctx.shoulderL[0] : 0;
   const shLy = ctx ? ctx.shoulderL[1] : 0;
   const shLz = ctx ? ctx.shoulderL[2] : 0;
@@ -725,7 +725,7 @@ export function applySurfaceCreaseAndSelfCollision(
         const z = skinZones[v];
         let localGain = _creaseZoneLut[z] ? baseRelaxGain : 0;
         if (ctx && minRatioSq[v] < compRatioSqThresh && _foldZoneLut[z]) {
-          const comp = clamp((0.68 - Math.sqrt(minRatioSq[v])) / 0.32, 0, 1);
+          const comp = clamp((0.76 - Math.sqrt(minRatioSq[v])) / 0.34, 0, 1);
           if (comp > 0.01) {
             const v3 = v * 3;
             const px = positions[v3], py = positions[v3 + 1], pz = positions[v3 + 2];
@@ -734,8 +734,8 @@ export function applySurfaceCreaseAndSelfCollision(
             const dShLSq = dlx * dlx + dly * dly + dlz * dlz;
             const dShRSq = drx * drx + dry * dry + drz * drz;
             const dShSq = dShLSq < dShRSq ? dShLSq : dShRSq;
-            if (dShSq < 0.0625) {
-              const prox = clamp((0.25 - Math.sqrt(dShSq)) / 0.09, 0, 1);
+            if (dShSq < 0.0841) {
+              const prox = clamp((0.29 - Math.sqrt(dShSq)) / 0.11, 0, 1);
               const foldGain = foldGainScale * comp * prox;
               if (foldGain > localGain) localGain = foldGain;
             }

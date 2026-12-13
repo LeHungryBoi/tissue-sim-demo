@@ -140,12 +140,13 @@ function evaluateAsymmetricExtremePose(
     const clavBase = transformTorso(`clavicle${side}`, 1.0);
     const clavSpanRef = Math.max(0.185, Math.abs(restJointMap.get(`shoulder${side}`)![0] - restJointMap.get('sternumTop')![0]));
     const clavWidthNorm = clamp(0.185 / clavSpanRef, 0.78, 1.0);
-    const clavLift = (0.012 * Math.min(1.15, elevRad / 1.8) - 0.007 * Math.min(1, extRad)) * clavWidthNorm;
+    const elevT = Math.min(1.0, Math.max(0, (elevRad - 0.25) / 2.25));
+    const clavLift = (0.010 * elevT - 0.006 * Math.min(1, extRad)) * clavWidthNorm;
     const clavProtract = 0.012 * Math.sin(Math.min(Math.PI * 0.5, elevRad)) - 0.020 * Math.min(1, extRad);
-    const clavRotZ = sign * (0.40 * clavWidthNorm * Math.min(1.0, elevRad / 2.0) - 0.10 * Math.min(1, extRad));
+    const clavRotZ = sign * (0.44 * clavWidthNorm * elevT - 0.10 * Math.min(1, extRad));
     const relClav = sub3(clavBase, sternumTop);
     const clavSteered = add3(sternumTop, rotateZ(relClav, clavRotZ));
-    const clavInward = -sign * 0.014 * Math.min(1.0, elevRad / 2.2);
+    const clavInward = -sign * 0.004 * elevT;
     const claviclePos: Vec3 = [
       clavSteered[0] + clavInward,
       clavSteered[1] + clavLift,
@@ -154,10 +155,10 @@ function evaluateAsymmetricExtremePose(
     outJoints.set(`clavicle${side}`, claviclePos);
 
     const shRestTransformed = transformTorso(`shoulder${side}`, 1.0);
-    const relScap = rotateZ(sub3(shRestTransformed, clavBase), clavRotZ * 1.15);
+    const relScap = rotateZ(sub3(shRestTransformed, clavBase), clavRotZ * 1.12);
     const shoulderPos: Vec3 = [
-      claviclePos[0] + relScap[0],
-      claviclePos[1] + relScap[1] + 0.009 * clavWidthNorm * Math.min(1.3, elevRad / 1.6),
+      claviclePos[0] + relScap[0] - sign * 0.010 * elevT,
+      claviclePos[1] + relScap[1] + 0.010 * clavWidthNorm * elevT,
       claviclePos[2] + relScap[2] + 0.009 * Math.sin(Math.min(Math.PI * 0.5, elevRad)) - 0.014 * Math.min(1, extRad),
     ];
     outJoints.set(`shoulder${side}`, shoulderPos);
@@ -245,21 +246,21 @@ function evaluateArmSweepPose(cache: RunRigCache, armDeg: number): RigPoseResult
   const shBaseL = restJointMap.get('shoulderL')!;
   const clavSpanRefL = Math.max(0.185, shBaseL[0] - sternumTop[0]);
   const clavWidthNormL = clamp(0.185 / clavSpanRefL, 0.78, 1.0);
-  const clavRotZL = 0.42 * clavWidthNormL * scapSmooth;
+  const clavRotZL = 0.44 * clavWidthNormL * scapSmooth;
   const relClavL = sub3(clavBaseL, sternumTop);
   const clavSteeredL = add3(sternumTop, rotateZ(relClavL, clavRotZL));
-  const medGlide = 0.015 * scapSmooth;
+  const medGlide = 0.014 * scapSmooth;
   const clavicleL: Vec3 = [
-    clavSteeredL[0] - medGlide * 0.65,
-    clavSteeredL[1] + 0.012 * clavWidthNormL * scapSmooth,
+    clavSteeredL[0] - medGlide * 0.25,
+    clavSteeredL[1] + 0.010 * clavWidthNormL * scapSmooth,
     clavSteeredL[2] + 0.006 * Math.sin(rad),
   ];
   outJoints.set('clavicleL', clavicleL);
 
-  const relScapL = rotateZ(sub3(shBaseL, clavBaseL), clavRotZL * 1.14);
+  const relScapL = rotateZ(sub3(shBaseL, clavBaseL), clavRotZL * 1.12);
   const shoulderL: Vec3 = [
-    clavicleL[0] + relScapL[0] - medGlide * 0.35,
-    clavicleL[1] + relScapL[1] + 0.009 * clavWidthNormL * scapSmooth,
+    clavicleL[0] + relScapL[0] - medGlide * 0.75,
+    clavicleL[1] + relScapL[1] + 0.010 * clavWidthNormL * scapSmooth,
     clavicleL[2] + relScapL[2] + 0.006 * Math.sin(rad),
   ];
   outJoints.set('shoulderL', shoulderL);

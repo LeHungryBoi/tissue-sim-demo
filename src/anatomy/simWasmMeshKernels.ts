@@ -693,7 +693,7 @@ export function buildCreaseRelax(): WasmFn {
     f.get(hasCtx).get(fl).i32Const(1).i32ShrU().i32And().if_();
       f.get(mrPtr).f32Load(0).set(mr);
       f.get(mr).get(compSqThresh).f32Lt().if_();
-        f.f32Const(0.68).get(mr).f32Sqrt().f32Sub().f32Const(1.0 / 0.32).f32Mul()
+        f.f32Const(0.76).get(mr).f32Sqrt().f32Sub().f32Const(1.0 / 0.34).f32Mul()
           .f32Const(0.0).f32Max().f32Const(1.0).f32Min().set(comp);
         f.get(comp).f32Const(0.01).f32Gt().if_();
           f.get(0).get(fvPtr).i32Load(0).i32Add().v128Load(0).get(vMaskXYZ).v128And().set(va);
@@ -709,8 +709,8 @@ export function buildCreaseRelax(): WasmFn {
           f.get(vtmp).get(vtmp).get(vtmp).f32x4Shuffle(1, 0, 3, 2).f32x4Add().f32x4ExtractLane(0).set(dR);
 
           f.get(dL).get(dR).f32Min().set(dSh);
-          f.get(dSh).f32Const(0.0625).f32Lt().if_();
-            f.f32Const(0.25).get(dSh).f32Sqrt().f32Sub().f32Const(1.0 / 0.09).f32Mul()
+          f.get(dSh).f32Const(0.0841).f32Lt().if_();
+            f.f32Const(0.29).get(dSh).f32Sqrt().f32Sub().f32Const(1.0 / 0.11).f32Mul()
               .f32Const(0.0).f32Max().f32Const(1.0).f32Min().set(prox);
             f.get(localGain).get(foldScale).get(comp).f32Mul().get(prox).f32Mul().f32Max().set(localGain);
           f.end();

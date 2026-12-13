@@ -673,10 +673,10 @@ export function buildEnvelopedSkinSurface(
   const upperArmR = 0.027 * rSc + fatExtra * 0.006;
   const foreArmR = 0.023 * rSc + fatExtra * 0.004;
 
-  const deltRx = 0.027 + 0.008 * f + Math.min(fatExtra, 2.0) * 0.009 + musShift * 0.009;
-  const deltRy = 0.026 + 0.005 * f + Math.min(fatExtra, 2.0) * 0.004 + musShift * 0.004;
-  const deltRz = 0.030 + 0.009 * f + Math.min(fatExtra, 2.0) * 0.010 + musShift * 0.009;
-  const deltCapOffX = 0.005 + musShift * 0.002 + Math.min(fatExtra, 2.0) * 0.002;
+  const deltRx = 0.022 + 0.006 * f + Math.min(fatExtra, 2.0) * 0.005 + musShift * 0.006;
+  const deltRy = 0.026 + 0.004 * f + Math.min(fatExtra, 2.0) * 0.003 + musShift * 0.004;
+  const deltRz = 0.026 + 0.007 * f + Math.min(fatExtra, 2.0) * 0.007 + musShift * 0.008;
+  const deltCapOffX = 0.004 + musShift * 0.001 + Math.min(fatExtra, 2.0) * 0.001;
 
   const evalArm = (
     p: Vec3,
@@ -692,22 +692,22 @@ export function buildEnvelopedSkinSurface(
       ? evalSingleBranchSDF(p, proxy)
       : smoothMin(capsuleSDF(p, sh, el, upperArmR), capsuleSDF(p, el, wr, foreArmR), 0.022);
 
-    // Teardrop deltoid cap (rounded shoulder curve flowing down from trap slope into humerus)
-    if (py > sh[1] - deltRy * 1.6) {
+    // Rounded deltoid cap seated smoothly at shoulder head without drooping pouch
+    if (py > sh[1] - deltRy * 1.65) {
       const armSign = sh[0] >= 0 ? 1 : -1;
       const dDeltCap = evalTeardropCheekSDF(
         px,
         py,
         pz,
         sh[0] + armSign * deltCapOffX,
-        sh[1] - 0.022,
+        sh[1] - 0.015,
         sh[2] - 0.002,
         deltRx,
         deltRy,
         deltRz,
-        -0.28,
+        -0.18,
       );
-      dEnv = smoothMin(dEnv, dDeltCap, 0.028);
+      dEnv = smoothMin(dEnv, dDeltCap, 0.036);
     }
 
     const mBlended = evalBlendedMuscleGridFast(p, grid, kFasciaLimb, GRID_PAD);
@@ -813,18 +813,18 @@ export function buildEnvelopedSkinSurface(
     (y) => (torsoSlices ? evalTorsoSliceCenterZ(y, torsoSlices) : -0.004),
   );
 
-  const trapNeckX = 0.026 * sf.ribScaleX;
-  const trapNeckY = neckBase[1] + 0.016 + musShift * 0.002;
-  const trapNeckZ = neckBase[2] - 0.012;
-  const trapAcromX = Math.max(trapNeckX + 0.06, shX - 0.014);
-  const trapAcromY = shoulderL[1] + 0.004;
-  const trapAcromZ = shoulderL[2] - 0.006;
+  const trapNeckX = 0.032 * sf.ribScaleX;
+  const trapNeckY = neckBase[1] + 0.018 + musShift * 0.005;
+  const trapNeckZ = neckBase[2] - 0.010;
+  const trapAcromX = Math.max(trapNeckX + 0.06, shX + 0.002);
+  const trapAcromY = shoulderL[1] + 0.014;
+  const trapAcromZ = shoulderL[2] - 0.004;
   const trapStartL: Vec3 = [trapNeckX, trapNeckY, trapNeckZ];
   const trapEndL: Vec3 = [trapAcromX, trapAcromY, trapAcromZ];
   const trapStartR: Vec3 = [-trapNeckX, trapNeckY, trapNeckZ];
   const trapEndR: Vec3 = [-trapAcromX, trapAcromY, trapAcromZ];
-  const trapNeckR = 0.016 + 0.002 * f + Math.min(fatExtra, 2.0) * 0.003 + musShift * 0.004;
-  const trapAcromR = 0.019 + 0.002 * f + Math.min(fatExtra, 2.0) * 0.003 + musShift * 0.004;
+  const trapNeckR = 0.020 + 0.003 * f + Math.min(fatExtra, 2.0) * 0.004 + musShift * 0.006;
+  const trapAcromR = 0.024 + 0.003 * f + Math.min(fatExtra, 2.0) * 0.004 + musShift * 0.006;
 
   let _torsoExactMuscle = Infinity;
   const evalTorso = (p: Vec3): number => {
@@ -836,12 +836,12 @@ export function buildEnvelopedSkinSurface(
       sliceCz = evalTorsoSliceCenterZ(py, torsoSlices);
       // Neck bridge (smoothly far away below shoulder height)
       const dNeck = capsuleSDF(p, neckA, neckB, neckR);
-      dEnv = smoothMin(dEnv, dNeck, 0.026);
-      // Continuous tapered trapezius-to-acromion shoulder ridge (~32 deg slope keeping vertical neck clear)
-      if (py > 1.28 && py < neckCut[1] - 0.005) {
+      dEnv = smoothMin(dEnv, dNeck, 0.028);
+      // Continuous tapered trapezius-to-acromion shoulder ridge (~32 deg diagonal sweep keeping vertical neck clear)
+      if (py > 1.28 && py < neckCut[1] - 0.002) {
         const dTrapL = taperedCapsuleSDF(p, trapStartL, trapEndL, trapNeckR, trapAcromR);
         const dTrapR = taperedCapsuleSDF(p, trapStartR, trapEndR, trapNeckR, trapAcromR);
-        dEnv = smoothMin(dEnv, Math.min(dTrapL, dTrapR), 0.028);
+        dEnv = smoothMin(dEnv, Math.min(dTrapL, dTrapR), 0.044);
       }
       // Smooth neutral mons pubis -> perineum bridge blended unconditionally (zero horizontal seam)
       const dPerineum = capsuleSDF(p, monsPubis, perineumMid, perineumR);
@@ -1002,8 +1002,8 @@ export function buildEnvelopedSkinSurface(
         const uArm = (px - sh[0]) * ud[0] + (py - sh[1]) * ud[1] + (pz - sh[2]) * ud[2];
         const tArm = 1 - clamp((uArm - 0.008) / 0.135, 0, 1);
         const yArmT = clamp((py - (sh[1] - 0.145 - Math.min(fatExtra, 1.8) * 0.022)) / 0.120, 0, 1);
-        const supBridgeT = smoothstep01(sh[1] - 0.025, sh[1] + 0.025, py);
-        const kArmEff = kArmMax + supBridgeT * (0.018 + Math.min(musShift, 2.0) * 0.006);
+        const supBridgeT = smoothstep01(sh[1] - 0.030, sh[1] + 0.028, py);
+        const kArmEff = kArmMax + supBridgeT * (0.024 + Math.min(musShift, 2.0) * 0.007);
         const kArm =
           kArmEff *
           (tArm * tArm * (3 - 2 * tArm)) *

@@ -290,18 +290,13 @@ export function bindSkinMeshVertices(
         const { distSq, point } = closestPointOnSegment(p, seg.a, seg.b);
 
         if (seg.id === 'b_clavL' || seg.id === 'b_clavR' || seg.id === 'b_scapL' || seg.id === 'b_scapR') {
-          // Clavicle & scapula own the upper shoulder collar & acromion ridge while sparing front sternum & lower ribcage
+          // Clavicle & scapula share coherent weights across the upper shoulder collar & trap slope
           const ax = Math.abs(p[0]);
-          const yGate = smoothstepZone(jThorax[1] - 0.01, jShoulderL[1] - 0.02, p[1]);
-          const xGate = isShoulderCollar ? smoothstepZone(0.035, 0.125, ax) : smoothstepZone(0.085, 0.195, ax);
-          const antBias =
-            seg.id === 'b_scapL' || seg.id === 'b_scapR'
-              ? 1.0 - smoothstepZone(jThorax[2] + 0.035, jThorax[2] + 0.115, p[2])
-              : smoothstepZone(jThorax[2] - 0.045, jThorax[2] + 0.030, p[2]);
-          const antGate = Math.max(0.55 * xGate, antBias);
-          const gate = yGate * xGate * antGate * (isLimbCollar ? 0.96 : 0.74);
+          const yGate = smoothstepZone(jThorax[1] - 0.015, jShoulderL[1] - 0.015, p[1]);
+          const xGate = smoothstepZone(0.032, 0.175, ax);
+          const gate = yGate * xGate * (isLimbCollar ? 0.96 : 0.86);
           if (gate <= 1e-4) continue;
-          const w = Math.exp(-distSq / (2 * 0.105 * 0.105)) * gate;
+          const w = Math.exp(-distSq / (2 * 0.125 * 0.125)) * gate;
           torsoTmpW[bi] = w;
           tSum += w;
           continue;
@@ -342,9 +337,9 @@ export function bindSkinMeshVertices(
           }
         }
         if (clavScapSum > 1e-6 && spineSum > 1e-6) {
-          const ridgeLat = smoothstepZone(0.082, 0.190, Math.abs(p[0]));
-          const ridgeHeight = smoothstepZone(jThorax[1] + 0.010, jShoulderL[1] - 0.015, p[1]);
-          const targetClavShare = Math.min(0.94, ridgeLat * ridgeHeight * (isLimbCollar ? 0.94 : 0.82));
+          const ridgeLat = smoothstepZone(0.038, 0.185, Math.abs(p[0]));
+          const ridgeHeight = smoothstepZone(jThorax[1] + 0.005, jShoulderL[1] - 0.010, p[1]);
+          const targetClavShare = Math.min(0.90, ridgeLat * ridgeHeight * (isLimbCollar ? 0.92 : 0.82));
           if (targetClavShare > clavScapSum / (clavScapSum + spineSum)) {
             const desiredSpineRatio = (1 - targetClavShare) / Math.max(1e-5, targetClavShare);
             const spineGain = (clavScapSum * desiredSpineRatio) / spineSum;
@@ -389,13 +384,13 @@ export function bindSkinMeshVertices(
         (zoneId === SKIN_ZONE_CHEST_THORAX || zoneId === SKIN_ZONE_TRAPS_NECK) &&
         latMask > 1e-4
       ) {
-        const tArm = 1.0 - smoothstepZone(-0.02, 0.15, -dShoulder);
-        // Keep arm weight bleed focused around lateral/axillary shoulder junction so superior trap ridge isn't dragged down when arm lifts
-        const vertGate = smoothstepZone(sh[1] - 0.12, sh[1] - 0.015, p[1]) * (1.0 - smoothstepZone(sh[1] - 0.008, sh[1] + 0.032, p[1]));
-        const latSideCol = smoothstepZone(0.095, 0.22, Math.abs(p[0]));
-        const apAtten = 1.0 - 0.45 * smoothstepZone(0.06, 0.16, Math.abs(p[2] - sh[2]));
-        const trapBoost = zoneId === SKIN_ZONE_TRAPS_NECK ? 0.22 : 0.24;
-        limbBleed = trapBoost * tArm * vertGate * latMask * (0.48 + 0.52 * latSideCol) * apAtten;
+        const tArm = 1.0 - smoothstepZone(-0.02, 0.12, -dShoulder);
+        // Allow lateral superior trap/acromion skin to glide smoothly with arm raise while protecting medial neck & lower ribcage
+        const vertGate = smoothstepZone(sh[1] - 0.085, sh[1] - 0.015, p[1]) * (1.0 - smoothstepZone(sh[1] + 0.028, sh[1] + 0.090, p[1]));
+        const latSideCol = smoothstepZone(0.098, 0.205, Math.abs(p[0]));
+        const apAtten = 1.0 - 0.48 * smoothstepZone(0.05, 0.14, Math.abs(p[2] - sh[2]));
+        const trapBoost = zoneId === SKIN_ZONE_TRAPS_NECK ? 0.24 : 0.16;
+        limbBleed = trapBoost * tArm * vertGate * latMask * (0.28 + 0.72 * latSideCol) * apAtten;
         bleedBone = isLeftSide ? biUpperL : biUpperR;
       }
       if (limbBleed > 0.002) {
@@ -413,25 +408,26 @@ export function bindSkinMeshVertices(
     ) {
       const isL = zoneId === SKIN_ZONE_SHOULDER_L || zoneId === SKIN_ZONE_UPPER_ARM_L;
       const isShoulder = zoneId === SKIN_ZONE_SHOULDER_L || zoneId === SKIN_ZONE_SHOULDER_R;
-      const infWallT = smoothstepZone(sh[1] - 0.015, sh[1] - 0.10, p[1]);
-      const axialStart = -0.036 + 0.016 * infWallT;
-      const axialEnd = 0.028 + 0.038 * infWallT;
+      const infWallT = smoothstepZone(sh[1] - 0.015, sh[1] - 0.095, p[1]);
+      // Wide axial blend across superior deltoid cap prevents a sharp overhead hinge horn; tighter inferior axilla protects chest wall
+      const axialStart = -0.056 + 0.036 * infWallT;
+      const axialEnd = 0.088 - 0.026 * infWallT;
       const axialTorso = 1.0 - smoothstepZone(axialStart, axialEnd, dShoulder);
-      const sdfTorso = 1.0 - smoothstepZone(-0.045, 0.055 + 0.045 * infWallT, armVsTorsoDiff);
-      const axillaLatGate = 1.0 - smoothstepZone(Math.abs(sh[0]) + 0.005, Math.abs(sh[0]) + 0.068, Math.abs(p[0]));
-      const axillaApGate = smoothstepZone(0.02, 0.08, Math.abs(p[2] - sh[2]));
-      const axillaSpanGate = 1.0 - smoothstepZone(-0.015, 0.058, dShoulder);
+      const sdfTorso = 1.0 - smoothstepZone(-0.045, 0.065 + 0.030 * infWallT, armVsTorsoDiff);
+      const axillaLatGate = 1.0 - smoothstepZone(Math.abs(sh[0]) - 0.005, Math.abs(sh[0]) + 0.052, Math.abs(p[0]));
+      const axillaApGate = smoothstepZone(0.015, 0.075, Math.abs(p[2] - sh[2]));
+      const axillaSpanGate = 1.0 - smoothstepZone(-0.015, 0.055, dShoulder);
       const underarmTorso =
-        infWallT * axillaLatGate * axillaSpanGate * Math.min(0.62, 0.34 + 0.28 * axillaApGate);
-      const blendedTorso = (0.30 * sdfTorso + 0.70 * axialTorso) * (1.0 - 0.12 * (1.0 - infWallT));
-      // Medial acromial/clavicular hood stays anchored to clavicle/scapula while lateral deltoid rotates with humerus
-      const supHoodY = smoothstepZone(sh[1] - 0.008, sh[1] + 0.038, p[1]);
-      const supHoodMedial = 1.0 - smoothstepZone(Math.abs(sh[0]) - 0.028, Math.abs(sh[0]) + 0.010, Math.abs(p[0]));
-      const supHoodAxial = 1.0 - smoothstepZone(-0.008, 0.048, dShoulder);
+        infWallT * axillaLatGate * axillaSpanGate * Math.min(0.84, 0.52 + 0.32 * axillaApGate);
+      const blendedTorso = (0.28 * sdfTorso + 0.72 * axialTorso) * (1.0 - 0.08 * (1.0 - infWallT));
+      // Superior acromial/deltoid hood shares weight smoothly with clavicle/scapula so raising the arm sweeps the shoulder dome instead of spiking inward
+      const supHoodY = smoothstepZone(sh[1] - 0.016, sh[1] + 0.040, p[1]);
+      const supHoodMedial = 1.0 - smoothstepZone(Math.abs(sh[0]) - 0.052, Math.abs(sh[0]) + 0.034, Math.abs(p[0]));
+      const supHoodAxial = 1.0 - smoothstepZone(-0.025, 0.088, dShoulder);
       const supHoodTorso = supHoodY * supHoodAxial * supHoodMedial * 0.72;
-      const torsoFrac = Math.min(0.90, Math.max(underarmTorso, Math.max(blendedTorso, supHoodTorso)));
+      const torsoFrac = Math.min(0.92, Math.max(underarmTorso, Math.max(blendedTorso, supHoodTorso)));
       const limbShare = 1.0 - torsoFrac;
-      const foreFrac = !isShoulder ? smoothstepZone(-0.125, 0.125, dElbow) : 0;
+      const foreFrac = !isShoulder ? smoothstepZone(-0.084, 0.084, dElbow) : 0;
       const upperShare = limbShare * (1.0 - foreFrac);
       const foreShare = limbShare * foreFrac;
       rawBoneW[isL ? biUpperL : biUpperR] += upperShare;
@@ -446,7 +442,7 @@ export function bindSkinMeshVertices(
       void dShBisect;
     } else if (zoneId === SKIN_ZONE_FOREARM_L || zoneId === SKIN_ZONE_FOREARM_R) {
       const isL = zoneId === SKIN_ZONE_FOREARM_L;
-      const foreFrac = smoothstepZone(-0.125, 0.125, dElbow);
+      const foreFrac = smoothstepZone(-0.084, 0.084, dElbow);
       const wFore = foreFrac;
       const wUpper = 1.0 - foreFrac;
       rawBoneW[isL ? biForeL : biForeR] += wFore;

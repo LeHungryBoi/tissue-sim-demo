@@ -49,6 +49,7 @@ function parseArgs(argv) {
     height: 960,
     view: null,
     frame: null,
+    inspectBone: null,
     help: false,
   };
 
@@ -192,6 +193,9 @@ function parseArgs(argv) {
       case '--frame':
         opts.frame = Number(next());
         break;
+      case '--inspect-bone':
+        opts.inspectBone = next();
+        break;
       default:
         throw new Error(`Unknown flag: ${a}`);
     }
@@ -207,8 +211,9 @@ Options:
   --boot                  Spawn Vite dev server on --boot-port if not using --url
   --page main|visual      Target page (default main)
   --mode <mode>           preview|poseCheck|armature|muscle|skin|paint|inspect
+  --inspect-bone <id>     Bone id for inspect heatmap (e.g. b_upperArmL, b_clavL)
   --pose <poseId>         armUpBack|legsDown|armSweep|strideLeft|strideRight|armReachBack|legLiftAbduct|customPhase
-  --animation <id>        static|run|walk|tripleSpinKick|aerialSplitJump|airSplitDescent
+  --animation <id>        static|run|walk|shoulderFlex|tripleSpinKick|aerialSplitJump|airSplitDescent
   --speed <0..2.5>        Animation speed multiplier (0 freezes frame cleanly at --phase)
   --arm-deg <0..180>      Single arm elevation angle (armSweep)
   --arm-angles <list>     Comma-separated sweep angles, e.g. 0,45,90,135,180
@@ -371,6 +376,12 @@ async function main() {
       runPw(opts.session, [
         'eval',
         `() => window.__somaEditor.setParams({ layers: ${JSON.stringify(patch)} })`,
+      ]);
+    }
+    if (opts.page === 'main' && opts.inspectBone) {
+      runPw(opts.session, [
+        'eval',
+        `() => window.__somaEditor.setParams({ inspectBoneId: ${JSON.stringify(opts.inspectBone)} })`,
       ]);
     }
 
