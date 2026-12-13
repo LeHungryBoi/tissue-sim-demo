@@ -7,14 +7,19 @@
 import { clamp } from './math';
 import { isShaftHuggingLimbMuscle } from './muscleDeformation';
 import { isDeepOsteologyMuscle } from './muscles';
-import { evaluateOsteologySDF, getJointMap } from './skeleton';
+import {
+  createOsteoSdfFlatCache,
+  evalOsteoSdfFlat,
+  getJointMap,
+  prepareOsteoSdfFlatCache,
+} from './skeleton';
+import type { OsteoSdfFlatCache } from './skeleton';
 import type { ActivePokeInput } from './pokeProbe';
 import type {
   MuscleDef,
   OsteologyProxy,
   SkeletonBone,
   SkeletonJoint,
-  Vec3,
 } from './types';
 
 export { deformMuscleMeshData, prepareMuscleBoneDualQuats } from './muscleDeformation';
@@ -53,6 +58,8 @@ export interface MuscleSimBuffers {
   flags: Uint8Array;
   stepCounter: number;
   hasPrevFrame: boolean;
+  /** Flat per-frame osteology SDF cache prepared once per updateOsteoWrap step. */
+  osteoFlatCache?: OsteoSdfFlatCache | null;
 }
 
 const FLAG_MOVER = 1;
@@ -60,7 +67,6 @@ const FLAG_SHAFT = 2;
 const FLAG_CHECK_OSTEO = 4;
 const FLAG_BRIDGES_AXILLA = 8;
 
-const _sdfScratch: Vec3 = [0, 0, 0];
 const _wrapScratch = new Float32Array(4);
 const _boneIdxCache = new WeakMap<SkeletonBone[], Map<string, number>>();
 const _jointMapCache = new WeakMap<SkeletonJoint[], Map<string, SkeletonJoint>>();
@@ -86,45 +92,19 @@ function getCachedJointMap(joints: SkeletonJoint[]): Map<string, SkeletonJoint> 
   return map;
 }
 
-function evalOsteoAt(
-  x: number,
-  y: number,
-  z: number,
-  bones: SkeletonBone[],
-  jointMap: Map<string, SkeletonJoint>,
-  osteoProxies: readonly OsteologyProxy[],
-  boneSkinMatrices: Float32Array,
-  boneIdxById: Map<string, number>,
-): number {
-  _sdfScratch[0] = x;
-  _sdfScratch[1] = y;
-  _sdfScratch[2] = z;
-  return evaluateOsteologySDF(_sdfScratch, bones, jointMap, osteoProxies, boneSkinMatrices, boneIdxById);
-}
-
 function evalWrapPushInto(
   wx: number,
   wy: number,
   wz: number,
   minClear: number,
-  bones: SkeletonBone[],
-  jointMap: Map<string, SkeletonJoint>,
-  osteoProxies: readonly OsteologyProxy[],
-  boneSkinMatrices: Float32Array,
-  boneIdxById: Map<string, number>,
+  cache: OsteoSdfFlatCache,
 ): number {
-  const dOsteo = evalOsteoAt(wx, wy, wz, bones, jointMap, osteoProxies, boneSkinMatrices, boneIdxById);
+  const dOsteo = evalOsteoSdfFlat(cache, wx, wy, wz);
   if (dOsteo >= minClear) return 0;
   const eps = 0.006;
-  const gx =
-    evalOsteoAt(wx + eps, wy, wz, bones, jointMap, osteoProxies, boneSkinMatrices, boneIdxById) -
-    evalOsteoAt(wx - eps, wy, wz, bones, jointMap, osteoProxies, boneSkinMatrices, boneIdxById);
-  const gy =
-    evalOsteoAt(wx, wy + eps, wz, bones, jointMap, osteoProxies, boneSkinMatrices, boneIdxById) -
-    evalOsteoAt(wx, wy - eps, wz, bones, jointMap, osteoProxies, boneSkinMatrices, boneIdxById);
-  const gz =
-    evalOsteoAt(wx, wy, wz + eps, bones, jointMap, osteoProxies, boneSkinMatrices, boneIdxById) -
-    evalOsteoAt(wx, wy, wz - eps, bones, jointMap, osteoProxies, boneSkinMatrices, boneIdxById);
+  const gx = evalOsteoSdfFlat(cache, wx + eps, wy, wz) - evalOsteoSdfFlat(cache, wx - eps, wy, wz);
+  const gy = evalOsteoSdfFlat(cache, wx, wy + eps, wz) - evalOsteoSdfFlat(cache, wx, wy - eps, wz);
+  const gz = evalOsteoSdfFlat(cache, wx, wy, wz + eps) - evalOsteoSdfFlat(cache, wx, wy, wz - eps);
   const gLen = Math.sqrt(gx * gx + gy * gy + gz * gz);
   if (gLen <= 1e-5) return 0;
   const push = clamp(minClear - dOsteo, 0, 0.022);
@@ -274,8 +254,6 @@ export function stepMuscleSimulation(
 
   const dt = Math.min(Math.max(dtRaw, 0.004), 0.04);
   const invDt = 1 / dt;
-  const jointMap = getCachedJointMap(joints);
-  const boneIdxById = getCachedBoneIndexMap(bones);
   const bulgeAlpha = 1 - Math.exp(-dt / 0.04);
   const pokeAlpha = 1 - Math.exp(-dt / 0.05);
   const velFilterAlpha = 1 - Math.exp(-dt / 0.032);
@@ -283,6 +261,16 @@ export function stepMuscleSimulation(
   const firstFrame = !sim.hasPrevFrame;
   const updateOsteoWrap = firstFrame || (sim.stepCounter % 3) === 0;
   const pokeActive = Boolean(poke && poke.active && poke.depth > 0.018);
+
+  let osteoCache = sim.osteoFlatCache ?? null;
+  if (updateOsteoWrap) {
+    const jointMap = getCachedJointMap(joints);
+    if (!osteoCache || osteoCache.bonesRef !== bones || osteoCache.proxiesRef !== osteoProxies) {
+      osteoCache = createOsteoSdfFlatCache(bones, osteoProxies, getCachedBoneIndexMap(bones), joints);
+      sim.osteoFlatCache = osteoCache;
+    }
+    prepareOsteoSdfFlatCache(osteoCache, joints, jointMap, boneSkinMatrices);
+  }
 
   const omega = 56.0;
   const omegaSq = omega * omega;
@@ -367,14 +355,12 @@ export function stepMuscleSimulation(
       mz = mz * proxW + mdz * distW;
     }
 
-    if (updateOsteoWrap) {
+    if (updateOsteoWrap && osteoCache) {
       let wrapX = 0;
       let wrapY = 0;
       let wrapZ = 0;
       if ((f & FLAG_CHECK_OSTEO) !== 0) {
-        const mPush = evalWrapPushInto(
-          mx, my, mz, 0.005, bones, jointMap, osteoProxies, boneSkinMatrices, boneIdxById,
-        );
+        const mPush = evalWrapPushInto(mx, my, mz, 0.005, osteoCache);
         if (mPush > 0) {
           wrapX = _wrapScratch[0];
           wrapY = _wrapScratch[1];
@@ -393,7 +379,7 @@ export function stepMuscleSimulation(
             lpy * 0.55 + ldy2 * 0.45,
             lpz * 0.55 + ldz2 * 0.45,
             0.008,
-            bones, jointMap, osteoProxies, boneSkinMatrices, boneIdxById,
+            osteoCache,
           );
           if (tPush > mPush) {
             wrapX = _wrapScratch[0];

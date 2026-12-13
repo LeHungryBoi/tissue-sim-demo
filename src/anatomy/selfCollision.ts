@@ -652,7 +652,10 @@ export function applySurfaceCreaseAndSelfCollision(
 
   if (wasmCache && wasmCache.creaseReady && hasRest) {
     const inPlace = positions === wasmCache.pos;
-    if (!inPlace) wasmCache.pos.set(positions);
+    if (!inPlace) {
+      wasmCache.pos.set(positions);
+      wasmCache.arena.exports.unpack12To16(wasmCache.posPtr, vCount);
+    }
     const pr = wasmCache.creaseParams;
     pr[0] = ctx ? 1 : 0;
     pr[1] = shLx; pr[2] = shLy; pr[3] = shLz;
@@ -669,15 +672,17 @@ export function applySurfaceCreaseAndSelfCollision(
       wasmCache.feLen,
       wasmCache.foldTrisPtr,
       wasmCache.ftLen,
-      wasmCache.minRatioPtr,
-      wasmCache.gainPtr,
+      wasmCache.creaseAuxPtr,
       wasmCache.accumPtr,
-      wasmCache.nCntPtr,
       wasmCache.activeTrisPtr,
       wasmCache.creaseParamsPtr,
-      isFascia ? 2 : 4,
+      isFascia ? 1 : 4,
+      wasmCache.foldActiveVertsPtr,
     );
-    if (!inPlace) positions.set(wasmCache.pos);
+    if (!inPlace) {
+      wasmCache.arena.exports.pack16To12(wasmCache.posPtr, vCount);
+      positions.set(wasmCache.pos);
+    }
   } else {
     if (_creaseNeighborAccum.length < vCount * 3) {
       _creaseNeighborAccum = new Float32Array(vCount * 3);
@@ -772,7 +777,7 @@ export function applySurfaceCreaseAndSelfCollision(
       }
     }
 
-    const relaxPasses = maxCreaseGain > multiPassThresh ? (isFascia ? 2 : 4) : 1;
+    const relaxPasses = maxCreaseGain > multiPassThresh ? (isFascia ? 1 : 4) : 1;
     const foldVerts = cachedFold ? cachedFold.foldVerts : null;
     for (let pass = 0; pass < relaxPasses; pass++) {
       if (pass === 1) {
@@ -894,27 +899,65 @@ export function applySurfaceCreaseAndSelfCollision(
   if (wasmCache) {
     if (!wasmCache.partFlagsReady) {
       const pf = wasmCache.partFlags;
+      const bCounts = new Int32Array(18);
       for (let v = 0; v < vCount; v++) {
         const z = skinZones[v];
-        pf[v] = _zonePartLut[z] | (_creaseZoneLut[z] << 4);
+        const partA = _zonePartLut[z];
+        const isCrease = _creaseZoneLut[z];
+        pf[v] = partA | (isCrease << 4);
+        bCounts[isCrease * 9 + partA]++;
+      }
+      const bOffsets = new Int32Array(18);
+      let cursor = 0;
+      const bVerts = wasmCache.surfBucketVerts;
+      const bMeta = wasmCache.surfBucketMeta;
+      const vertsBasePtr = wasmCache.surfBucketVertsPtr;
+      for (let b = 0; b < 18; b++) {
+        const cnt = bCounts[b];
+        const padded = (cnt + 3) & ~3;
+        bOffsets[b] = cursor;
+        const m4 = b * 4;
+        bMeta[m4] = vertsBasePtr + cursor * 4;
+        bMeta[m4 + 1] = vertsBasePtr + (cursor + padded) * 4;
+        bMeta[m4 + 2] = b % 9;
+        bMeta[m4 + 3] = (b / 9) | 0;
+        for (let k = cnt; k < padded; k++) {
+          bVerts[cursor + k] = wasmCache.infDummyVertByteOff;
+        }
+        cursor += padded;
+      }
+      for (let v = 0; v < vCount; v++) {
+        const flag = pf[v];
+        const b = (flag >> 4) * 9 + (flag & 0x0f);
+        bVerts[bOffsets[b]++] = v * 16;
       }
       wasmCache.partFlagsReady = true;
     }
     const inPlace = positions === wasmCache.pos;
-    if (!inPlace) wasmCache.pos.set(positions);
+    if (!inPlace) {
+      wasmCache.pos.set(positions);
+      wasmCache.arena.exports.unpack12To16(wasmCache.posPtr, vCount);
+    }
     const wCap = wasmCache.capData;
-    wCap.set(capData);
     for (let c = 0; c < ctx.activeCount; c++) {
       const o = c * CAP_STRIDE;
-      wCap[o + 8] -= surfPad;
-      wCap[o + 9] += surfPad;
-      wCap[o + 10] -= surfPad;
-      wCap[o + 11] += surfPad;
-      wCap[o + 12] -= surfPad;
-      wCap[o + 13] += surfPad;
-      const mr = wCap[o + 14] + surfPad;
-      wCap[o + 14] = mr;
-      wCap[o + 15] = mr * mr;
+      const mr = capData[o + 14] + surfPad;
+      wCap[o] = capData[o + 1];
+      wCap[o + 1] = capData[o + 2];
+      wCap[o + 2] = capData[o + 3];
+      wCap[o + 3] = capData[o + 7];
+      wCap[o + 4] = capData[o + 4];
+      wCap[o + 5] = capData[o + 5];
+      wCap[o + 6] = capData[o + 6];
+      wCap[o + 7] = mr;
+      wCap[o + 8] = capData[o + 8] - surfPad;
+      wCap[o + 9] = capData[o + 10] - surfPad;
+      wCap[o + 10] = capData[o + 12] - surfPad;
+      wCap[o + 11] = mr * mr;
+      wCap[o + 12] = capData[o + 9] + surfPad;
+      wCap[o + 13] = capData[o + 11] + surfPad;
+      wCap[o + 14] = capData[o + 13] + surfPad;
+      wCap[o + 15] = capData[o];
     }
     wasmCache.partOff.set(partCapOffsets);
     wasmCache.partList.set(partCapList);
@@ -930,17 +973,20 @@ export function applySurfaceCreaseAndSelfCollision(
     j[18] = invSpLenSq;
     wasmCache.arena.exports.surfaceCapsulePushout(
       wasmCache.posPtr,
-      wasmCache.partFlagsPtr,
+      wasmCache.surfBucketMetaPtr,
       wasmCache.capPtr,
       wasmCache.partOffPtr,
       wasmCache.partListPtr,
       wasmCache.creaseOffPtr,
       wasmCache.creaseListPtr,
       wasmCache.jointsPtr,
-      vCount,
+      18,
       surfPad,
     );
-    if (!inPlace) positions.set(wasmCache.pos);
+    if (!inPlace) {
+      wasmCache.arena.exports.pack16To12(wasmCache.posPtr, vCount);
+      positions.set(wasmCache.pos);
+    }
   } else for (let v = 0; v < vCount; v++) {
     const zoneId = skinZones[v];
     const partA = _zonePartLut[zoneId];
@@ -1083,19 +1129,59 @@ export function applySurfaceCreaseAndSelfCollision(
   }
 
   // 3. Posed pelvic-frame gluteal cleft apposition/opening & upper inner-thigh contact
-  if (!isFascia && cachedFold && restPositions) {
-    applyGluteAndInnerThighContact(
-      cachedFold.cleftVerts,
-      positions,
-      restPositions,
-      skinZones,
-      ctx.pelvis,
-      ctx.thorax,
-      ctx.hipL,
-      ctx.hipR,
-      ctx.gluteOpenL,
-      ctx.gluteOpenR,
-      ctx.medialReach,
-    );
+  if (!isFascia && ctx) {
+    if (wasmCache && wasmCache.cleftReady) {
+      const inPlace = positions === wasmCache.pos;
+      if (!inPlace) {
+        wasmCache.pos.set(positions);
+        wasmCache.arena.exports.unpack12To16(wasmCache.posPtr, vCount);
+      }
+      const { pelvis, thorax, hipL, hipR, gluteOpenL, gluteOpenR, medialReach } = ctx;
+      let rX = hipL[0] - hipR[0], rY = hipL[1] - hipR[1], rZ = hipL[2] - hipR[2];
+      const rLen = Math.hypot(rX, rY, rZ) || 1;
+      rX /= rLen; rY /= rLen; rZ /= rLen;
+      let uX = thorax[0] - pelvis[0], uY = thorax[1] - pelvis[1], uZ = thorax[2] - pelvis[2];
+      const ur = uX * rX + uY * rY + uZ * rZ;
+      uX -= ur * rX; uY -= ur * rY; uZ -= ur * rZ;
+      const uLen = Math.hypot(uX, uY, uZ) || 1;
+      uX /= uLen; uY /= uLen; uZ /= uLen;
+      const cp = wasmCache.cleftParams;
+      cp[0] = rX; cp[1] = rY; cp[2] = rZ;
+      cp[3] = uX; cp[4] = uY; cp[5] = uZ;
+      cp[6] = rY * uZ - rZ * uY;
+      cp[7] = rZ * uX - rX * uZ;
+      cp[8] = rX * uY - rY * uX;
+      cp[9] = (hipL[0] + hipR[0]) * 0.5;
+      cp[10] = (hipL[1] + hipR[1]) * 0.5;
+      cp[11] = (hipL[2] + hipR[2]) * 0.5;
+      cp[12] = pelvis[0]; cp[13] = pelvis[1]; cp[14] = pelvis[2];
+      cp[15] = gluteOpenL;
+      cp[16] = gluteOpenR;
+      cp[17] = medialReach;
+      wasmCache.arena.exports.gluteThighContact(
+        wasmCache.posPtr,
+        wasmCache.cleftVertsPtr,
+        wasmCache.cleftLen,
+        wasmCache.cleftParamsPtr,
+      );
+      if (!inPlace) {
+        wasmCache.arena.exports.pack16To12(wasmCache.posPtr, vCount);
+        positions.set(wasmCache.pos);
+      }
+    } else if (cachedFold && restPositions) {
+      applyGluteAndInnerThighContact(
+        cachedFold.cleftVerts,
+        positions,
+        restPositions,
+        skinZones,
+        ctx.pelvis,
+        ctx.thorax,
+        ctx.hipL,
+        ctx.hipR,
+        ctx.gluteOpenL,
+        ctx.gluteOpenR,
+        ctx.medialReach,
+      );
+    }
   }
 }

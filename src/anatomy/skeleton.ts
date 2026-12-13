@@ -410,9 +410,13 @@ export function getJointMap(joints: SkeletonJoint[]): Map<string, SkeletonJoint>
 export {
   capsuleSDF,
   closestPointOnSegment,
+  createOsteoSdfFlatCache,
   createOsteologyProxies,
+  evalOsteoSdfFlat,
   evaluateOsteologySDF,
   evaluateSkeletonSDF,
   evaluateVisceralCoreSDF,
+  prepareOsteoSdfFlatCache,
 } from './osteologySdf';
+export type { OsteoSdfFlatCache } from './osteologySdf';
 
