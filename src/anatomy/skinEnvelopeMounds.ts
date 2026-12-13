@@ -164,53 +164,53 @@ export function evalEnvelopeShapeParams(
     [2.0, 1.24],
   ]);
   const chestX =
-    0.076 * sf.ribScaleX +
+    0.068 * sf.ribScaleX +
     evalProgressBlend(bodyFat, [
       [0.0, 0.0],
-      [0.10, 0.004],
-      [1.0, 0.025],
-      [1.50, 0.042],
-      [2.0, 0.056],
+      [0.10, 0.003],
+      [1.0, 0.016],
+      [1.50, 0.026],
+      [2.0, 0.036],
     ]) +
-    musShift * 0.009;
+    musShift * 0.008;
   const chestY =
-    1.244 -
+    1.242 -
     evalProgressBlend(bodyFat, [
       [0.0, 0.0],
       [0.10, 0.0],
-      [1.0, -0.004],
-      [1.50, 0.013],
-      [2.0, 0.018],
+      [1.0, 0.002],
+      [1.50, 0.010],
+      [2.0, 0.014],
     ]) +
     evalProgressBlend(muscleMass, [
       [0.10, 0],
-      [1.0, 0.006],
+      [1.0, 0.002],
       [1.50, 0],
     ]);
-  const chestRx = 0.050 * sf.ribScaleX + chestFatWeight * 0.035 + chestMusWeight * 0.022;
-  const chestRy = 0.048 + chestFatWeight * 0.027 + chestMusWeight * 0.019;
+  const chestRx = 0.044 * sf.ribScaleX + chestFatWeight * 0.020 + chestMusWeight * 0.015;
+  const chestRy = 0.044 + chestFatWeight * 0.020 + chestMusWeight * 0.013;
   const chestRz =
-    0.034 +
-    chestFatWeight * 0.036 +
-    chestMusWeight * 0.026 +
+    0.028 +
+    chestFatWeight * 0.028 +
+    chestMusWeight * 0.018 +
+    evalProgressBlend(bodyFat, [
+      [0.10, 0],
+      [1.0, 0.005],
+      [1.50, 0],
+    ]) +
+    syn * 0.003;
+  const chestCenterZ =
+    getSliceCenterZ(chestY) +
+    0.040 * sf.ribScaleZ +
+    chestFatWeight * 0.017 +
+    chestMusWeight * 0.014 +
     evalProgressBlend(bodyFat, [
       [0.10, 0],
       [1.0, 0.008],
       [1.50, 0],
     ]) +
     syn * 0.004;
-  const chestCenterZ =
-    getSliceCenterZ(chestY) +
-    0.044 * sf.ribScaleZ +
-    chestFatWeight * 0.022 +
-    chestMusWeight * 0.020 +
-    evalProgressBlend(bodyFat, [
-      [0.10, 0],
-      [1.0, 0.012],
-      [1.50, 0],
-    ]) +
-    syn * 0.005;
-  const kChestTorso = 0.020 + Math.min(fatExtra, 2.0) * 0.013 + syn * 0.012;
+  const kChestTorso = 0.034 + Math.min(fatExtra, 2.0) * 0.014 + syn * 0.010;
 
   const sternalHalfW = 0.032 + Math.min(fatExtra, 2.2) * 0.010;
   const sternalDepth =

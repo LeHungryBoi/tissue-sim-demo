@@ -401,16 +401,16 @@ export function buildArticulatedTorsoAndShoulders(
       0.185,
       Math.abs(restJointMap.get(`shoulder${side}`)![0] - restJointMap.get('sternumTop')![0]),
     );
-    const clavWidthNorm = clamp(0.185 / clavSpanRef, 0.50, 1.0);
-    const clavLift = 0.008 * Math.min(1.2, elevRad / 1.8) * clavWidthNorm;
-    const clavRotZ = sign * 0.30 * clavWidthNorm * Math.min(1.0, elevRad / 2.2);
+    const clavWidthNorm = clamp(0.185 / clavSpanRef, 0.76, 1.0);
+    const clavLift = 0.012 * Math.min(1.2, elevRad / 1.8) * clavWidthNorm;
+    const clavRotZ = sign * 0.38 * clavWidthNorm * Math.min(1.0, elevRad / 2.0);
 
     // Apply local Z elevation around sternumTop in thorax yaw frame
     const relClavWorld = sub3(clavBase, sternumTop);
     const relClavLocal = rotateY(relClavWorld, -thoraxYaw);
     const relClavSteered = rotateZ(relClavLocal, clavRotZ);
     const clavOffsetLocal: Vec3 = [
-      -sign * 0.008 * Math.min(1.0, elevRad / 2.2),
+      -sign * 0.010 * Math.min(1.0, elevRad / 2.2),
       clavLift,
       0.014 * fwdAmt,
     ];
@@ -418,8 +418,8 @@ export function buildArticulatedTorsoAndShoulders(
     outJoints.set(`clavicle${side}`, clavPos);
 
     const shRest = transformTorso(`shoulder${side}`, 1.0);
-    const relScapLocal = rotateZ(rotateY(sub3(shRest, clavBase), -thoraxYaw), clavRotZ * 0.9);
-    const shOffsetLocal: Vec3 = [0, 0.006 * clavWidthNorm * Math.min(1.2, elevRad / 1.6), 0.011 * fwdAmt];
+    const relScapLocal = rotateZ(rotateY(sub3(shRest, clavBase), -thoraxYaw), clavRotZ * 0.95);
+    const shOffsetLocal: Vec3 = [0, 0.008 * clavWidthNorm * Math.min(1.2, elevRad / 1.6), 0.011 * fwdAmt];
     const shoulderPos = add3(clavPos, rotateY(add3(relScapLocal, shOffsetLocal), thoraxYaw));
     outJoints.set(`shoulder${side}`, shoulderPos);
 

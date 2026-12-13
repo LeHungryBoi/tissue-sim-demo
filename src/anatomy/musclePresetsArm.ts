@@ -26,14 +26,14 @@ export function buildArmMuscleTemplates(): MuscleDef[] {
   // ==================== UPPER ARM (7 pairs) ====================
   // 1. Biceps Brachii - Long Head (existing primary ID `bicep`; anterolateral anterior arm)
   addPair('bicep', 'Biceps Brachii (Long Head)', 'arm', 'arm', 'b_upperArmL', 'b_upperArmR', [
-    { center: [0.194, 1.336, -0.006], frontRef: [0, 0, 1], radii: [0.012, 0.011, 0.015, 0.013] },
+    { center: [0.196, 1.324, -0.008], frontRef: [0, 0, 1], radii: [0.011, 0.010, 0.013, 0.012] },
     { center: [0.220, 1.216, -0.003], frontRef: [0, 0, 1], radii: [0.021, 0.014, 0.017, 0.015] },
     { center: [0.244, 1.096, -0.012], frontRef: [0, 0, 1], radii: [0.011, 0.009, 0.013, 0.011] },
   ], 'b_forearmL', 'b_forearmR');
 
   // 2. Biceps Brachii - Short Head (coracoid process -> anteromedial anterior arm -> radial tuberosity)
   addPair('bicepShort', 'Biceps Brachii (Short Head)', 'arm', 'arm', 'b_upperArmL', 'b_upperArmR', [
-    { center: [0.174, 1.346, -0.002], frontRef: [0, 0, 1], radii: [0.010, 0.009, 0.011, 0.011] },
+    { center: [0.178, 1.330, -0.006], frontRef: [0, 0, 1], radii: [0.009, 0.008, 0.010, 0.010] },
     { center: [0.204, 1.222, -0.002], frontRef: [0, 0, 1], radii: [0.015, 0.012, 0.013, 0.012] },
     { center: [0.238, 1.102, -0.012], frontRef: [0, 0, 1], radii: [0.009, 0.008, 0.011, 0.010] },
   ], 'b_forearmL', 'b_forearmR');

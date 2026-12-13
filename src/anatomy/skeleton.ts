@@ -11,7 +11,7 @@ export const BASE_STERNUM_TOP_Z = 0.056;
 export const BASE_SPINE_THORAX_Z = -0.048;
 export const BASE_CLAVICLE_X = 0.150;
 export const BASE_SHOULDER_X = 0.176;
-export const BASE_SHOULDER_Y = 1.372;
+export const BASE_SHOULDER_Y = 1.364;
 export const BASE_ELBOW_X = 0.252;
 export const BASE_ELBOW_Y = 1.088;
 export const BASE_WRIST_X = 0.304;
@@ -108,16 +108,16 @@ export function computeSkeletonFrameParams(
   const fatArmPush = evalProgressBlend(bf, [
     [0.0, 0.0],
     [0.10, 0.0],
-    [1.0, 0.036],
-    [1.5, 0.062],
-    [2.0, 0.088],
+    [1.0, 0.028],
+    [1.5, 0.048],
+    [2.0, 0.068],
   ]);
   const musArmPush = evalProgressBlend(mm, [
     [0.0, -0.0033],
     [0.10, 0.0],
-    [1.0, 0.058],
-    [1.5, 0.098],
-    [2.0, 0.136],
+    [1.0, 0.046],
+    [1.5, 0.078],
+    [2.0, 0.108],
   ]);
   const armPush = fatArmPush + musArmPush;
 
@@ -217,7 +217,7 @@ export function computeSkeletonFrameParams(
  */
 export function getArmAxisOffsetX(y: number, frame: SkeletonFrameParams): number {
   if (y >= BASE_SHOULDER_Y) {
-    const t = clamp((y - BASE_SHOULDER_Y) / (1.410 - BASE_SHOULDER_Y), 0, 1);
+    const t = clamp((y - BASE_SHOULDER_Y) / (1.396 - BASE_SHOULDER_Y), 0, 1);
     return frame.shoulderShiftX + (frame.clavicleShiftX - frame.shoulderShiftX) * t;
   }
   if (y >= BASE_ELBOW_Y) {
@@ -335,8 +335,9 @@ export function createDefaultSkeleton(
   const kneeX = BASE_KNEE_X + frame.kneeShiftX;
   const ankleX = BASE_ANKLE_X + frame.ankleShiftX;
 
-  // Keep slight spine-to-ribcage Z expansion proportional while leaving pelvic origin grounded
-  const shY = BASE_SHOULDER_Y - frame.musShift * 0.002 - frame.fatExtra * 0.002;
+  // Keep natural relaxed acromial drop below C7 so traps flow at ~32 deg into rounded deltoids
+  const shY = BASE_SHOULDER_Y + frame.musShift * 0.002;
+  const clavY = 1.396 + frame.musShift * 0.002 + frame.fatExtra * 0.001;
   const joints: SkeletonJoint[] = [
     // Axial Spine & Pelvis Core (Z-Anatomy dorsal spinal curve + anterior manubrium)
     { id: 'pelvis', label: 'Sacrum / Pelvis Core', position: [0, 0.927, -0.056], radius: 0.022 * rScale },
@@ -347,13 +348,13 @@ export function createDefaultSkeleton(
     { id: 'neckCut', label: 'Neck Cutoff (C4)', position: [0, 1.508, -0.012], radius: 0.016 * rScale, isCutoff: true },
 
     // Left Shoulder Girdle & Arm (+X, co-centered with arm muscles & skin rings)
-    { id: 'clavicleL', label: 'Left Acromioclavicular', position: [clavX, 1.410, -0.030], radius: 0.013 * rScale },
+    { id: 'clavicleL', label: 'Left Acromioclavicular', position: [clavX, clavY, -0.030], radius: 0.013 * rScale },
     { id: 'shoulderL', label: 'Left Glenohumeral', position: [shX, shY, -0.024], radius: 0.020 * rScale },
     { id: 'elbowL', label: 'Left Elbow', position: [elX, BASE_ELBOW_Y, -0.032], radius: 0.016 * rScale },
     { id: 'wristCutL', label: 'Left Wrist Cutoff', position: [wrX, BASE_WRIST_Y, 0.014], radius: 0.014 * rScale, isCutoff: true },
 
     // Right Shoulder Girdle & Arm (-X)
-    { id: 'clavicleR', label: 'Right Acromioclavicular', position: [-clavX, 1.410, -0.030], radius: 0.013 * rScale },
+    { id: 'clavicleR', label: 'Right Acromioclavicular', position: [-clavX, clavY, -0.030], radius: 0.013 * rScale },
     { id: 'shoulderR', label: 'Right Glenohumeral', position: [-shX, shY, -0.024], radius: 0.020 * rScale },
     { id: 'elbowR', label: 'Right Elbow', position: [-elX, BASE_ELBOW_Y, -0.032], radius: 0.016 * rScale },
     { id: 'wristCutR', label: 'Right Wrist Cutoff', position: [-wrX, BASE_WRIST_Y, 0.014], radius: 0.014 * rScale, isCutoff: true },

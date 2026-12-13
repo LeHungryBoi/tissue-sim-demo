@@ -495,10 +495,10 @@ export function buildAllOsteologyMeshes(
   };
 
   const sternumTop = jPos('sternumTop', [0, 1.385, 0.056]);
-  const clavL = jPos('clavicleL', [0.150, 1.410, -0.030]);
-  const clavR = jPos('clavicleR', [-0.150, 1.410, -0.030]);
-  const shL = jPos('shoulderL', [0.176, 1.372, -0.024]);
-  const shR = jPos('shoulderR', [-0.176, 1.372, -0.024]);
+  const clavL = jPos('clavicleL', [0.150, 1.396, -0.030]);
+  const clavR = jPos('clavicleR', [-0.150, 1.396, -0.030]);
+  const shL = jPos('shoulderL', [0.176, 1.364, -0.024]);
+  const shR = jPos('shoulderR', [-0.176, 1.364, -0.024]);
   const elbowL = jPos('elbowL', [0.252, 1.088, -0.032]);
   const elbowR = jPos('elbowR', [-0.252, 1.088, -0.032]);
   const wristL = jPos('wristCutL', [0.304, 0.848, 0.014]);

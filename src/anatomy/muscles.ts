@@ -124,8 +124,6 @@ function ensureOsteologicalClearance(
 }
 
 const MAJOR_IDS = new Set([
-  'pec',
-  'pecClav',
   'deltoid',
   'deltoidAnt',
   'deltoidPost',
@@ -276,6 +274,15 @@ export function createDefaultMuscles(
       [2.0, 1.64],
     ]) *
     (1.0 + fatSupportBoost * 0.35);
+  const trapScale =
+    evalProgressBlend(m, [
+      [0.0, 0.68],
+      [0.10, 1.0],
+      [1.0, 1.48],
+      [1.50, 1.80],
+      [2.0, 2.12],
+    ]) *
+    (1.0 + fatSupportBoost * 0.45);
   const gluteSagittalScale =
     evalProgressBlend(m, [
       [0.0, 0.64],
@@ -313,19 +320,21 @@ export function createDefaultMuscles(
       mus.region === 'calf';
     const s = LAT_RESTRAINED_IDS.has(baseKey)
       ? latScale
-      : baseKey === 'glute'
-        ? gluteSagittalScale
-        : MAJOR_IDS.has(baseKey)
-          ? majorScale
-          : GAP_SENSITIVE_IDS.has(baseKey)
-            ? safeGapScale
-            : isLimbBellies
-              ? limbScale
-              : baseKey === 'abs' || baseKey === 'pyramidalis'
-                ? absScale
-                : CORE_WAIST_IDS.has(baseKey) || mus.region === 'abdomen'
-                  ? coreScale
-                  : mediumScale;
+      : baseKey === 'trap' || baseKey === 'trapMid'
+        ? trapScale
+        : baseKey === 'glute'
+          ? gluteSagittalScale
+          : MAJOR_IDS.has(baseKey)
+            ? majorScale
+            : GAP_SENSITIVE_IDS.has(baseKey)
+              ? safeGapScale
+              : isLimbBellies
+                ? limbScale
+                : baseKey === 'abs' || baseKey === 'pyramidalis'
+                  ? absScale
+                  : CORE_WAIST_IDS.has(baseKey) || mus.region === 'abdomen'
+                    ? coreScale
+                    : mediumScale;
     const xSign = mus.side === 'L' ? 1 : mus.side === 'R' ? -1 : 0;
     const frames = getMuscleStationFrames(mus);
     const isDeltoid = DELTOID_IDS.has(baseKey);
@@ -352,10 +361,14 @@ export function createDefaultMuscles(
           const axisOff = getArmAxisOffsetX(cy, frame);
           if (isDeltoid) {
             // Deltoid stations run humeral insertion [0] -> mid belly [1] -> acromion/clavicle/spine origin [2]
-            const w = stIdx === 2 ? frame.clavicleShiftX : stIdx === 1 ? axisOff * 0.94 : axisOff;
+            const origX =
+              baseKey === 'deltoid' ? frame.shoulderShiftX * 0.90 : frame.clavicleShiftX * 1.05;
+            const w = stIdx === 2 ? origX : stIdx === 1 ? axisOff * 0.94 : axisOff;
             cx += xSign * w;
             if (stIdx === 2) {
-              cy -= frame.musShift * 0.004;
+              cy += frame.musShift * 0.002 + frame.fatExtra * 0.001;
+            } else if (stIdx === 1) {
+              cy += frame.musShift * 0.002;
             }
           } else if (baseKey === 'coracobrachialis') {
             // Coracobrachialis runs coracoid origin [0] -> mid belly [1] -> humeral shaft [2]
@@ -370,10 +383,10 @@ export function createDefaultMuscles(
             // Keep all upper-arm & forearm muscle bellies centered directly around the humerus / radius-ulna axis
             cx += xSign * axisOff;
           }
-          // Track subtle glenohumeral shoulder drop at proximal humeral attachments
-          if (cy > 1.24) {
-            const topW = clamp((cy - 1.24) / (1.372 - 1.24), 0, 1);
-            cy -= (frame.musShift * 0.002 + frame.fatExtra * 0.002) * topW;
+          // Track glenohumeral shoulder elevation at proximal humeral attachments
+          if (!isDeltoid && cy > 1.24) {
+            const topW = clamp((cy - 1.24) / (1.364 - 1.24), 0, 1);
+            cy += frame.musShift * 0.002 * topW;
           }
         } else if (mus.group === 'leg') {
           const legOff = getLegAxisOffsetX(cy, frame);
@@ -397,9 +410,10 @@ export function createDefaultMuscles(
             cx *= neckScaleX;
           } else if (isShoulderBridge) {
             // Interpolate smoothly from midline/ribcage scale to the shifted glenohumeral/acromial socket
-            const tLat = clamp((absX - 0.045) / (BASE_SHOULDER_X - 0.045), 0, 1);
+            const isTrapLateral = (baseKey === 'trap' || baseKey === 'trapMid') && stIdx === mus.stations.length - 1;
+            const tLat = isTrapLateral ? 1.0 : clamp((absX - 0.045) / (BASE_SHOULDER_X - 0.045), 0, 1);
             const ribTarget = absX * frame.ribScaleX;
-            const shTarget = absX + frame.shoulderShiftX;
+            const shTarget = absX + frame.shoulderShiftX * (isTrapLateral ? 0.94 : 1.0);
             cx = (cx === 0 ? 0 : stSign) * (ribTarget + (shTarget - ribTarget) * tLat);
             cz = BASE_SPINE_THORAX_Z + (cz - BASE_SPINE_THORAX_Z) * frame.ribScaleZ;
           } else {
@@ -429,7 +443,7 @@ export function createDefaultMuscles(
 
           // Hypertrophy projection accents on major superficial torso groups
           if (baseKey === 'pec' || baseKey === 'pecClav' || baseKey === 'pecAbd') {
-            cz += frame.musShift * (baseKey === 'pec' ? 0.015 : 0.010);
+            cz += frame.musShift * (baseKey === 'pec' ? 0.008 : 0.004);
           } else if (baseKey === 'abs' || baseKey === 'pyramidalis') {
             cz += frame.musShift * 0.010;
           } else if (baseKey === 'oblique' || baseKey === 'obliqueInt') {
@@ -441,7 +455,7 @@ export function createDefaultMuscles(
           } else if (baseKey === 'glute') {
             cz -= frame.musShift * 0.018;
           } else if (baseKey === 'trap' || baseKey === 'trapMid') {
-            cy += frame.musShift * 0.002;
+            cy += frame.musShift * (stIdx === 0 ? 0.0 : stIdx === 1 ? 0.001 : 0.002);
           } else if (LAT_RESTRAINED_IDS.has(baseKey)) {
             if (stIdx === mus.stations.length - 1) {
               cx = xSign * (absX + frame.shoulderShiftX * 0.85);
@@ -451,55 +465,79 @@ export function createDefaultMuscles(
           }
         }
 
+        const isPec = baseKey === 'pec' || baseKey === 'pecClav' || baseKey === 'pecAbd';
+        const pecDepthScale =
+          evalProgressBlend(m, [
+            [0.0, 0.68],
+            [0.10, 1.0],
+            [1.0, 1.62],
+            [1.50, 2.02],
+            [2.0, 2.38],
+          ]) *
+          (1.0 + fatSupportBoost * 0.55);
+        const pecSpanScale =
+          evalProgressBlend(m, [
+            [0.0, 0.72],
+            [0.10, 1.0],
+            [1.0, 1.32],
+            [1.50, 1.50],
+            [2.0, 1.66],
+          ]) *
+          (1.0 + fatSupportBoost * 0.40);
         const innerCap =
           baseKey === 'glute'
             ? gluteInnerScale
-            : GAP_SENSITIVE_IDS.has(baseKey)
-              ? safeGapScale
-              : mus.group === 'arm'
-                ? evalProgressBlend(m, [
-                    [0.0, 0.72],
-                    [0.10, 1.0],
-                    [1.0, 1.66],
-                    [1.50, 2.18],
-                    [2.0, 2.68],
-                  ]) *
-                  (1.0 + fatSupportBoost * 0.45)
-                : s;
+            : isPec
+              ? pecSpanScale
+              : GAP_SENSITIVE_IDS.has(baseKey)
+                ? safeGapScale
+                : mus.group === 'arm'
+                  ? evalProgressBlend(m, [
+                      [0.0, 0.72],
+                      [0.10, 1.0],
+                      [1.0, 1.66],
+                      [1.50, 2.18],
+                      [2.0, 2.68],
+                    ]) *
+                    (1.0 + fatSupportBoost * 0.45)
+                  : s;
         const outerCap =
           baseKey === 'glute'
             ? gluteOuterScale
-            : isDeltoid && stIdx === 2
-              ? evalProgressBlend(m, [
-                  [0.0, 0.65],
-                  [0.10, 1.0],
-                  [1.0, 1.46],
-                  [1.50, 1.84],
-                  [2.0, 2.24],
-                ]) *
-                (1.0 + fatSupportBoost * 0.55)
-              : isDeltoid && stIdx === 1
+            : isPec
+              ? pecSpanScale
+              : isDeltoid && stIdx === 2
                 ? evalProgressBlend(m, [
-                    [0.0, 0.65],
+                    [0.0, 0.68],
                     [0.10, 1.0],
-                    [1.0, 1.68],
-                    [1.50, 2.24],
-                    [2.0, 2.78],
+                    [1.0, 1.76],
+                    [1.50, 2.22],
+                    [2.0, 2.64],
                   ]) *
-                  (1.0 + fatSupportBoost * 0.75)
-                : s;
+                  (1.0 + fatSupportBoost * 0.65)
+                : isDeltoid && stIdx === 1
+                  ? evalProgressBlend(m, [
+                      [0.0, 0.68],
+                      [0.10, 1.0],
+                      [1.0, 1.88],
+                      [1.50, 2.44],
+                      [2.0, 2.98],
+                    ]) *
+                    (1.0 + fatSupportBoost * 0.80)
+                  : s;
 
         const sideVec = frames[stIdx]?.side ?? [1, 0, 0];
         const sideDotOutward = sideVec[0] * xSign;
-        const r2Scale = sideDotOutward < -0.35 ? innerCap : outerCap;
-        const r3Scale = sideDotOutward > 0.35 ? innerCap : outerCap;
+        const r2Scale = isPec ? pecSpanScale : sideDotOutward < -0.35 ? innerCap : outerCap;
+        const r3Scale = isPec ? pecSpanScale : sideDotOutward > 0.35 ? innerCap : outerCap;
 
+        const fbScale = isPec ? pecDepthScale : s;
         return {
           center: [cx, cy, cz] as Vec3,
           frontRef: [...st.frontRef] as Vec3,
           radii: [
-            st.radii[0] * s,
-            st.radii[1] * s,
+            st.radii[0] * fbScale,
+            st.radii[1] * fbScale,
             st.radii[2] * r2Scale,
             st.radii[3] * r3Scale,
           ] as [number, number, number, number],

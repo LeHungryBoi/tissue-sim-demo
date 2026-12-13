@@ -96,23 +96,23 @@ export function buildUpperBodyMuscleTemplates(): MuscleDef[] {
   // ==================== ANTERIOR & LATERAL THORAX (9 pairs + Diaphragm) ====================
   // 11. Pectoralis Major - Sternocostal Head (existing primary ID `pec`)
   addPair('pec', 'Pectoralis Major (Sternocostal)', 'torso', 'thorax', 'b_sternum', 'b_sternum', [
-    { center: [0.032, 1.304, 0.085], frontRef: [0, 0, 1], radii: [0.015, 0.013, 0.048, 0.046] },
-    { center: [0.100, 1.306, 0.072], frontRef: [0, 0, 1], radii: [0.019, 0.015, 0.046, 0.044] },
-    { center: [0.184, 1.334, -0.008], frontRef: [0, 0, 1], radii: [0.012, 0.011, 0.020, 0.018] },
+    { center: [0.026, 1.280, 0.082], frontRef: [0, 0, 1], radii: [0.013, 0.011, 0.042, 0.034] },
+    { center: [0.098, 1.282, 0.068], frontRef: [0, 0, 1], radii: [0.016, 0.013, 0.040, 0.032] },
+    { center: [0.184, 1.322, -0.010], frontRef: [0, 0, 1], radii: [0.011, 0.010, 0.018, 0.016] },
   ], 'b_upperArmL', 'b_upperArmR');
 
   // 12. Pectoralis Major - Clavicular Head (medial clavicle -> bicipital groove)
   addPair('pecClav', 'Pectoralis Major (Clavicular)', 'torso', 'thorax', 'b_clavL', 'b_clavR', [
-    { center: [0.048, 1.376, 0.066], frontRef: [0, 0, 1], radii: [0.012, 0.010, 0.026, 0.024] },
-    { center: [0.114, 1.364, 0.043], frontRef: [0, 0, 1], radii: [0.015, 0.012, 0.024, 0.022] },
-    { center: [0.184, 1.326, -0.010], frontRef: [0, 0, 1], radii: [0.010, 0.009, 0.015, 0.014] },
+    { center: [0.044, 1.348, 0.060], frontRef: [0, 0, 1], radii: [0.010, 0.009, 0.018, 0.015] },
+    { center: [0.112, 1.342, 0.038], frontRef: [0, 0, 1], radii: [0.012, 0.010, 0.017, 0.014] },
+    { center: [0.184, 1.320, -0.012], frontRef: [0, 0, 1], radii: [0.009, 0.008, 0.013, 0.012] },
   ], 'b_upperArmL', 'b_upperArmR');
 
   // 13. Pectoralis Major - Abdominal Part (lower costal arch/rectus sheath -> bicipital groove)
   addPair('pecAbd', 'Pectoralis Major (Abdominal)', 'torso', 'thorax', 'b_thorax', 'b_thorax', [
-    { center: [0.058, 1.250, 0.079], frontRef: [0, 0, 1], radii: [0.011, 0.009, 0.028, 0.026] },
-    { center: [0.112, 1.282, 0.042], frontRef: [0, 0, 1], radii: [0.010, 0.009, 0.019, 0.017] },
-    { center: [0.184, 1.318, -0.008], frontRef: [0, 0, 1], radii: [0.009, 0.008, 0.014, 0.013] },
+    { center: [0.054, 1.242, 0.076], frontRef: [0, 0, 1], radii: [0.010, 0.009, 0.025, 0.022] },
+    { center: [0.110, 1.274, 0.040], frontRef: [0, 0, 1], radii: [0.009, 0.008, 0.017, 0.015] },
+    { center: [0.184, 1.314, -0.010], frontRef: [0, 0, 1], radii: [0.008, 0.008, 0.013, 0.012] },
   ], 'b_upperArmL', 'b_upperArmR');
 
   // 14. Pectoralis Minor (deep anterior chest / anterior axillary wall: ribs 3-5 -> coracoid)
@@ -176,16 +176,16 @@ export function buildUpperBodyMuscleTemplates(): MuscleDef[] {
   // ==================== BACK (14 pairs) ====================
   // 21. Trapezius - Upper / Descending Part (existing ID `trap`: C4/nuchal -> lateral clavicle/acromion)
   addPair('trap', 'Trapezius (Descending)', 'torso', 'back', 'b_neckCut', 'b_neckCut', [
-    { center: [0.022, 1.498, -0.042], frontRef: [0, 0, 1], radii: [0.012, 0.014, 0.022, 0.016] },
-    { center: [0.068, 1.438, -0.046], frontRef: [0, 0, 1], radii: [0.014, 0.016, 0.028, 0.024] },
-    { center: [0.134, 1.404, -0.036], frontRef: [0, 0, 1], radii: [0.011, 0.013, 0.022, 0.018] },
+    { center: [0.018, 1.494, -0.042], frontRef: [0, 0, 1], radii: [0.008, 0.010, 0.014, 0.012] },
+    { center: [0.074, 1.438, -0.040], frontRef: [0, 0, 1], radii: [0.015, 0.016, 0.023, 0.021] },
+    { center: [0.156, 1.396, -0.028], frontRef: [0, 0, 1], radii: [0.017, 0.018, 0.022, 0.020] },
   ], 'b_scapL', 'b_scapR');
 
   // 22. Trapezius - Middle / Transverse Part (C7-T3 spinous processes -> acromion & scapular spine)
   addPair('trapMid', 'Trapezius (Transverse)', 'torso', 'back', 'b_neckBase', 'b_neckBase', [
-    { center: [0.016, 1.408, -0.094], frontRef: [0, 0, 1], radii: [0.011, 0.013, 0.036, 0.034] },
-    { center: [0.078, 1.400, -0.094], frontRef: [0, 0, 1], radii: [0.012, 0.014, 0.034, 0.032] },
-    { center: [0.146, 1.392, -0.048], frontRef: [0, 0, 1], radii: [0.009, 0.011, 0.020, 0.018] },
+    { center: [0.016, 1.410, -0.092], frontRef: [0, 0, 1], radii: [0.012, 0.014, 0.036, 0.034] },
+    { center: [0.084, 1.402, -0.086], frontRef: [0, 0, 1], radii: [0.014, 0.016, 0.034, 0.032] },
+    { center: [0.160, 1.394, -0.040], frontRef: [0, 0, 1], radii: [0.015, 0.016, 0.023, 0.021] },
   ], 'b_scapL', 'b_scapR');
 
   // 23. Trapezius - Lower / Ascending Part (T4-T12 spinous processes -> medial scapular spine)
@@ -281,37 +281,37 @@ export function buildUpperBodyMuscleTemplates(): MuscleDef[] {
   // ==================== SHOULDER & AXILLA (8 pairs) ====================
   // 35. Deltoid - Lateral / Acromial Head (existing ID `deltoid`: humerus [0] -> acromion [2])
   addPair('deltoid', 'Deltoid (Acromial)', 'arm', 'shoulder', 'b_upperArmL', 'b_upperArmR', [
-    { center: [0.218, 1.238, -0.027], frontRef: [0, 0, 1], radii: [0.014, 0.015, 0.016, 0.013] },
-    { center: [0.198, 1.326, -0.026], frontRef: [0, 0, 1], radii: [0.022, 0.023, 0.022, 0.016] },
-    { center: [0.160, 1.376, -0.026], frontRef: [0, 0, 1], radii: [0.013, 0.014, 0.014, 0.011] },
+    { center: [0.218, 1.236, -0.027], frontRef: [0, 0, 1], radii: [0.014, 0.015, 0.016, 0.013] },
+    { center: [0.198, 1.326, -0.026], frontRef: [0, 0, 1], radii: [0.022, 0.023, 0.025, 0.018] },
+    { center: [0.158, 1.388, -0.026], frontRef: [0, 0, 1], radii: [0.018, 0.018, 0.020, 0.017] },
   ], 'b_scapL', 'b_scapR');
 
   // 36. Deltoid - Anterior / Clavicular Head (deltoid tuberosity [0] -> lateral clavicle [2])
   addPair('deltoidAnt', 'Deltoid (Clavicular)', 'arm', 'shoulder', 'b_upperArmL', 'b_upperArmR', [
-    { center: [0.212, 1.250, -0.012], frontRef: [0, 0, 1], radii: [0.012, 0.011, 0.015, 0.013] },
-    { center: [0.184, 1.334, 0.000], frontRef: [0, 0, 1], radii: [0.016, 0.014, 0.019, 0.016] },
-    { center: [0.142, 1.378, -0.006], frontRef: [0, 0, 1], radii: [0.011, 0.010, 0.014, 0.012] },
+    { center: [0.212, 1.248, -0.012], frontRef: [0, 0, 1], radii: [0.012, 0.011, 0.015, 0.013] },
+    { center: [0.184, 1.332, 0.000], frontRef: [0, 0, 1], radii: [0.018, 0.016, 0.021, 0.017] },
+    { center: [0.146, 1.388, -0.014], frontRef: [0, 0, 1], radii: [0.017, 0.017, 0.020, 0.017] },
   ], 'b_clavL', 'b_clavR');
 
   // 37. Deltoid - Posterior / Spinal Head (deltoid tuberosity [0] -> scapular spine [2])
   addPair('deltoidPost', 'Deltoid (Spinal)', 'arm', 'shoulder', 'b_upperArmL', 'b_upperArmR', [
-    { center: [0.212, 1.252, -0.042], frontRef: [0, 0, 1], radii: [0.012, 0.013, 0.016, 0.013] },
-    { center: [0.184, 1.338, -0.060], frontRef: [0, 0, 1], radii: [0.015, 0.017, 0.022, 0.018] },
-    { center: [0.128, 1.378, -0.072], frontRef: [0, 0, 1], radii: [0.010, 0.011, 0.016, 0.014] },
+    { center: [0.212, 1.250, -0.042], frontRef: [0, 0, 1], radii: [0.012, 0.013, 0.016, 0.013] },
+    { center: [0.184, 1.332, -0.056], frontRef: [0, 0, 1], radii: [0.017, 0.018, 0.022, 0.017] },
+    { center: [0.142, 1.386, -0.056], frontRef: [0, 0, 1], radii: [0.017, 0.017, 0.020, 0.017] },
   ], 'b_scapL', 'b_scapR');
 
   // 38. Supraspinatus (superior rotator cuff: supraspinous fossa -> greater tubercle)
   addPair('supraspinatus', 'Supraspinatus', 'torso', 'shoulder', 'b_scapL', 'b_scapR', [
-    { center: [0.088, 1.392, -0.070], frontRef: [0, 0, 1], radii: [0.011, 0.010, 0.013, 0.011] },
-    { center: [0.130, 1.390, -0.050], frontRef: [0, 0, 1], radii: [0.012, 0.011, 0.014, 0.012] },
-    { center: [0.168, 1.374, -0.024], frontRef: [0, 0, 1], radii: [0.008, 0.008, 0.010, 0.009] },
+    { center: [0.088, 1.386, -0.070], frontRef: [0, 0, 1], radii: [0.011, 0.010, 0.013, 0.011] },
+    { center: [0.130, 1.382, -0.050], frontRef: [0, 0, 1], radii: [0.012, 0.011, 0.014, 0.012] },
+    { center: [0.168, 1.366, -0.024], frontRef: [0, 0, 1], radii: [0.008, 0.008, 0.010, 0.009] },
   ], 'b_upperArmL', 'b_upperArmR');
 
   // 39. Infraspinatus (posterior rotator cuff: infraspinous fossa -> greater tubercle)
   addPair('infraspinatus', 'Infraspinatus', 'torso', 'shoulder', 'b_scapL', 'b_scapR', [
-    { center: [0.086, 1.336, -0.092], frontRef: [0, 0, 1], radii: [0.011, 0.013, 0.032, 0.028] },
-    { center: [0.128, 1.356, -0.082], frontRef: [0, 0, 1], radii: [0.012, 0.015, 0.028, 0.024] },
-    { center: [0.172, 1.364, -0.038], frontRef: [0, 0, 1], radii: [0.009, 0.010, 0.015, 0.014] },
+    { center: [0.086, 1.334, -0.092], frontRef: [0, 0, 1], radii: [0.011, 0.013, 0.032, 0.028] },
+    { center: [0.128, 1.352, -0.082], frontRef: [0, 0, 1], radii: [0.012, 0.015, 0.028, 0.024] },
+    { center: [0.172, 1.356, -0.038], frontRef: [0, 0, 1], radii: [0.009, 0.010, 0.015, 0.014] },
   ], 'b_upperArmL', 'b_upperArmR');
 
   // 40. Teres Minor (posterior rotator cuff between infraspinatus & teres major)
