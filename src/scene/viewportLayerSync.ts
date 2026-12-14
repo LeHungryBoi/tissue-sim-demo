@@ -20,7 +20,7 @@ import {
 } from '../components/viewportInspectHelpers';
 import type { AnatomyViewportSceneRuntime } from '../components/viewportRuntimeTypes';
 import {
-  rebuildGpuSimulationsForRuntime,
+  rebuildSimulationsForRuntime,
   syncInstancedVoxelsFromBuffers,
 } from '../components/viewportSimLifecycle';
 import type { Viewport3DProps } from '../components/viewportTypes';
@@ -470,7 +470,7 @@ export function rebuildFatVoxelsForRuntime(
 
   const voxels = props.voxels;
   sr.simBuffers = createFatSimBuffers(voxels, props.bones);
-  rebuildGpuSimulationsForRuntime(sr, voxels, props.bones.length, props.fatSolver);
+  rebuildSimulationsForRuntime(sr, voxels, props.fatSolver);
   sr.tissueSettling = false;
   if (voxels.length === 0) return;
 

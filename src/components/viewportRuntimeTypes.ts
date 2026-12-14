@@ -3,7 +3,6 @@ import type {
   FatSimBuffers,
   FatSolverMode,
   LegacyFatSimBuffers,
-  LegacyWebGpuFatSimulation,
   MuscleMeshData,
   MuscleSimBuffers,
   OsteologyProxy,
@@ -11,8 +10,6 @@ import type {
   SelfCollisionContext,
   SkeletonBone,
   Vec3,
-  WebGpuAnatomyPipeline,
-  WebGpuFatSimulation,
 } from '../anatomy';
 import type { BlenderViewportControls, RunnerViewportControls } from '../scene';
 
@@ -90,14 +87,7 @@ export interface AnatomyViewportSceneRuntime {
   selfCollisionContext: SelfCollisionContext;
   simBuffers: FatSimBuffers;
   legacySimBuffers: LegacyFatSimBuffers | null;
-  gpuPipeline: Promise<WebGpuAnatomyPipeline | null>;
-  gpuPipelineFailed: boolean;
   voxelStiffnessDirty: boolean;
-  webGpuSimulation: Promise<WebGpuFatSimulation | null>;
-  legacyWebGpuSimulation: Promise<LegacyWebGpuFatSimulation | null>;
-  webGpuFailed: boolean;
-  legacyWebGpuFailed: boolean;
-  resolvedComputeBackend?: 'webgpu' | 'cpu';
   activeFatSolver: FatSolverMode;
   simGeneration: number;
   runPhase: number;

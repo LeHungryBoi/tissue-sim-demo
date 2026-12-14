@@ -107,17 +107,6 @@ export {
   createLegacyFatSimBuffers,
   type LegacyFatSimBuffers,
 } from './legacySoftBody';
-export { createWebGpuFatSimulation, type WebGpuFatSimulation } from './webgpuSoftBody';
-export {
-  createLegacyWebGpuFatSimulation,
-  type LegacyWebGpuFatSimulation,
-} from './legacyWebGpuSoftBody';
-export {
-  createWebGpuAnatomyPipeline,
-  type WebGpuAnatomyPipeline,
-  type WebGpuFrameStepInput,
-  type WebGpuFrameStepResult,
-} from './webgpuFramePipeline';
 export {
   ANIMATION_PRESETS,
   VALID_ANIMATION_IDS,

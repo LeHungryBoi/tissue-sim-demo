@@ -1,7 +1,7 @@
 /*
  * Purpose: Pose-driven bilateral gluteal cheek cleft & inner-thigh root contact/opening corrective.
  * Inputs: Posed pelvic/thigh landmarks, vertex rest/posed positions, skin zones, medial reach.
- * Outputs: Openness factors (gluteOpenL/R) and zero-GC vertex apposition pass matching WebGPU shader.
+ * Outputs: Openness factors (gluteOpenL/R) and zero-GC vertex apposition for the CPU mesh path.
  * To change capsule self-collision bounds, edit selfCollision.ts; not this module.
  */
 import { clamp } from './math';

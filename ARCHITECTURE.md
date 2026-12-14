@@ -1,6 +1,6 @@
 # 当前系统架构 (System Architecture)
 
-本项目为基于 WebGL / WebGPU 与 Three.js 的纯前端解剖与软组织仿真系统（SomaForge 3D），无 HTTP 后端服务。系统遵循清晰的单向依赖与黑盒边界原则：UI 与视口层仅通过两个公共门面（`src/anatomy/index.ts` 与 `src/scene/index.ts`）与底层通信，杜绝穿透内部私有子模块。
+本项目为基于 Three.js WebGL 渲染与 CPU/WASM 物理计算的纯前端解剖与软组织仿真系统（SomaForge 3D），无 HTTP 后端服务。系统遵循清晰的单向依赖与黑盒边界原则：UI 与视口层仅通过两个公共门面（`src/anatomy/index.ts` 与 `src/scene/index.ts`）与底层通信，杜绝穿透内部私有子模块。
 
 ---
 
@@ -95,7 +95,7 @@
 - **骨骼与骨科 SDF** (`skeleton.ts`, `osteologySdf.ts`)：
   - 定义 20 个关节与 19 根骨骼；生成胸廓、骨盆、肩胛骨、股骨髁与胫骨平台骨科 SDF；实现胸腹内脏空腔排空。
 - **肌肉系统与动力学** (`muscles.ts`, `muscleGeometry.ts`, `muscleSdf.ts`, `musclePhysics.ts`, `muscleDeformation.ts`, `muscleAxialParam.ts`, `musclePresets*.ts`)：
-  - 定义全身 219 块肌肉几何；基于双四元数（DQS）进行骨骼形变。`shoulderFlex.ts` 将目标肩外展/肘屈角映射为 deltoid、rotator cuff、biceps、triceps、serratus 与 trapezius 的显式 activation signal；CPU 与 WebGPU 共用逐肌肉 activation buffer，并将主动张力/肌腹膨起叠加到原有长度驱动变形。多点骨科滑移推斥防止肌肉穿透骨骼。背闊肌（lat / latLat）是特例：胸廓侧前三个站点跟随 thorax，末端止点跟随 humerus；CPU 与 WebGPU 都以这四个真实附着/路径站点重建中心线，并用站点折线长度计算被动拉伸比，避免 DQS 平移混合凭空制造外拱。
+  - 定义全身 219 块肌肉几何；基于双四元数（DQS）进行骨骼形变。`shoulderFlex.ts` 将目标肩外展/肘屈角映射为 deltoid、rotator cuff、biceps、triceps、serratus 与 trapezius 的显式 activation signal；CPU/WASM 肌肉求解使用逐肌肉 activation buffer，并将主动张力/肌腹膨起叠加到原有长度驱动变形。多点骨科滑移推斥防止肌肉穿透骨骼。背闊肌（lat / latLat）是特例：胸廓侧前三个站点跟随 thorax，末端止点跟随 humerus；CPU/WASM 以这四个真实附着/路径站点重建中心线，并用站点折线长度计算被动拉伸比，避免 DQS 平移混合凭空制造外拱。
   - 手动 forward scrub 会累积 slider 事件，并按最近一次播放的实际 solver timestep 重播，避免以 60 Hz 的较大步长取代高刷新率播放的小步长；反向或大幅跳帧时先清除物理历史，再从 phase 0 重播到目标。暂停停格只执行一次姿势刷新，不持续以 `running=false` 重跑 solver 清除惯性。
   - **重要限制**：目前 Shoulder Flex 仍是运动学目标姿态；activation 由动画相位指定，肌肉收缩尚未通过 moment arm / muscle force / joint torque 反向驱动骨骼。这是一条主动肌肉形变与被动拉伸检视管线，还不是用户要求的 muscle-driven rig。
 - **皮下筋膜系统** (`fascia.ts`, `fasciaTracts.ts`)：
@@ -103,8 +103,8 @@
 - **皮肤、脂肪场与体素化** (`skinEnvelope.ts`, `skinEnvelopeMounds.ts`, `skinTorsoSlice.ts`, `skinMorphTargets.ts`, `surfaceNets.ts`, `skin.ts`, `skinPresets.ts`, `skinMesh.ts`, `skinMeshVertexBindings.ts`, `skinZoneRules.ts`, `skinVoxelBinding.ts`, `skinBindingSmoothing.ts`, `voxelizer.ts`, `fatDistribution.ts`)：
   - 基于 Surface Nets 的连续包络、多节点皮肤笼（11 躯干环、9 臂环含远端上臂 `lowerUpperArm` 与肱桡肌过渡 `brachioradialis`、9 腿环含臀下过渡 `subGlute`，支持 `0% / 10% / 100% / 150% / 200%` 截面环缩放 + 8 向 `diagRadii` 躯干切片）与解剖细节混合外皮，对齐 `research/*.glb` 与 `ImageReference/` 参考体型，塑造匀称肩斜方肌、自然手腕收束与圆润臀腿过渡，并针对高体脂支持腹部悬垂脂垫（pannus）、三头肌后侧脂肪堆积与独立双侧胸部体积（胸骨中线粘连凹槽与胸下皱襞）。
   - **5 个独立解剖区隔**（躯干、左右臂、左右腿）严格隔离蒙皮权重与体素绑定；经 48 轮区隔内 Laplacian 扩散与 C0 软阈值修剪，彻底根除关节过度弯曲时的撕裂跳变。
-- **软组织求解器、WASM 内核与 GPU 统一计算管线** (`softBody.ts`, `xpbdFatSolver.ts`, `softBodyTopology.ts`, `skinStretchCoupling.ts`, `skinSwingHeatmap.ts`, `selfCollision.ts`, `gluteThighContact.ts`, `wasmEmit.ts`, `simWasmKernels.ts`, `simWasmFatKernels.ts`, `simWasmMeshKernels.ts`, `simWasmMuscleKernel.ts`, `simWasmContactKernels.ts`, `webgpuDevice.ts`, `webgpuMuscleSim.ts`, `webgpuSkinDeform.ts`, `webgpuSoftBody.ts`, `legacyWebGpuSoftBody.ts`, `webgpuFramePipeline.ts`, `animations/`, `staticPoses.ts`)：
-  - 核心求解器采用 `CUBE2` 四面体/晶格拓扑（每个体素立方体 2 个中心对角四面体）与扩展位置动力学（XPBD），默认耦合度 `0.80`（正向增强锚点刚度并收敛位移上限）、平滑加速度限幅（`20 / 30 / 20 m/s²`）与渐进式胶原牵拉软膝上限（超出 `75%` 局部上限平滑饱和，硬上限 `88mm`）；所有 12 项扩展晃动参数均通过 `resolveFatSwingTuning` 实时同步至 CPU WASM/JS 与 WebGPU（160B `Params` Uniform）路径，`skinSwingHeatmap.ts` 提供零堆分配顶点热力图着色（复用既有 WebGPU 回读与 `skinColorAttr`）。CPU 路径采用融合双半步隐式欧拉积分、3 轮 Jacobi 约束迭代（按整帧 `dt` 折算速度回写；紧致 24B 边 / 40B 四面体布局）、活跃边压缩 Gauss-Seidel PBD 真皮膜拉伸（皮肤前/后各 5 轮、筋膜 1 轮）与 2 帧步幅的皮肤-脂肪应变牵引。
+- **软组织求解器与 CPU/WASM 内核** (`softBody.ts`, `xpbdFatSolver.ts`, `softBodyTopology.ts`, `skinStretchCoupling.ts`, `skinSwingHeatmap.ts`, `selfCollision.ts`, `gluteThighContact.ts`, `wasmEmit.ts`, `simWasmKernels.ts`, `simWasmFatKernels.ts`, `simWasmMeshKernels.ts`, `simWasmMuscleKernel.ts`, `simWasmContactKernels.ts`, `animations/`, `staticPoses.ts`)：
+  - 核心求解器采用 `CUBE2` 四面体/晶格拓扑（每个体素立方体 2 个中心对角四面体）与扩展位置动力学（XPBD），默认耦合度 `0.80`（正向增强锚点刚度并收敛位移上限）、平滑加速度限幅（`20 / 30 / 20 m/s²`）与渐进式胶原牵拉软膝上限（超出 `75%` 局部上限平滑饱和，硬上限 `88mm`）；所有 12 项扩展晃动参数均通过 `resolveFatSwingTuning` 实时同步至 CPU WASM/JS 路径，`skinSwingHeatmap.ts` 提供零堆分配顶点热力图着色并直接写入 `skinColorAttr`。CPU 路径采用融合双半步隐式欧拉积分、3 轮 Jacobi 约束迭代（按整帧 `dt` 折算速度回写；紧致 24B 边 / 40B 四面体布局）、活跃边压缩 Gauss-Seidel PBD 真皮膜拉伸（皮肤前/后各 5 轮、筋膜 1 轮）与 2 帧步幅的皮肤-脂肪应变牵引。
   - **零依赖运行时 WebAssembly `f32` 内核集群** (`wasmEmit.ts`, `simWasm*.ts`)：在 CPU 路径下即时生成并执行 13 个 `f32` 导出内核：
     1. `fatStage1AndIntegrate` / `fatPostXpbdAndFinish`：脂肪融合积分、惯性平滑、渐进软膝钳制与后处理；
     2. `xpbdEdgeJacobi` / `xpbdTetJacobi` / `xpbdApplyJacobi`：4-wide SIMD 边与四面体体积保持投影约束求解；
@@ -117,7 +117,7 @@
     9. `computeNormals`：展开式三角面积加权法线累加与原地 16B->12B SIMD 紧凑压包；
     10. `deformMuscle`：219 块肌肉共享 WASM 内存池的实时向心发力膨胀、滞后晃动与骨骼包裹形变；
     - 结合平坦化零分配骨科 SDF 缓存（`OsteoSdfFlatCache`），CPU 纯仿真单帧耗时全面收敛至 ≤3~6ms（`zero_0_0` ~3.2ms、`lean_10_10` ~3.9ms、`avg_100_100` ~6.1ms / 无筋膜 4.8ms），并保留数值等价（RMS 误差 <0.65mm）的纯 JS 回退实现。
-  - **GPU-First 全质量计算管线** (`webgpuFramePipeline.ts`)：在单个 `GPUCommandEncoder` 与单次回读内串行调度「肌肉收缩、每帧骨科 SDF 推斥与 `computeMuscleNormals` 平滑三角面积加权法线 → 每帧皮肤-脂肪真皮应变耦合（去重骨骼 DQ 上传）→ XPBD 脂肪求解（2 子步 × 5 轮 Jacobi + 6 邻域 `couple` 位移/速度耦合）+ 平方距离 `maxDisp` 归约 → 皮肤（含 `meshSmoothFatDisp` 1 环 Laplacian 位移平滑）与筋膜全质量形变（完整 4 骨 DQS、Pass 1 `16` 轮 / Pass 2 `10` 轮 Jacobi 拉伸 + `1.03..1.24` 低拉伸带 + 2 环活跃晕圈 Taubin 平滑、8 轮折痕松弛、自碰撞与臀沟贴合及法线重建）」，计算着色器统一使用 `@workgroup_size(64)`（归约 `256`）；当 WebGPU 不可用、设备丢失或着色器校验失败时自动无缝回退至 CPU/WASM 路径。
+  - **固定 CPU/WASM 物理执行**：脂肪 XPBD/Legacy、肌肉动力学、皮肤-脂肪耦合、自碰撞、皮肤/筋膜/肌肉形变及法线更新全部在 CPU 执行；有可用 WASM 内核时使用 WASM `f32` / SIMD 加速，否则回退至等价 JavaScript 实现。不存在 GPU compute solver 或 GPU physics fallback。Three.js WebGL renderer 只负责绘制与 GPU rasterization。
   - **独立单文件动画序列库** (`src/anatomy/animations/`：`static.ts`、`run.ts`、`walk.ts`、`shoulderFlex.ts`、`tripleSpinKick.ts`、`aerialSplitJump.ts`、`airSplitDescent.ts` 与共用助手 `mathHelpers.ts`)：`shoulderFlex.ts` 逐段重建 `肩膀_big_good樣式_07.gif` 的左右交替屈臂/过顶动作，并输出逐肌肉 activation；`mathHelpers.ts` 同步驱动锁骨抬升、肩胛上旋，肩/上臂正面提示沿肢体长轴做旋转。其他动画由 `animations/index.ts` 统一注册，支持帧滑条暂停定位；`selfCollision.ts` 与 `gluteThighContact.ts` 提供胶囊体碰撞代理、脂肪凹陷及姿态驱动的双侧臀沟贴合开合；`staticPoses.ts` 提供 8 组独立极限姿态评估。
 - **组织密度与体成分重量基准** (`bodyWeight.ts`, `anatomy.invariants.test.ts`)：
   - 严格根据国际医学密度标准（骨骼 1850 kg/m³、肌肉 1060 kg/m³、脂肪 916 kg/m³）从三维几何体素中实时积分计算体成分重量。
@@ -155,13 +155,12 @@
                       │ 每帧执行 (零堆分配):
                       ├─ 1. 计算动画序列或静态极值姿势 (animations/*.ts / staticPoses.ts)
                       ├─ 2. 骨骼双四元数、肩肱节律与自碰撞胶囊体更新 (selfCollision.ts)
-                      ├─ 3. WebGPU 统一计算管线（webgpuFramePipeline.ts，单编码器提交；不可用时回退 CPU）：
-                      │    ├─ 3a. 219 块肌肉收缩与骨科 SDF 推斥 (webgpuMuscleSim / musclePhysics)
-                      │    ├─ 3b. 真皮膜应变耦合提取 (webgpuSkinDeform / skinStretchCoupling)
-                      │    ├─ 3c. XPBD/Legacy 脂肪求解、体素自碰撞与 maxDisp 归约 (webgpuSoftBody / xpbdFatSolver)
-                      │    └─ 3d. 皮肤、筋膜与肌肉网格形变及法线计算 (webgpuSkinDeform / webgpuMuscleSim)
-                      ├─ 4. 单次暂存缓冲回读并原地写回可见 Three.js 网格缓冲 (无需 GC)
-                      └─ 5. WebGL 视口渲染着色与阴影绘制
+                      ├─ 3. CPU/WASM 物理与几何计算：
+                      │    ├─ 3a. 肌肉 activation、收缩、SDF 推斥与网格形变
+                      │    ├─ 3b. 皮肤-脂肪应变耦合与 XPBD/Legacy 脂肪求解
+                      │    ├─ 3c. 体素与软组织自碰撞、皮肤/筋膜形变
+                      │    └─ 3d. 可见网格缓冲和法线就地更新
+                      └─ 4. Three.js WebGL GPU 渲染、材质与阴影绘制
 ```
 
 ---

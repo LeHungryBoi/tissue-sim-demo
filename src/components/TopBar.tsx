@@ -1,5 +1,4 @@
 import type { BodyWeightBreakdown, LayerVisibility } from '../anatomy';
-import type { FatComputeBackend } from './viewportTypes';
 
 interface TopBarProps {
   layers: LayerVisibility;
@@ -8,7 +7,6 @@ interface TopBarProps {
   voxelCount: number;
   bodyWeight: BodyWeightBreakdown;
   fps: number | null;
-  computeBackend: FatComputeBackend;
 }
 
 export function TopBar({
@@ -18,7 +16,6 @@ export function TopBar({
   voxelCount,
   bodyWeight,
   fps,
-  computeBackend,
 }: TopBarProps) {
   const navItems: { key: keyof LayerVisibility; label: string }[] = [
     { key: 'skeleton', label: 'Armature' },
@@ -29,17 +26,11 @@ export function TopBar({
   ];
 
   const weightTitle = `Bone ${bodyWeight.boneMassKg.toFixed(1)} kg (1.85 g/cm³) · Muscle ${bodyWeight.muscleMassKg.toFixed(1)} kg (1.06 g/cm³) · Fat ${bodyWeight.fatMassKg.toFixed(1)} kg (0.916 g/cm³)`;
-  const isGpu = computeBackend === 'webgpu';
-  const backendLabel = isGpu ? 'WebGPU' : computeBackend === 'checking' ? 'GPU…' : 'CPU';
-  const backendTitle = isGpu
-    ? 'Fat voxel solver is running on WebGPU compute shaders (skin/fascia/muscle stay on CPU)'
-    : computeBackend === 'checking'
-      ? 'Checking WebGPU compute support…'
-      : 'WebGPU unavailable or failed — fat voxel solver is running on CPU fallback';
+  const backendTitle = 'All physics and tissue simulation run on the CPU. GPU is used for WebGL rendering only.';
 
   return (
     <header className="pointer-events-auto absolute top-0 left-0 right-0 z-50 flex items-center justify-between gap-4 px-5 h-12 bg-[#181c24]/92 border-b border-white/10">
-      {/* Zone 1: Brand Wordmark + compact FPS / WebGPU readout */}
+      {/* Zone 1: Brand Wordmark + compact FPS / CPU simulation readout */}
       <div className="flex items-center gap-3 shrink-0 min-w-0">
         <span className="font-display text-base font-semibold tracking-tight text-slate-100 whitespace-nowrap shrink-0">
           SomaForge 3D
@@ -66,21 +57,13 @@ export function TopBar({
           <span
             data-testid="topbar-backend"
             title={backendTitle}
-            className={`inline-flex items-center gap-1.5 ${
-              isGpu ? 'text-emerald-300' : 'text-slate-400'
-            }`}
+            className="inline-flex items-center gap-1.5 text-slate-400"
           >
             <span
-              className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                isGpu
-                  ? 'bg-emerald-400'
-                  : computeBackend === 'checking'
-                    ? 'bg-amber-400'
-                    : 'bg-slate-500'
-              }`}
+              className="w-1.5 h-1.5 rounded-full shrink-0 bg-slate-500"
               aria-hidden="true"
             />
-            {backendLabel}
+            CPU Sim
           </span>
         </div>
       </div>

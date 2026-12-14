@@ -3,7 +3,7 @@
  *          and fast zero-allocation linear-RGB vertex-color heatmap evaluation for skin meshes.
  * Inputs: FatPhysicsSettings, UnifiedSkinMeshData, per-voxel displacement Float32Array.
  * Outputs: Resolved tuning constants, parameter documentation, presets, and RGB vertex colors.
- * To modify the XPBD solver equations themselves, edit xpbdFatSolver.ts & webgpuSoftBodyShader.ts.
+ * To modify the XPBD solver equations themselves, edit xpbdFatSolver.ts.
  */
 import { clamp } from './math';
 import type {
@@ -498,7 +498,7 @@ const _histBins = new Uint32Array(256);
 
 /**
  * Evaluates live per-vertex swing intensity colors directly into `outLinearRgb` (3 * vCount).
- * Zero heap allocations per call; safe to run every animation frame on both CPU and WebGPU paths.
+ * Zero heap allocations per call; safe to run every animation frame on the CPU simulation path.
  */
 export function writeSwingHeatmapLinearRgb(
   skinData: UnifiedSkinMeshData,

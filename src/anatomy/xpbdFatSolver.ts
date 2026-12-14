@@ -21,7 +21,7 @@ import type { FatVoxel } from './types';
 const MAX_WASM_FAT_BONES = 32;
 const DEFAULT_WASM_FAT_MUSCLES = 256;
 
-/** Shared calibrated Jacobi XPBD parameters (used by both CPU WASM/JS and WebGPU paths). */
+/** Shared calibrated Jacobi XPBD parameters for the CPU WASM/JS solver. */
 export const FAT_XPBD_SOLVER_ITERS = 3;
 export const FAT_XPBD_JACOBI_D_SCALE = 0.42;
 export const FAT_XPBD_EDGE_ALPHA_SCALE = 0.80;
@@ -961,7 +961,7 @@ function solveJacobiFallbackJs(
 
 /**
  * Symmetric degree-weighted Jacobi XPBD stretch and tetrahedral volume solver.
- * Executes in WebAssembly f32 when available (matching the WebGPU shader math 1:1).
+ * Executes in WebAssembly f32 when available, with the JavaScript implementation as fallback.
  */
 export function solveXpbdFatConstraints(
   sim: FatSimBuffers,

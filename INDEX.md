@@ -1,6 +1,6 @@
 # SomaForge 3D 代码库全景索引 (Project Index)
 
-本项目是基于 WebGL / WebGPU 与 Three.js 的程序化人体解剖、骨肉塑形与软组织物理仿真引擎。本索引旨在为人类开发者与编码 Agent 提供快速导航索引、模块权责边界、文件规模监控及任务路由。
+本项目使用 Three.js WebGL 进行 GPU 渲染，所有解剖与软组织物理计算统一运行于 CPU/WASM。本索引旨在为人类开发者与编码 Agent 提供快速导航索引、模块权责边界、文件规模监控及任务路由。
 
 ---
 
@@ -16,11 +16,10 @@
 | **XPBD 软组织物理求解器** | `src/anatomy/xpbdFatSolver.ts` | `src/anatomy/softBody.ts` | 默认 XPBD 求解器（`CUBE2` 拓扑、融合双半步积分、3 轮 Jacobi 约束） |
 | **脂肪晃动热力图与实时调参** | `src/anatomy/skinSwingHeatmap.ts` | `src/components/ControlDockSwing.tsx` | 16 项实时晃动参数定义、手感预设、悬停说明文档与零分配线性 RGB 热力图 |
 | **零依赖 WASM f32 物理内核** | `src/anatomy/simWasmKernels.ts` | `src/anatomy/wasmEmit.ts` | CPU 端脂肪 XPBD、皮肤/筋膜 DQS/折痕/拉伸/自碰撞与肌肉形变 WASM 内核 |
-| **WebGPU 全管线 GPU 优先调度** | `src/anatomy/webgpuFramePipeline.ts` | `src/anatomy/webgpuDevice.ts` | 单编码器、每阶段单 Compute Pass 调度肌肉/耦合/脂肪/皮肤/筋膜与 CPU 回退 |
-| **单帧物理步进调度** | `src/anatomy/softBody.ts` | `src/anatomy/webgpuSoftBody.ts` | CPU 软体步进、自碰撞代理与物理上下文维护 |
+| **单帧物理步进调度** | `src/anatomy/softBody.ts` | `src/anatomy/xpbdFatSolver.ts` | CPU/WASM 软体步进、自碰撞代理与物理上下文维护 |
 | **皮下珠光筋膜鞘与刚度场** | `src/anatomy/fascia.ts` | `src/anatomy/fasciaTracts.ts` | 基于包络外皮内缩生成的筋膜网格、双向层级钳制 |
 | **肌肉几何生成与截面** | `src/anatomy/muscleGeometry.ts` | `src/anatomy/muscles.ts` | 3~4 站点的截面椭圆放样网格构建 |
-| **肌肉 recruitment / 主动形变** | `src/anatomy/animations/shoulderFlex.ts`, `src/anatomy/musclePhysics.ts` | `src/anatomy/muscleDeformation.ts`, `src/anatomy/webgpuMuscleShader.ts` | GIF 相位驱动逐肌肉 activation；CPU/WebGPU 共用 activation buffer。背阔肌使用胸廓路径站点 + 肱骨止点重建中心线，并按路径长度计算拉伸；关节目前仍是运动学目标，未实现肌力矩驱动骨骼 |
+| **肌肉 recruitment / 主动形变** | `src/anatomy/animations/shoulderFlex.ts`, `src/anatomy/musclePhysics.ts` | `src/anatomy/muscleDeformation.ts` | GIF 相位驱动逐肌肉 activation；CPU/WASM 共用 activation buffer。背阔肌使用胸廓路径站点 + 肱骨止点重建中心线，并按路径长度计算拉伸；关节目前仍是运动学目标，未实现肌力矩驱动骨骼 |
 | **动画暂停与逐帧 scrub** | `src/components/viewportInteractionHelpers.ts`, `src/scene/viewportFrameStep.ts` | `src/components/viewportRuntimeTypes.ts`, `src/components/useViewportSyncEffects.ts` | 累积 forward seek，并按最近一次播放 timestep 回放；反向/大幅 seek 从 phase 0 重新模拟，暂停停格不持续清除惯性 |
 | **肌肉参数预设与骨骼关联** | `src/anatomy/muscles.ts` | `musclePresetsUpper/Lower/Arm.ts` | 219 块肌肉预设参数、质心与 4 向截面半径 |
 | **骨骼拓扑与比例混合曲线** | `src/anatomy/skeleton.ts` | `src/anatomy/math.ts` | 20 关节/19 骨骼、C1 平滑 `evalProgressBlend` 曲线 |
@@ -96,9 +95,9 @@
 | `src/components/RunnerViewport3D.tsx` | 89 | 🟢 合规 | 奔跑场景专用 3D 视口容器，配置奔跑相机控制器 |
 | `src/components/useViewportSceneMount.ts` | 229 | 🟢 合规 | 视口挂载生命周期 hook，初始化 Three.js 场景并绑定动画帧循环 |
 | `src/components/useViewportSyncEffects.ts` | 196 | 🟢 合规 | 监听 props 变化并同步图层显隐、材质与参数至 Three.js 运行时 |
-| `src/components/viewportRuntimeTypes.ts` | 126 | 🟢 合规 | 视口内部运行时状态接口与共享引用类型（含 WebGPU 统一管线状态） |
-| `src/components/viewportTypes.ts` | 115 | 🟢 合规 | 视口公共属性接口定义（`Viewport3DProps` 等） |
-| `src/components/viewportSimLifecycle.ts` | 90 | 🟢 合规 | 模拟缓冲重置与 WebGPU 管线生命周期助手 |
+| `src/components/viewportRuntimeTypes.ts` | 124 | 🟢 合规 | 视口内部运行时状态接口与共享引用类型 |
+| `src/components/viewportTypes.ts` | 111 | 🟢 合规 | 视口公共属性接口定义（`Viewport3DProps` 等） |
+| `src/components/viewportSimLifecycle.ts` | 47 | 🟢 合规 | CPU 求解器缓冲重建与视口代数管理 |
 | `src/components/viewportInteractionHelpers.ts` | 66 | 🟢 合规 | 视口指针交互与笔刷命中辅助函数 |
 | `src/components/viewportInspectHelpers.ts` | 103 | 🟢 合规 | 顶点权重检视与提示框数据映射辅助函数 |
 | `src/components/viewportUtils.ts` | 14 | 🟢 合规 | 视口通用小工具函数 |
@@ -108,8 +107,8 @@
 | 路径 | 行数 | 状态 | 职责描述 |
 |---|---|---|---|
 | `src/scene/index.ts` | 26 | 🟢 合规 | **场景公共门面**：统一向外暴露场景构造、单帧步进、手柄与控制器 |
-| `src/scene/viewportSceneSetup.ts` | 483 | 🟢 合规 | Three.js 渲染器、主灯光、阴影、地台网格、透明软骨材质与初始场景 |
-| `src/scene/viewportFrameStep.ts` | 602 | 🟡 临界 | 单帧步进主循环：动画姿态与 activation、WebGPU 全管线/CPU 回退、组织求解及网格写回 |
+| `src/scene/viewportSceneSetup.ts` | 477 | 🟢 合规 | Three.js 渲染器、主灯光、阴影、地台网格、透明软骨材质与初始场景 |
+| `src/scene/viewportFrameStep.ts` | 563 | 🟡 临界 | 单帧步进主循环：动画姿态与 activation、CPU/WASM 组织求解及网格写回 |
 | `src/scene/viewportPointerController.ts` | 342 | 🟢 合规 | 指针拾取、射线投射、手柄拖拽与笔刷交互控制器 |
 | `src/scene/viewportHandles.ts` | 187 | 🟢 合规 | 关节、肌肉站位与截面环 3D 拖拽手柄及笔刷 gizmo 构建与同步 |
 | `src/scene/viewportLayerSync.ts` | 544 | 🟡 临界 | 骨架、肌肉、外皮、筋膜、体素网格的图层按需增量重建与材质同步 |
@@ -127,7 +126,7 @@
 
 | 路径 | 行数 | 状态 | 职责描述 |
 |---|---|---|---|
-| `src/anatomy/index.ts` | 144 | 🟢 合规 | **领域公共门面**：统一向外暴露类型、装配函数、WebGPU 管线、求解器参数与常量 |
+| `src/anatomy/index.ts` | 144 | 🟢 合规 | **领域公共门面**：统一向外暴露解剖构建、CPU/WASM 求解器参数与常量 |
 | `src/anatomy/types.ts` | 328 | 🟢 合规 | 核心领域类型定义（关节、骨骼、肌肉、截面环、体素、设置接口） |
 | `src/anatomy/math.ts` | 349 | 🟢 合规 | 向量/四元数数学、`evalProgressBlend` C1 平滑多段插值曲线 |
 | `src/anatomy/anatomyBuilder.ts` | 259 | 🟢 合规 | 解剖装配管线：调度骨架、肌肉、外皮、体素与筋膜整体构建 |
@@ -191,18 +190,8 @@
 | `src/anatomy/animations/airSplitDescent.ts` | ~105 | 🟢 合规 | 空中 180° 劈叉起手并随下落逐渐并拢双腿（`airSplitDescent`） |
 | `src/anatomy/runCycle.ts` | ~30 | 🟢 合规 | 向后兼容的动画模块重导出门面 |
 | `src/anatomy/staticPoses.ts` | ~385 | 🟢 合规 | 8 组独立静态极限姿势评估器（含 `legsDown`、`legLiftAbduct` 等） |
-| `src/anatomy/webgpuDevice.ts` | 355 | 🟢 合规 | 共享 `GPUDevice` 单例、双四元数打包、自碰撞 Uniform 与 CSR 图构建工具 |
-| `src/anatomy/webgpuFramePipeline.ts` | 693 | 🟡 临界 | WebGPU 全流程统一计算调度器（单编码器 + 单次回读 + 平方距离 `maxDisp` 归约） |
-| `src/anatomy/webgpuMuscleSim.ts` | 268 | 🟢 合规 | WebGPU 肌肉动力学与 219 块肌肉批量形变（上传逐肌肉 activation buffer、每帧推斥与法线重建） |
-| `src/anatomy/webgpuMuscleShader.ts` | 569 | 🟡 临界 | WebGPU 肌肉 activation、主动膨起、骨科 SDF 推斥、顶点形变与平滑法线 WGSL |
-| `src/anatomy/webgpuSkinDeform.ts` | 384 | 🟢 合规 | WebGPU 每帧皮肤-脂肪耦合与全质量外皮/筋膜形变（16+10 拉伸、2 环晕圈、8 折痕） |
-| `src/anatomy/webgpuSkinDeformShader.ts` | 1063 | 🟡 临界 | WebGPU 真皮膜耦合、4 骨 DQS、臀沟/腿根贴合、晕圈 Taubin 平滑与法线 WGSL |
-| `src/anatomy/webgpuSoftBody.ts` | 529 | 🟡 临界 | WebGPU XPBD 软组织求解器（2 子步 × 5 轮迭代 + 6 邻域 `couple`、`wg=64`） |
-| `src/anatomy/webgpuSoftBodyShader.ts` | 686 | 🟡 临界 | WebGPU XPBD WGSL（单子步积分、`couple`、正向耦合刚度与渐进软膝上限） |
 | `src/anatomy/legacyFatSolver.ts` | 199 | 🟢 合规 | *历史遗留* Legacy 弹性求解器（保留用于对照页） |
 | `src/anatomy/legacySoftBody.ts` | 265 | 🟢 合规 | *历史遗留* Legacy 软体模拟调度（保留用于对照页） |
-| `src/anatomy/legacyWebGpuSoftBody.ts` | 368 | 🟢 合规 | *历史遗留* Legacy WebGPU 求解管线（支持联合命令编码） |
-| `src/anatomy/legacyWebGpuSoftBodyShader.ts` | 266 | 🟢 合规 | *历史遗留* Legacy WGSL 着色器 |
 | `src/anatomy/anatomy.invariants.test.ts` | 34 | 🟢 合规 | **核心物理不变量漂移测试**（`npm test` 入口，当前已按用户要求跳过体重漂移校验） |
 
 ### 2.6 工具与基准系统 (`tools/`)
@@ -246,15 +235,12 @@
   - `src/anatomy/skinStretchCoupling.ts` (1114 行)
   - `src/anatomy/selfCollision.ts` (1101 行)
   - `src/anatomy/simWasmKernels.ts` (1069 行)
-  - `src/anatomy/webgpuSkinDeformShader.ts` (1063 行)
   - `tools/compare-skin-run.ts` (947 行)
   - `src/anatomy/xpbdFatSolver.ts` (945 行)
   - `src/anatomy/softBody.ts` (723 行)
-  - `src/anatomy/webgpuFramePipeline.ts` (692 行)
   - `tools/perf-benchmark.ts` (683 行)
   - `src/anatomy/simWasmFatKernels.ts` (672 行)
   - `src/anatomy/fascia.ts` (655 行)
-  - `src/anatomy/webgpuSoftBodyShader.ts` (686 行)
   - `src/anatomy/skinSwingHeatmap.ts` (646 行)
   - `src/anatomy/skinPresets.ts` (640 行)
   - `src/anatomy/skinMeshVertexBindings.ts` (557 行)
@@ -263,9 +249,7 @@
   - `src/scene/armatureGeometry.ts` (544 行)
   - `src/anatomy/muscles.ts` (526 行)
   - `src/scene/viewportLayerSync.ts` (522 行)
-  - `src/anatomy/webgpuMuscleShader.ts` (569 行)
   - `src/anatomy/simWasmMeshKernels.ts` (511 行)
-  - `src/anatomy/webgpuSoftBody.ts` (509 行)
   - `src/scene/viewportFrameStep.ts` (599 行)
 - 🟢 **完全合规**：其余 75+ 个源文件均维持在 500 行以内，结构精炼。
 

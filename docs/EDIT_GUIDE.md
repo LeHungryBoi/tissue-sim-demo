@@ -52,9 +52,9 @@ header banner that repeats this routing.
 
 ## Legacy files
 
-`legacyFatSolver.ts`, `legacySoftBody.ts`, `legacyWebGpuSoftBody.ts`,
-`legacyWebGpuSoftBodyShader.ts` are kept only for reference. Do not edit them to
-change current behavior; edit the current file named in the table above.
+`legacyFatSolver.ts` and `legacySoftBody.ts` are kept only for reference. Do not edit them to
+change current behavior; edit the current file named in the table above. All tissue physics
+and mesh deformation compute runs on CPU/WASM; WebGL is reserved for rendering.
 
 ## Anything not listed
 

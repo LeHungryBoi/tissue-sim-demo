@@ -103,7 +103,6 @@ export function setAnimationScrubPhase(
     resetFatSimBuffers(sr.simBuffers);
     if (sr.legacySimBuffers) resetLegacyFatSimBuffers(sr.legacySimBuffers);
     resetMuscleSimBuffers(sr.muscleSimBuffers);
-    void sr.gpuPipeline.then((pipe) => pipe?.resetStates());
     sr.manualScrubPhaseDelta = wrapped;
     sr.runPhase = 0;
   } else if (sequentialForward) {

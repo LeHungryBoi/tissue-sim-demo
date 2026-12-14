@@ -11,7 +11,6 @@ import { createRunRigCache } from '../anatomy/runCycle';
 import { createOsteologyProxies } from '../anatomy/skeleton';
 import { createFatSimBuffers, createSelfCollisionContext } from '../anatomy/softBody';
 import { createLegacyFatSimBuffers } from '../anatomy/legacySoftBody';
-import { createWebGpuAnatomyPipeline } from '../anatomy/webgpuFramePipeline';
 import type { SkeletonBone } from '../anatomy/types';
 import {
   buildAllOsteologyMeshes,
@@ -27,7 +26,6 @@ import {
   createPlinthTexture,
   createSkinBumpTexture,
 } from './textures';
-import { disposeGpuSimulations } from '../components/viewportSimLifecycle';
 import { createBrushGizmoGroup, createPokeProbeGroup } from './viewportGizmos';
 import type {
   AnatomyViewportSceneRuntime,
@@ -373,7 +371,6 @@ export function createAnatomyViewportScene({
   const selfCollisionContext = createSelfCollisionContext();
   const simBuffers = createFatSimBuffers(voxels, bones);
   const initialFatSolver = initialProps.fatSolver;
-  const initialGpuPipeline = createWebGpuAnatomyPipeline();
 
   const controls = (
     isRunner
@@ -427,13 +424,7 @@ export function createAnatomyViewportScene({
     selfCollisionContext,
     simBuffers,
     legacySimBuffers: initialFatSolver === 'legacy' ? createLegacyFatSimBuffers(voxels) : null,
-    gpuPipeline: initialGpuPipeline,
-    gpuPipelineFailed: false,
     voxelStiffnessDirty: false,
-    webGpuSimulation: Promise.resolve(null),
-    legacyWebGpuSimulation: Promise.resolve(null),
-    webGpuFailed: false,
-    legacyWebGpuFailed: false,
     activeFatSolver: initialFatSolver,
     simGeneration: 0,
     runPhase: 0.4,
@@ -458,7 +449,6 @@ export function createAnatomyViewportScene({
   muscleGroup.userData = { muscleMatBase, muscleMatSelected, isSoftwareGl };
 
   const dispose = () => {
-    disposeGpuSimulations(runtime);
     renderer.domElement.removeEventListener('webglcontextlost', handleContextLost);
     renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
     controls.dispose();

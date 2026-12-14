@@ -9,7 +9,7 @@ import {
   stepAnatomyViewportFrame,
 } from '../scene';
 import type { AnatomyViewportSceneRuntime, ViewportVariant } from '../components/viewportRuntimeTypes';
-import type { FatComputeBackend, Viewport3DProps } from '../components/viewportTypes';
+import type { Viewport3DProps } from '../components/viewportTypes';
 import { detectSoftwareGl } from './viewportUtils';
 
 interface UseViewportSceneMountOptions {
@@ -40,12 +40,6 @@ export function useViewportSceneMount({
     const isSoftwareGl = detectSoftwareGl();
     const scratch = createFrameStepScratch();
     const fpsTracker = new FrameRateTracker({ windowMs: 500, idleTimeoutMs: 1100 });
-    let lastReportedBackend: FatComputeBackend | null = null;
-    const reportBackend = (next: FatComputeBackend) => {
-      if (disposed || next === lastReportedBackend) return;
-      lastReportedBackend = next;
-      propsRef.current.onComputeBackendChange?.(next);
-    };
     let frameId = 0;
     let renderBusy = false;
     let renderDirty = false;
@@ -114,10 +108,6 @@ export function useViewportSceneMount({
             propsRef.current.onFpsChange?.(fpsTracker.getFps(frameEnd));
             fpsTracker.markNotified(frameEnd);
           }
-          if (setup.runtime.resolvedComputeBackend) {
-            reportBackend(setup.runtime.resolvedComputeBackend);
-          }
-
           const p = propsRef.current;
           const animId = p.runSettings.animationId ?? 'run';
           const isAnimMode =
@@ -170,12 +160,6 @@ export function useViewportSceneMount({
       onContextRestored: () => setContextLost(false),
     });
     sceneRefs.current = setup.runtime;
-    reportBackend('checking');
-    void setup.runtime.gpuPipeline.then((pipe) => {
-      if (!setup.runtime.resolvedComputeBackend) {
-        reportBackend(pipe ? 'webgpu' : 'cpu');
-      }
-    });
 
     const idleTimer = window.setInterval(() => {
       if (disposed) return;

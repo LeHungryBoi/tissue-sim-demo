@@ -42,7 +42,6 @@ export function useViewportSyncEffects(
       resetFatSimBuffers(sr.simBuffers);
       if (sr.legacySimBuffers) resetLegacyFatSimBuffers(sr.legacySimBuffers);
       resetMuscleSimBuffers(sr.muscleSimBuffers);
-      void sr.gpuPipeline.then((pipe) => pipe?.resetStates());
       sr.manualScrubStepPending = true;
       sr.poseCheckSettleFrames = 0;
       sr.tissueSettling = true;
