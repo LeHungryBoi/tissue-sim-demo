@@ -81,33 +81,36 @@ export function setAnimationScrubPhase(
   phase: number,
 ): void {
   const tau = Math.PI * 2;
-  const wrapped = ((phase % tau) + tau) % tau;
+  // The control is a linear 0..2π timeline, not a circular rotary control.
+  // Preserve 2π as the end position rather than wrapping it to zero.
+  const requested = Math.min(tau, Math.max(0, Number.isFinite(phase) ? phase : 0));
   // After playback, the simulated phase is the correct continuity anchor even
   // though the manual-scrub cursor is intentionally cleared every play frame.
   const previousManual = sr.lastManualScrubPhase;
   const previous = previousManual ?? sr.runPhase;
-  let delta = wrapped - previous;
-  if (delta < -Math.PI) delta += tau;
-  else if (delta > Math.PI) delta -= tau;
+  const delta = requested - previous;
 
   const sameFrame = Math.abs(delta) <= 1e-4;
   const hasHistory = sr.muscleSimBuffers.hasPrevFrame &&
     (sr.simBuffers.hasPrevFrame || Boolean(sr.legacySimBuffers?.hasPrevFrame));
-  const sequentialForward = delta > 1e-4 && delta < Math.PI &&
-    (previousManual !== null || hasHistory);
+  // Forward seeks may span more than half a cycle; do not reinterpret a linear
+  // rightward drag as a shorter backward rotation around a circle.
+  const sequentialForward = delta > 1e-4 && (previousManual !== null || hasHistory);
 
   if (!sameFrame && !sequentialForward) {
-    // A backward or discontinuous seek cannot reuse the previous inertial state.
-    // Restart from the animation's phase-zero pose and replay to the requested
-    // phase; jumping directly to the destination would produce no swing history.
+    // A backward seek cannot run the physical simulation backward. Discard its
+    // inertial history and place the rig directly at the requested timeline pose.
+    // Replaying from phase zero made reverse scrubbing visibly jump through the
+    // entire animation instead of following the slider.
     resetFatSimBuffers(sr.simBuffers);
     if (sr.legacySimBuffers) resetLegacyFatSimBuffers(sr.legacySimBuffers);
     resetMuscleSimBuffers(sr.muscleSimBuffers);
-    sr.manualScrubPhaseDelta = wrapped;
-    sr.runPhase = 0;
+    sr.manualScrubPhaseDelta = 0;
+    sr.runPhase = requested;
   } else if (sequentialForward) {
     // Keep runPhase at the last simulated phase. The frame loop replays all
-    // accumulated phase using the same effective timestep as the last playback.
+    // accumulated forward motion in small fixed 120 Hz physics steps so a slow
+    // CPU render interval cannot turn into a large animation-phase jump.
     sr.manualScrubPhaseDelta += delta;
   }
 

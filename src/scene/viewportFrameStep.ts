@@ -142,10 +142,11 @@ export async function stepAnatomyViewportFrame({
   const phaseRate = Math.max(0.1, p.runSettings.speed * animMeta.basePhaseSpeed);
   const manualScrubAdvance = manualScrubStep && sr.manualScrubPhaseDelta > 1e-4;
   if (manualScrubAdvance) {
-    // Match playback's temporal scale. If multiple slider events arrive while a
-    // frame is in flight, retain the remainder and replay it over subsequent
-    // renders instead of clamping away elapsed time.
-    const replayDt = Math.min(Math.max(sr.lastPlaybackStepDt || (1 / 60), 0.004), 0.04);
+    // Keep manual scrub granularity independent of playback/render FPS. The CPU
+    // solver can take much longer per frame than the former GPU path; reusing that
+    // wall-clock dt would turn a single scrub update into a large phase jump.
+    // Fixed 120 Hz replay preserves fine slider movement while retaining history.
+    const replayDt = 1 / 120;
     const stepPhase = Math.min(sr.manualScrubPhaseDelta, phaseRate * replayDt);
     sr.runPhase = (sr.runPhase + stepPhase) % (Math.PI * 2);
     sr.pokePhase = sr.runPhase;
@@ -261,7 +262,6 @@ export async function stepAnatomyViewportFrame({
     sr.lastManualScrubPhase = null;
     sr.manualScrubPhaseDelta = 0;
     sr.manualScrubStepPending = false;
-    sr.lastPlaybackStepDt = simDt;
     const tau = Math.PI * 2;
     sr.runPhase = (((sr.runPhase + simDt * p.runSettings.speed * animMeta.basePhaseSpeed) % tau) + tau) % tau;
     sr.pokePhase = sr.runPhase;

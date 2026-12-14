@@ -93,8 +93,6 @@ export interface AnatomyViewportSceneRuntime {
   runPhase: number;
   /** Last phase requested by manual frame scrubbing; null after playback resumes. */
   lastManualScrubPhase: number | null;
-  /** Most recent effective playback solver timestep, reused by manual replay. */
-  lastPlaybackStepDt: number;
   /** Accumulated forward phase interval waiting to be replayed at the physics step rate. */
   manualScrubPhaseDelta: number;
   /** True while one or more manual seek steps still need simulation/rendering. */

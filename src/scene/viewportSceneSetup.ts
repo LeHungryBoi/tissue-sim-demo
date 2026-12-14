@@ -429,7 +429,6 @@ export function createAnatomyViewportScene({
     simGeneration: 0,
     runPhase: 0.4,
     lastManualScrubPhase: null,
-    lastPlaybackStepDt: 1 / 60,
     manualScrubPhaseDelta: 0,
     manualScrubStepPending: false,
     travelPhase: 0,

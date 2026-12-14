@@ -36,7 +36,7 @@ export function ControlBottomBar({
 >) {
   const activeAnimationId = runSettings.animationId ?? 'run';
   const isStaticAnim = activeAnimationId === 'static';
-  const framePct = Math.round(((animPhase % (Math.PI * 2)) / (Math.PI * 2)) * 100);
+  const framePct = Math.round((animPhase / (Math.PI * 2)) * 100);
 
   return (
     <section
