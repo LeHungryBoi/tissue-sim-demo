@@ -82,7 +82,7 @@
 ### 3. Three.js 场景引擎 (`src/scene/`)
 通过公共门面 `src/scene/index.ts` 对外输出，内部隔离渲染与交互逻辑：
 - **场景构建与材质** (`viewportSceneSetup.ts`, `viewportGizmos.ts`, `textures.ts`)：渲染器初始化、阴影、光照、地台、半透明软骨材质（`cartilageMat`）、gizmo 与相机。
-- **单帧物理步进主循环** (`viewportFrameStep.ts`, `frameRateTracker.ts`)：零堆分配的单帧步进主循环，统一调度奔跑轨迹计算、肩肱节律、静态姿势步进、组织稳定迭代、肌肉动力学收缩、XPBD/Legacy 软体求解及网格缓冲回写。
+- **单帧物理步进主循环** (`viewportFrameStep.ts`, `frameRateTracker.ts`)：零堆分配的单帧步进主循环，统一调度奔跑轨迹计算、肩肱节律、静态姿势步进、组织稳定迭代、肌肉动力学收缩、XPBD/Legacy 软体求解及网格缓冲回写；暂停状态下的向前手动 scrub 以有界时间步推进模拟，避免遗漏 slider 事件累计的时间。
 - **用户交互与射线拾取** (`viewportPointerController.ts`, `viewportHandles.ts`, `blenderControls.ts`, `RunnerViewportControls.ts`, `touchNavigation.ts`)：支持 Blender 风格相机平移/旋转/缩放、移动端触控手势、控制点拖拽、画笔笔刷投射与顶点射线拾取。
 - **骨架与骨科几何** (`armatureGeometry.ts`, `osteologyBuilders.ts`, `syncArmatureRuntime.ts`)：生成包含股骨内外侧髁、胫骨平台/隆突/粗隆、盾形髌骨、半透明软骨帽与 C 形半月板的完整解剖级骨架网格。
 - **图层生命周期同步** (`viewportLayerSync.ts`)：在解剖结构变更时按需重建外皮、肌肉、筋膜、脂肪体素与手柄图层。
@@ -95,7 +95,9 @@
 - **骨骼与骨科 SDF** (`skeleton.ts`, `osteologySdf.ts`)：
   - 定义 20 个关节与 19 根骨骼；生成胸廓、骨盆、肩胛骨、股骨髁与胫骨平台骨科 SDF；实现胸腹内脏空腔排空。
 - **肌肉系统与动力学** (`muscles.ts`, `muscleGeometry.ts`, `muscleSdf.ts`, `musclePhysics.ts`, `muscleDeformation.ts`, `muscleAxialParam.ts`, `musclePresets*.ts`)：
-  - 定义全身 219 块肌肉几何；基于双四元数（DQS）进行骨骼形变。`shoulderFlex.ts` 将目标肩外展/肘屈角映射为 deltoid、rotator cuff、biceps、triceps、serratus 与 trapezius 的显式 activation signal；CPU 与 WebGPU 共用逐肌肉 activation buffer，并将主动张力/肌腹膨起叠加到原有长度驱动变形。多点骨科滑移推斥防止肌肉穿透骨骼。注意：目前是目标姿态驱动 recruitment，关节尚未由肌肉力矩反向驱动；Shoulder Flex 在肌肉与皮肤编辑模式下保持暂停/播放相位，便于检查组织局部，不影响其他动画的编辑模式门控。
+  - 定义全身 219 块肌肉几何；基于双四元数（DQS）进行骨骼形变。`shoulderFlex.ts` 将目标肩外展/肘屈角映射为 deltoid、rotator cuff、biceps、triceps、serratus 与 trapezius 的显式 activation signal；CPU 与 WebGPU 共用逐肌肉 activation buffer，并将主动张力/肌腹膨起叠加到原有长度驱动变形。多点骨科滑移推斥防止肌肉穿透骨骼。背闊肌（lat / latLat）是特例：胸廓侧前三个站点跟随 thorax，末端止点跟随 humerus；CPU 与 WebGPU 都以这四个真实附着/路径站点重建中心线，并用站点折线长度计算被动拉伸比，避免 DQS 平移混合凭空制造外拱。
+  - 手动 forward scrub 会累积 slider 事件，并按最近一次播放的实际 solver timestep 重播，避免以 60 Hz 的较大步长取代高刷新率播放的小步长；反向或大幅跳帧时先清除物理历史，再从 phase 0 重播到目标。暂停停格只执行一次姿势刷新，不持续以 `running=false` 重跑 solver 清除惯性。
+  - **重要限制**：目前 Shoulder Flex 仍是运动学目标姿态；activation 由动画相位指定，肌肉收缩尚未通过 moment arm / muscle force / joint torque 反向驱动骨骼。这是一条主动肌肉形变与被动拉伸检视管线，还不是用户要求的 muscle-driven rig。
 - **皮下筋膜系统** (`fascia.ts`, `fasciaTracts.ts`)：
   - 基于包络外皮流形平滑内缩生成的珠光色水密筋膜网格；通过各解剖分区刚度场在肌肉与外皮之间维持严密的层级间距（`肌肉 < 筋膜 < 外皮`），并对深层折痕执行自碰撞舒缓。
 - **皮肤、脂肪场与体素化** (`skinEnvelope.ts`, `skinEnvelopeMounds.ts`, `skinTorsoSlice.ts`, `skinMorphTargets.ts`, `surfaceNets.ts`, `skin.ts`, `skinPresets.ts`, `skinMesh.ts`, `skinMeshVertexBindings.ts`, `skinZoneRules.ts`, `skinVoxelBinding.ts`, `skinBindingSmoothing.ts`, `voxelizer.ts`, `fatDistribution.ts`)：

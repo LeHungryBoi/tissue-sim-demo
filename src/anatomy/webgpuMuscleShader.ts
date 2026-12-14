@@ -16,7 +16,7 @@ import type {
   SkeletonJoint,
 } from './types';
 
-export const WEBGPU_MUSCLE_DESC_FLOATS = 24; // 6 vec4s per muscle
+export const WEBGPU_MUSCLE_DESC_FLOATS = 28; // 7 vec4s per muscle
 export const WEBGPU_MUSCLE_STATE_FLOATS = 24; // 6 vec4s per muscle
 export const WEBGPU_MUSCLE_VERT_FLOATS = 8; // 2 vec4s per vertex
 
@@ -42,6 +42,8 @@ struct MuscleDesc {
   p4: vec4<f32>,
   // maxDistalWeight, crossJoint, 0, 0
   p5: vec4<f32>,
+  // second station center, tension-bridge flag (latissimus)
+  p6: vec4<f32>,
 };
 
 struct MuscleState {
@@ -87,6 +89,45 @@ fn getBoneMatrix(b: u32) -> mat4x4<f32> {
   return mat4x4<f32>(
     boneTransforms[o], boneTransforms[o + 1u], boneTransforms[o + 2u], boneTransforms[o + 3u]
   );
+}
+
+fn applyDualQuat(point: vec3<f32>, realQ: vec4<f32>, dualQ: vec4<f32>) -> vec3<f32> {
+  let translation = 2.0 * vec3<f32>(
+    -dualQ.w * realQ.x + dualQ.x * realQ.w - dualQ.y * realQ.z + dualQ.z * realQ.y,
+    -dualQ.w * realQ.y + dualQ.x * realQ.z + dualQ.y * realQ.w - dualQ.z * realQ.x,
+    -dualQ.w * realQ.z - dualQ.x * realQ.y + dualQ.y * realQ.x + dualQ.z * realQ.w
+  );
+  let rotated = cross(realQ.xyz, point) + realQ.w * point;
+  return point + 2.0 * cross(realQ.xyz, rotated) + translation;
+}
+
+// Catmull-Rom centerline through four station anchors.
+fn evalLatCenterlinePoints(p0: vec3<f32>, p1: vec3<f32>, p2: vec3<f32>, p3: vec3<f32>, rawT: f32) -> vec3<f32> {
+  let scaled = clamp(rawT, 0.0, 1.0) * 3.0;
+  let segment = min(u32(floor(scaled)), 2u);
+  let u = scaled - f32(segment);
+  var a: vec3<f32>;
+  var b: vec3<f32>;
+  var c: vec3<f32>;
+  var d: vec3<f32>;
+  if (segment == 0u) {
+    a = p0; b = p0; c = p1; d = p2;
+  } else if (segment == 1u) {
+    a = p0; b = p1; c = p2; d = p3;
+  } else {
+    a = p1; b = p2; c = p3; d = p3;
+  }
+  let u2 = u * u;
+  let u3 = u2 * u;
+  return 0.5 * (
+    2.0 * b + (-a + c) * u +
+    (2.0 * a - 5.0 * b + 4.0 * c - d) * u2 +
+    (-a + 3.0 * b - 3.0 * c + d) * u3
+  );
+}
+
+fn evalLatCenterline(desc: MuscleDesc, rawT: f32) -> vec3<f32> {
+  return evalLatCenterlinePoints(desc.p0.xyz, desc.p6.xyz, desc.p3.xyz, desc.p1.xyz, rawT);
 }
 
 fn evalEllipsoidSDF(p: vec3<f32>, center: vec3<f32>, radii: vec3<f32>, taperY: f32, tilt: vec3<f32>) -> f32 {
@@ -183,7 +224,13 @@ fn stepMuscles(@builtin(global_invocation_id) gid: vec3<u32>) {
 
   let orig = (mp * vec4<f32>(desc.p0.xyz, 1.0)).xyz;
   let ins = (md * vec4<f32>(desc.p1.xyz, 1.0)).xyz;
-  let curLen = max(0.035, length(ins - orig));
+  var curLen = length(ins - orig);
+  if (desc.p6.w > 0.5) {
+    let guide1 = (mp * vec4<f32>(desc.p6.xyz, 1.0)).xyz;
+    let guide2 = (mp * vec4<f32>(desc.p3.xyz, 1.0)).xyz;
+    curLen = length(guide1 - orig) + length(guide2 - guide1) + length(ins - guide2);
+  }
+  curLen = max(0.035, curLen);
   let restLength = desc.p0.w;
   let prevRatio = st.s0.x;
   let ratio = clamp(curLen / restLength, 0.72, 1.32);
@@ -342,6 +389,20 @@ fn deformMuscles(@builtin(global_invocation_id) gid: vec3<u32>) {
   var w = r + 2.0 * cross(br.xyz, u) + t;
 
   let axialT = clamp(v0.w, 0.0, 1.0);
+  if (desc.p6.w > 0.5) {
+    // Thoracic stations remain attached to the thorax; only the final insertion
+    // follows the humerus. Rebuild the centerline from those actual anchors and
+    // use DQS only to orient the cross-section, not to invent a bowed centerline.
+    let restCenter = evalLatCenterline(desc, axialT);
+    let c0 = (getBoneMatrix(pIdx) * vec4<f32>(desc.p0.xyz, 1.0)).xyz;
+    let c1 = (getBoneMatrix(pIdx) * vec4<f32>(desc.p6.xyz, 1.0)).xyz;
+    let c2 = (getBoneMatrix(pIdx) * vec4<f32>(desc.p3.xyz, 1.0)).xyz;
+    let c3 = (getBoneMatrix(dIdx) * vec4<f32>(desc.p1.xyz, 1.0)).xyz;
+    let posedCenter = evalLatCenterlinePoints(c0, c1, c2, c3, axialT);
+    let radialOffset = r - restCenter;
+    w = posedCenter + applyDualQuat(radialOffset, br, vec4<f32>(0.0));
+  }
+
   let bulge = st.s0.y;
   let pokeIn = st.s0.z;
   let flexBias = max(0.0, bulge);
@@ -400,12 +461,24 @@ export function packMuscleDescriptors(
     const crossJoint = dIdx !== pIdx;
 
     const first = mus.stations[0]?.center ?? [0, 1, 0];
+    const second = mus.stations[1]?.center ?? first;
     const last = mus.stations[mus.stations.length - 1]?.center ?? first;
     const midIdx = Math.floor(mus.stations.length / 2);
     const mid = mus.stations[midIdx]?.center ?? first;
     const latIdx = Math.max(midIdx, mus.stations.length - 2);
     const lat = mus.stations[latIdx]?.center ?? mid;
-    const restLen = Math.max(0.04, Math.hypot(last[0] - first[0], last[1] - first[1], last[2] - first[2]));
+    const baseMuscleId = mus.id.replace(/_[LRC]$/, '');
+    const latTensionBridge = crossJoint && (baseMuscleId === 'lat' || baseMuscleId === 'latLat');
+    let restLen = Math.hypot(last[0] - first[0], last[1] - first[1], last[2] - first[2]);
+    if (latTensionBridge && mus.stations.length >= 4) {
+      restLen = 0;
+      for (let station = 0; station < mus.stations.length - 1; station++) {
+        const a = mus.stations[station].center;
+        const b = mus.stations[station + 1].center;
+        restLen += Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+      }
+    }
+    restLen = Math.max(0.04, restLen);
     const rMid = mus.stations[midIdx]?.radii[0] ?? 0.025;
     const shaftHugging = crossJoint && isShaftHuggingLimbMuscle(mus);
     const distW = shaftHugging ? 0.06 : 0.38;
@@ -449,6 +522,10 @@ export function packMuscleDescriptors(
     descriptors[o + 12] = lat[0]; descriptors[o + 13] = lat[1]; descriptors[o + 14] = lat[2]; descriptors[o + 15] = flags;
     descriptors[o + 16] = pIdx; descriptors[o + 17] = dIdx; descriptors[o + 18] = blendStart; descriptors[o + 19] = blendSpan;
     descriptors[o + 20] = maxDistalWeight; descriptors[o + 21] = crossJoint ? 1 : 0;
+    descriptors[o + 24] = second[0];
+    descriptors[o + 25] = second[1];
+    descriptors[o + 26] = second[2];
+    descriptors[o + 27] = latTensionBridge ? 1 : 0;
 
     const so = i * WEBGPU_MUSCLE_STATE_FLOATS;
     initialStates[so + 0] = 1.0;

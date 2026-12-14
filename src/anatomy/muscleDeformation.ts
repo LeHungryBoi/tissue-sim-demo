@@ -83,6 +83,10 @@ interface MuscleMeshCache {
   axialT: Float32Array;
   sinPiAxialT: Float32Array;
   distalWeight: Float32Array;
+  /** Flat Catmull-Rom control points used to keep long muscle bridges taut under stretch. */
+  stationCenters: Float32Array;
+  posedStationCenters: Float32Array;
+  stationCount: number;
   crossJoint: boolean;
   wasmGen: number;
   wasmVertsPtr: number;
@@ -119,6 +123,12 @@ function getMuscleMeshCache(
   const axialT = new Float32Array(vCount);
   const sinPiAxialT = new Float32Array(vCount);
   const distalWeight = new Float32Array(crossJoint ? vCount : 0);
+  const stationCount = muscle.stations.length;
+  const stationCenters = new Float32Array(stationCount * 3);
+  const posedStationCenters = new Float32Array(stationCount * 3);
+  for (let i = 0; i < stationCount; i++) {
+    stationCenters.set(muscle.stations[i].center, i * 3);
+  }
 
   let blendStart = 0.20;
   let blendSpan = 0.68;
@@ -182,6 +192,9 @@ function getMuscleMeshCache(
     axialT,
     sinPiAxialT,
     distalWeight,
+    stationCenters,
+    posedStationCenters,
+    stationCount,
     crossJoint,
     wasmGen: -1,
     wasmVertsPtr: 0,
@@ -190,6 +203,56 @@ function getMuscleMeshCache(
   };
   _muscleMeshCache.set(restMesh, cache);
   return cache;
+}
+
+const _muscleCenterlineScratch = new Float32Array(3);
+const _musclePosedCenterlineScratch = new Float32Array(3);
+
+function evalMuscleCenterlineInto(
+  points: Float32Array,
+  pointCount: number,
+  t: number,
+  out: Float32Array,
+): void {
+  if (pointCount <= 0) { out[0] = 0; out[1] = 0; out[2] = 0; return; }
+  if (pointCount === 1) {
+    out[0] = points[0]; out[1] = points[1]; out[2] = points[2];
+    return;
+  }
+  const scaled = clamp(t, 0, 1) * (pointCount - 1);
+  const idx = Math.min(Math.floor(scaled), pointCount - 2);
+  const u = scaled - idx;
+  const i0 = Math.max(0, idx - 1) * 3;
+  const i1 = idx * 3;
+  const i2 = (idx + 1) * 3;
+  const i3 = Math.min(pointCount - 1, idx + 2) * 3;
+  const u2 = u * u;
+  const u3 = u2 * u;
+  for (let axis = 0; axis < 3; axis++) {
+    const p0 = points[i0 + axis];
+    const p1 = points[i1 + axis];
+    const p2 = points[i2 + axis];
+    const p3 = points[i3 + axis];
+    out[axis] = 0.5 * (
+      2 * p1 + (-p0 + p2) * u +
+      (2 * p0 - 5 * p1 + 4 * p2 - p3) * u2 +
+      (-p0 + 3 * p1 - 3 * p2 + p3) * u3
+    );
+  }
+}
+
+function transformBonePointFromFlat(
+  matrices: Float32Array,
+  boneIndex: number,
+  points: Float32Array,
+  pointOffset: number,
+  axis: 0 | 1 | 2,
+): number {
+  const o = boneIndex * 16;
+  return matrices[o + axis] * points[pointOffset] +
+    matrices[o + 4 + axis] * points[pointOffset + 1] +
+    matrices[o + 8 + axis] * points[pointOffset + 2] +
+    matrices[o + 12 + axis];
 }
 
 function ensureMuscleWasmVerts(
@@ -292,6 +355,8 @@ export function deformMuscleMeshData(
       ? sim.distBoneIndices[muscleIndex]
       : (boneIdxById.get(muscle.distalBoneId ?? muscle.boneId) ?? pIdx);
   const crossJoint = dIdx !== pIdx;
+  const baseMuscleId = muscle.id.replace(/_[LRC]$/, '');
+  const tensionBridge = crossJoint && (baseMuscleId === 'lat' || baseMuscleId === 'latLat');
 
   const bulge = sim.contractionBulges[muscleIndex] ?? 0;
   const pokeIn = sim.pokeIndent[muscleIndex] ?? 0;
@@ -318,8 +383,26 @@ export function deformMuscleMeshData(
   const d0z = dq[pOff + 6];
   const d0w = dq[pOff + 7];
   const hasBias = flexBiasShift > 1e-4;
+  if (tensionBridge) {
+    // Latissimus stations 0..N-2 are thoracic/fascial path guides; only the final
+    // station is the humeral insertion. Transforming those anchors independently
+    // preserves the anatomical wrap while letting the muscle lengthen with the arm.
+    for (let station = 0; station < cache.stationCount; station++) {
+      const pointOffset = station * 3;
+      const anchorBone = station === cache.stationCount - 1 ? dIdx : pIdx;
+      cache.posedStationCenters[pointOffset] = transformBonePointFromFlat(
+        boneSkinMatrices, anchorBone, cache.stationCenters, pointOffset, 0,
+      );
+      cache.posedStationCenters[pointOffset + 1] = transformBonePointFromFlat(
+        boneSkinMatrices, anchorBone, cache.stationCenters, pointOffset, 1,
+      );
+      cache.posedStationCenters[pointOffset + 2] = transformBonePointFromFlat(
+        boneSkinMatrices, anchorBone, cache.stationCenters, pointOffset, 2,
+      );
+    }
+  }
 
-  const wasmPool = ensureMuscleWasmVerts(cache, restPos, restNorm);
+  const wasmPool = tensionBridge ? null : ensureMuscleWasmVerts(cache, restPos, restNorm);
   if (wasmPool) {
     const pf = wasmPool.paramsF32;
     pf[0] = r0x; pf[1] = r0y; pf[2] = r0z; pf[3] = r0w;
@@ -415,47 +498,59 @@ export function deformMuscleMeshData(
       const rx = restPos[v3], ry = restPos[v3 + 1], rz = restPos[v3 + 2];
       const nx = restNorm[v3], ny = restNorm[v3 + 1], nz = restNorm[v3 + 2];
       const wD = distalWeight[v];
-      let wx: number, wy: number, wz: number;
-      let rnx: number, rny: number, rnz: number;
-      if (wD <= 1e-6) {
-        wx = m00 * rx + m01 * ry + m02 * rz + t0x;
-        wy = m10 * rx + m11 * ry + m12 * rz + t0y;
-        wz = m20 * rx + m21 * ry + m22 * rz + t0z;
-        rnx = m00 * nx + m01 * ny + m02 * nz;
-        rny = m10 * nx + m11 * ny + m12 * nz;
-        rnz = m20 * nx + m21 * ny + m22 * nz;
-      } else {
+      let brx = r0x, bry = r0y, brz = r0z, brw = r0w;
+      let bdx = d0x, bdy = d0y, bdz = d0z, bdw = d0w;
+      if (wD > 1e-6) {
         const wP = 1 - wD;
         const wDs = wD * dqSign;
-        let brx = r0x * wP + qrxD * wDs;
-        let bry = r0y * wP + qryD * wDs;
-        let brz = r0z * wP + qrzD * wDs;
-        let brw = r0w * wP + qrwD * wDs;
-        let bdx = d0x * wP + d1x * wDs;
-        let bdy = d0y * wP + d1y * wDs;
-        let bdz = d0z * wP + d1z * wDs;
-        let bdw = d0w * wP + d1w * wDs;
+        brx = r0x * wP + qrxD * wDs;
+        bry = r0y * wP + qryD * wDs;
+        brz = r0z * wP + qrzD * wDs;
+        brw = r0w * wP + qrwD * wDs;
+        bdx = d0x * wP + d1x * wDs;
+        bdy = d0y * wP + d1y * wDs;
+        bdz = d0z * wP + d1z * wDs;
+        bdw = d0w * wP + d1w * wDs;
         const len = Math.sqrt(brx * brx + bry * bry + brz * brz + brw * brw);
         const invLen = len > 0 ? 1.0 / len : 1.0;
         brx *= invLen; bry *= invLen; brz *= invLen; brw *= invLen;
         bdx *= invLen; bdy *= invLen; bdz *= invLen; bdw *= invLen;
+      }
 
-        const tx = 2.0 * (-bdw * brx + bdx * brw - bdy * brz + bdz * bry);
-        const ty = 2.0 * (-bdw * bry + bdx * brz + bdy * brw - bdz * brx);
-        const tz = 2.0 * (-bdw * brz - bdx * bry + bdy * brx + bdz * brw);
-        const ux = bry * rz - brz * ry + brw * rx;
-        const uy = brz * rx - brx * rz + brw * ry;
-        const uz = brx * ry - bry * rx + brw * rz;
-        wx = rx + 2.0 * (bry * uz - brz * uy) + tx;
-        wy = ry + 2.0 * (brz * ux - brx * uz) + ty;
-        wz = rz + 2.0 * (brx * uy - bry * ux) + tz;
+      const tx = 2.0 * (-bdw * brx + bdx * brw - bdy * brz + bdz * bry);
+      const ty = 2.0 * (-bdw * bry + bdx * brz + bdy * brw - bdz * brx);
+      const tz = 2.0 * (-bdw * brz - bdx * bry + bdy * brx + bdz * brw);
+      const ux = bry * rz - brz * ry + brw * rx;
+      const uy = brz * rx - brx * rz + brw * ry;
+      const uz = brx * ry - bry * rx + brw * rz;
+      let wx = rx + 2.0 * (bry * uz - brz * uy) + tx;
+      let wy = ry + 2.0 * (brz * ux - brx * uz) + ty;
+      let wz = rz + 2.0 * (brx * uy - bry * ux) + tz;
 
-        const nux = bry * nz - brz * ny + brw * nx;
-        const nuy = brz * nx - brx * nz + brw * ny;
-        const nuz = brx * ny - bry * nx + brw * nz;
-        rnx = nx + 2.0 * (bry * nuz - brz * nuy);
-        rny = ny + 2.0 * (brz * nux - brx * nuz);
-        rnz = nz + 2.0 * (brx * nuy - bry * nux);
+      const nux = bry * nz - brz * ny + brw * nx;
+      const nuy = brz * nx - brx * nz + brw * ny;
+      const nuz = brx * ny - bry * nx + brw * nz;
+      const rnx = nx + 2.0 * (bry * nuz - brz * nuy);
+      const rny = ny + 2.0 * (brz * nux - brx * nuz);
+      const rnz = nz + 2.0 * (brx * nuy - bry * nux);
+
+      // For latissimus, drive the centerline from its actual station anchors:
+      // torso-side stations follow the thorax, while only the terminal insertion
+      // follows the humerus. DQS is retained for cross-section orientation, but
+      // its interpolated translation is not allowed to invent an outward belly arc.
+      if (tensionBridge) {
+        const t = axialT[v];
+        evalMuscleCenterlineInto(cache.stationCenters, cache.stationCount, t, _muscleCenterlineScratch);
+        evalMuscleCenterlineInto(cache.posedStationCenters, cache.stationCount, t, _musclePosedCenterlineScratch);
+        const ox = rx - _muscleCenterlineScratch[0];
+        const oy = ry - _muscleCenterlineScratch[1];
+        const oz = rz - _muscleCenterlineScratch[2];
+        const ux = bry * oz - brz * oy + brw * ox;
+        const uy = brz * ox - brx * oz + brw * oy;
+        const uz = brx * oy - bry * ox + brw * oz;
+        wx = _musclePosedCenterlineScratch[0] + ox + 2.0 * (bry * uz - brz * uy);
+        wy = _musclePosedCenterlineScratch[1] + oy + 2.0 * (brz * ux - brx * uz);
+        wz = _musclePosedCenterlineScratch[2] + oz + 2.0 * (brx * uy - bry * ux);
       }
 
       outNormals[v3] = rnx;

@@ -125,7 +125,7 @@ export async function stepAnatomyViewportFrame({
     sr.legacySimBuffers = createLegacyFatSimBuffers(p.voxels);
   }
 
-  const simDt = isSoftwareGl ? 0.032 : Math.min(Math.max(dt, 0.001), 0.05);
+  let simDt = isSoftwareGl ? 0.032 : Math.min(Math.max(dt, 0.001), 0.05);
   const poseCheckActive = p.mode === 'poseCheck';
   const animationId = p.runSettings.animationId ?? 'run';
   const animMeta = getAnimationMeta(animationId);
@@ -138,6 +138,21 @@ export async function stepAnatomyViewportFrame({
       p.mode === 'inspect' || isShoulderFlexReviewMode);
   const runActive = isAnimMode && p.runSettings.playing;
   const holdAnimFrame = isAnimMode && !p.runSettings.playing;
+  const manualScrubStep = holdAnimFrame && sr.manualScrubStepPending;
+  const phaseRate = Math.max(0.1, p.runSettings.speed * animMeta.basePhaseSpeed);
+  const manualScrubAdvance = manualScrubStep && sr.manualScrubPhaseDelta > 1e-4;
+  if (manualScrubAdvance) {
+    // Match playback's temporal scale. If multiple slider events arrive while a
+    // frame is in flight, retain the remainder and replay it over subsequent
+    // renders instead of clamping away elapsed time.
+    const replayDt = Math.min(Math.max(sr.lastPlaybackStepDt || (1 / 60), 0.004), 0.04);
+    const stepPhase = Math.min(sr.manualScrubPhaseDelta, phaseRate * replayDt);
+    sr.runPhase = (sr.runPhase + stepPhase) % (Math.PI * 2);
+    sr.pokePhase = sr.runPhase;
+    sr.manualScrubPhaseDelta = Math.max(0, sr.manualScrubPhaseDelta - stepPhase);
+    simDt = stepPhase / phaseRate;
+  }
+  const simulationRunning = runActive || manualScrubAdvance;
 
   // Optional runner oval locomotion: track camera alongside the runner in world space (only for Run Cycle)
   if (sr.characterRoot) {
@@ -203,7 +218,10 @@ export async function stepAnatomyViewportFrame({
     const animKey = `anim:${animationId}:${wrapped.toFixed(4)}:${p.mode}`;
     if (sr.lastPoseCheckKey !== animKey) {
       sr.lastPoseCheckKey = animKey;
-      sr.poseCheckSettleFrames = Math.max(sr.poseCheckSettleFrames, 12);
+      // A held animation only needs one pose refresh. Manual scrub will replay
+      // its own time history; a 12-frame paused settle would repeatedly zero
+      // velocities and suppress the very swing being inspected.
+      sr.poseCheckSettleFrames = 0;
       sr.tissueSettling = true;
     }
     if (scratch.wasPlayingAnim) {
@@ -238,6 +256,12 @@ export async function stepAnatomyViewportFrame({
   }
 
   if (runActive) {
+    // Playback starts a fresh manual-scrub sequence; the first subsequent seek
+    // resets simulation history once, then forward frame steps preserve it.
+    sr.lastManualScrubPhase = null;
+    sr.manualScrubPhaseDelta = 0;
+    sr.manualScrubStepPending = false;
+    sr.lastPlaybackStepDt = simDt;
     const tau = Math.PI * 2;
     sr.runPhase = (((sr.runPhase + simDt * p.runSettings.speed * animMeta.basePhaseSpeed) % tau) + tau) % tau;
     sr.pokePhase = sr.runPhase;
@@ -255,6 +279,11 @@ export async function stepAnatomyViewportFrame({
     return;
   }
   sr.wasSimActive = simActive;
+
+  // A paused animation already has a fully evaluated pose. Do not keep stepping
+  // the soft-body solver with running=false: that intentionally resets anchor
+  // velocity and erases the swing history needed by the next manual frame step.
+  if (holdAnimFrame && !manualScrubStep && !sr.tissueSettling) return;
 
   const pose = poseCheckActive
     ? evaluateStaticPose(sr.rigCache, p.staticPose ?? { poseId: 'armUpBack', phase: 0 })
@@ -344,7 +373,7 @@ export async function stepAnatomyViewportFrame({
     const gpuResult = await gpuPipe.step({
       fatSolver: p.fatSolver,
       simActive,
-      running: runActive,
+      running: simulationRunning,
       dt: simDt,
       jiggleScale: effectiveJiggle,
       fatPhysics: p.fatPhysics,
@@ -425,7 +454,7 @@ export async function stepAnatomyViewportFrame({
       sr.osteoProxies,
       simDt,
       p.runSettings.jiggleScale,
-      runActive,
+      simulationRunning,
       activePoke,
     );
 
@@ -437,7 +466,7 @@ export async function stepAnatomyViewportFrame({
         pose.boneCenters,
         simDt,
         effectiveJiggle,
-        runActive,
+        simulationRunning,
         { ...p.fatPhysics, bulge: p.legacyBulge ?? DEFAULT_LEGACY_FAT_PHYSICS.bulge },
         activePoke,
       );
@@ -459,7 +488,7 @@ export async function stepAnatomyViewportFrame({
         pose.boneCenters,
         simDt,
         effectiveJiggle,
-        runActive,
+        simulationRunning,
         p.fatPhysics,
         activePoke,
         sr.muscleSimBuffers,
@@ -530,6 +559,15 @@ export async function stepAnatomyViewportFrame({
     }
   }
 
+  if (manualScrubStep) {
+    const hasRemainingScrubTime = sr.manualScrubPhaseDelta > 1e-4;
+    sr.manualScrubStepPending = hasRemainingScrubTime;
+    if (!hasRemainingScrubTime) sr.manualScrubPhaseDelta = 0;
+    sr.poseCheckSettleFrames = 0;
+    sr.tissueSettling = hasRemainingScrubTime;
+    if (hasRemainingScrubTime) sr.requestRender();
+  }
+
   if (p.mode === 'swing' && sr.skinColorAttr && wantSkin) {
     const now = performance.now();
     const wantStats =
@@ -554,9 +592,13 @@ export async function stepAnatomyViewportFrame({
   }
 
   if (sr.poseCheckSettleFrames > 0) sr.poseCheckSettleFrames -= 1;
-  sr.tissueSettling = poseCheckActive || holdAnimFrame
-    ? sr.poseCheckSettleFrames > 0 || (maxDisp > 0.0005 && sr.tissueSettling)
-    : maxDisp > 0.0005 && (cyclePokeActive || manualPokeActive || sr.tissueSettling || runActive);
+  if (!manualScrubStep) {
+    sr.tissueSettling = poseCheckActive
+      ? sr.poseCheckSettleFrames > 0 || (maxDisp > 0.0005 && sr.tissueSettling)
+      : holdAnimFrame
+        ? false
+        : maxDisp > 0.0005 && (cyclePokeActive || manualPokeActive || sr.tissueSettling || runActive);
+  }
 
   if (p.layers.skeleton || transitioningToRest) {
     for (const j of p.joints) {

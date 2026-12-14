@@ -1,11 +1,10 @@
 import { forwardRef, useImperativeHandle, useRef, useState } from 'react';
 import {
-  resetFatSimBuffers,
-  resetMuscleSimBuffers,
   type ActivePokeInput,
   type Vec3,
 } from '../anatomy';
 import { updateBrushGizmoForRuntime } from '../scene';
+import { setAnimationScrubPhase } from './viewportInteractionHelpers';
 import { useViewportSceneMount } from './useViewportSceneMount';
 import { useViewportSyncEffects } from './useViewportSyncEffects';
 import type { AnatomyViewportSceneRuntime } from './viewportRuntimeTypes';
@@ -49,14 +48,7 @@ export const Viewport3D = forwardRef<ViewportHandle, Viewport3DProps>(function V
     setRunPhase: (phase) => {
       const sr = sceneRefs.current;
       if (!sr) return;
-      sr.runPhase = phase;
-      sr.pokePhase = phase;
-      resetFatSimBuffers(sr.simBuffers);
-      resetMuscleSimBuffers(sr.muscleSimBuffers);
-      sr.lastPoseCheckKey = '';
-      sr.poseCheckSettleFrames = 10;
-      sr.tissueSettling = true;
-      sr.requestRender();
+      setAnimationScrubPhase(sr, phase);
     },
     settleStaticPose: () => {
       const sr = sceneRefs.current;

@@ -3,6 +3,8 @@ import type { MutableRefObject } from 'react';
 import type * as THREE from 'three';
 import type { Vec3 } from '../anatomy';
 import { writeSwingHeatmapLinearRgb } from '../anatomy/skinSwingHeatmap';
+import { resetFatSimBuffers, resetMuscleSimBuffers } from '../anatomy';
+import { resetLegacyFatSimBuffers } from '../anatomy/legacySoftBody';
 import {
   rebuildFasciaMeshForRuntime,
   rebuildFatVoxelsForRuntime,
@@ -35,14 +37,31 @@ export function useViewportSyncEffects(
       lastAnimationIdRef.current = nextAnim;
       sr.runPhase = 0;
       sr.pokePhase = 0;
+      sr.lastManualScrubPhase = null;
+      sr.manualScrubPhaseDelta = 0;
+      resetFatSimBuffers(sr.simBuffers);
+      if (sr.legacySimBuffers) resetLegacyFatSimBuffers(sr.legacySimBuffers);
+      resetMuscleSimBuffers(sr.muscleSimBuffers);
+      void sr.gpuPipeline.then((pipe) => pipe?.resetStates());
+      sr.manualScrubStepPending = true;
+      sr.poseCheckSettleFrames = 0;
+      sr.tissueSettling = true;
     }
     sr.controls.wheelZoomEnabled = props.mode !== 'paint';
     if (!props.runSettings.playing && props.poke.preset !== 'none') {
       sr.pokePhase = Math.max(sr.pokePhase, 1.4);
     }
-    if (props.mode === 'poseCheck' || (!props.runSettings.playing && nextAnim !== 'static')) {
+    if (props.mode === 'poseCheck') {
       sr.poseCheckSettleFrames = Math.max(sr.poseCheckSettleFrames, 12);
       sr.tissueSettling = true;
+    } else if (!props.runSettings.playing && nextAnim !== 'static' && sr.manualScrubStepPending) {
+      // A newly selected paused animation needs one pose refresh, not a 12-frame
+      // zero-velocity settle that would wipe the next scrubbed swing response.
+      sr.poseCheckSettleFrames = 0;
+      sr.tissueSettling = true;
+    } else if (!props.runSettings.playing && nextAnim !== 'static') {
+      sr.poseCheckSettleFrames = 0;
+      sr.tissueSettling = false;
     }
     updateBrushGizmo(lastSurfaceHitRef.current);
     sr.requestRender();

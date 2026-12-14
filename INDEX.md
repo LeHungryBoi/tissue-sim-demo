@@ -20,7 +20,8 @@
 | **单帧物理步进调度** | `src/anatomy/softBody.ts` | `src/anatomy/webgpuSoftBody.ts` | CPU 软体步进、自碰撞代理与物理上下文维护 |
 | **皮下珠光筋膜鞘与刚度场** | `src/anatomy/fascia.ts` | `src/anatomy/fasciaTracts.ts` | 基于包络外皮内缩生成的筋膜网格、双向层级钳制 |
 | **肌肉几何生成与截面** | `src/anatomy/muscleGeometry.ts` | `src/anatomy/muscles.ts` | 3~4 站点的截面椭圆放样网格构建 |
-| **肌肉 recruitment / 主动形变** | `src/anatomy/animations/shoulderFlex.ts`, `src/anatomy/musclePhysics.ts` | `src/anatomy/webgpuMuscleShader.ts`, `src/scene/viewportFrameStep.ts` | GIF 相位驱动逐肌肉 activation；CPU/WebGPU 共用 activation buffer，叠加肌腹张力与膨起。现阶段骨骼仍为运动学目标姿态，未实现肌肉力矩驱动关节 |
+| **肌肉 recruitment / 主动形变** | `src/anatomy/animations/shoulderFlex.ts`, `src/anatomy/musclePhysics.ts` | `src/anatomy/muscleDeformation.ts`, `src/anatomy/webgpuMuscleShader.ts` | GIF 相位驱动逐肌肉 activation；CPU/WebGPU 共用 activation buffer。背阔肌使用胸廓路径站点 + 肱骨止点重建中心线，并按路径长度计算拉伸；关节目前仍是运动学目标，未实现肌力矩驱动骨骼 |
+| **动画暂停与逐帧 scrub** | `src/components/viewportInteractionHelpers.ts`, `src/scene/viewportFrameStep.ts` | `src/components/viewportRuntimeTypes.ts`, `src/components/useViewportSyncEffects.ts` | 累积 forward seek，并按最近一次播放 timestep 回放；反向/大幅 seek 从 phase 0 重新模拟，暂停停格不持续清除惯性 |
 | **肌肉参数预设与骨骼关联** | `src/anatomy/muscles.ts` | `musclePresetsUpper/Lower/Arm.ts` | 219 块肌肉预设参数、质心与 4 向截面半径 |
 | **骨骼拓扑与比例混合曲线** | `src/anatomy/skeleton.ts` | `src/anatomy/math.ts` | 20 关节/19 骨骼、C1 平滑 `evalProgressBlend` 曲线 |
 | **骨科 SDF 与内脏空腔排空** | `src/anatomy/osteologySdf.ts` | `src/scene/osteologyBuilders.ts` | 胸廓、骨盆、肩胛骨、股骨髁/胫骨平台骨科 SDF |

@@ -54,9 +54,11 @@ export interface MuscleSimBuffers {
   distBoneIndices: Int16Array;
   /** Packed static station endpoints (first/last/mid/lat, 12 floats per muscle). */
   stationCoords: Float32Array;
+  /** Four centerline anchors for long thorax-to-humerus latissimus paths. */
+  stationPathCoords: Float32Array;
   /** Precomputed base compliance `clamp(0.12 + rMid * 2.1, 0.11, 0.42)`. */
   baseCompliance: Float32Array;
-  /** Bitflags per muscle: 1=mover, 2=shaftHugging, 4=checkOsteo, 8=bridgesAxilla. */
+  /** Bitflags per muscle: 1=mover, 2=shaftHugging, 4=checkOsteo, 8=bridgesAxilla, 16=latTensionPath. */
   flags: Uint8Array;
   stepCounter: number;
   hasPrevFrame: boolean;
@@ -68,6 +70,7 @@ const FLAG_MOVER = 1;
 const FLAG_SHAFT = 2;
 const FLAG_CHECK_OSTEO = 4;
 const FLAG_BRIDGES_AXILLA = 8;
+const FLAG_LAT_TENSION_PATH = 16;
 
 const _wrapScratch = new Float32Array(4);
 const _boneIdxCache = new WeakMap<SkeletonBone[], Map<string, number>>();
@@ -135,6 +138,7 @@ export function createMuscleSimBuffers(
   const distBoneIndices = new Int16Array(mCount);
   const prevCenters = new Float32Array(mCount * 3);
   const stationCoords = new Float32Array(mCount * 12);
+  const stationPathCoords = new Float32Array(mCount * 12);
   const baseCompliance = new Float32Array(mCount);
   const flags = new Uint8Array(mCount);
 
@@ -154,6 +158,19 @@ export function createMuscleSimBuffers(
     const lat = mus.stations[latIdx]?.center ?? mid;
 
     const cOff = i * 12;
+    const baseMuscleId = mus.id.replace(/_[LRC]$/, '');
+    const latTensionPath = dIdx !== pIdx && (baseMuscleId === 'lat' || baseMuscleId === 'latLat');
+    const pathIndices = latTensionPath
+      ? [0, 1, stLen - 2, stLen - 1]
+      : [0, Math.min(1, stLen - 1), midIdx, stLen - 1];
+    for (let pathIndex = 0; pathIndex < 4; pathIndex++) {
+      const point = mus.stations[pathIndices[pathIndex]]?.center ?? first;
+      const pathOffset = cOff + pathIndex * 3;
+      stationPathCoords[pathOffset] = point[0];
+      stationPathCoords[pathOffset + 1] = point[1];
+      stationPathCoords[pathOffset + 2] = point[2];
+    }
+
     stationCoords[cOff] = first[0];
     stationCoords[cOff + 1] = first[1];
     stationCoords[cOff + 2] = first[2];
@@ -167,8 +184,21 @@ export function createMuscleSimBuffers(
     stationCoords[cOff + 10] = lat[1];
     stationCoords[cOff + 11] = lat[2];
 
-    const dx = last[0] - first[0], dy = last[1] - first[1], dz = last[2] - first[2];
-    const len = Math.max(0.04, Math.sqrt(dx * dx + dy * dy + dz * dz));
+    let len = 0;
+    if (latTensionPath) {
+      for (let pathIndex = 0; pathIndex < 3; pathIndex++) {
+        const a = cOff + pathIndex * 3;
+        const b = a + 3;
+        len += Math.hypot(
+          stationPathCoords[b] - stationPathCoords[a],
+          stationPathCoords[b + 1] - stationPathCoords[a + 1],
+          stationPathCoords[b + 2] - stationPathCoords[a + 2],
+        );
+      }
+    } else {
+      len = Math.hypot(last[0] - first[0], last[1] - first[1], last[2] - first[2]);
+    }
+    len = Math.max(0.04, len);
     restLengths[i] = len;
     currentLengths[i] = len;
 
@@ -188,6 +218,7 @@ export function createMuscleSimBuffers(
       f |= FLAG_MOVER;
     }
     if (isShaftHuggingLimbMuscle(mus)) f |= FLAG_SHAFT;
+    if (latTensionPath) f |= FLAG_LAT_TENSION_PATH;
     if (reg !== 'neck' && !isDeepOsteologyMuscle(mus.id)) {
       f |= FLAG_CHECK_OSTEO;
       if (
@@ -217,6 +248,7 @@ export function createMuscleSimBuffers(
     proxBoneIndices,
     distBoneIndices,
     stationCoords,
+    stationPathCoords,
     baseCompliance,
     flags,
     stepCounter: 0,
@@ -287,6 +319,7 @@ export function stepMuscleSimulation(
     proxBoneIndices,
     distBoneIndices,
     stationCoords,
+    stationPathCoords,
     baseCompliance,
     flags,
     restLengths,
@@ -323,8 +356,30 @@ export function stepMuscleSimulation(
     const iy = boneSkinMatrices[dOff + 1] * l0 + boneSkinMatrices[dOff + 5] * l1 + boneSkinMatrices[dOff + 9] * l2 + boneSkinMatrices[dOff + 13];
     const iz = boneSkinMatrices[dOff + 2] * l0 + boneSkinMatrices[dOff + 6] * l1 + boneSkinMatrices[dOff + 10] * l2 + boneSkinMatrices[dOff + 14];
 
-    const ldx = ix - ox, ldy = iy - oy, ldz = iz - oz;
-    const curLen = Math.max(0.035, Math.sqrt(ldx * ldx + ldy * ldy + ldz * ldz));
+    let curLen = Math.hypot(ix - ox, iy - oy, iz - oz);
+    if ((f & FLAG_LAT_TENSION_PATH) !== 0) {
+      let prevX = ox, prevY = oy, prevZ = oz;
+      curLen = 0;
+      for (let pathIndex = 1; pathIndex < 4; pathIndex++) {
+        const pathOffset = cOff + pathIndex * 3;
+        const anchorBone = pathIndex === 3 ? dIdx : pIdx;
+        const px = boneSkinMatrices[anchorBone * 16] * stationPathCoords[pathOffset] +
+          boneSkinMatrices[anchorBone * 16 + 4] * stationPathCoords[pathOffset + 1] +
+          boneSkinMatrices[anchorBone * 16 + 8] * stationPathCoords[pathOffset + 2] +
+          boneSkinMatrices[anchorBone * 16 + 12];
+        const py = boneSkinMatrices[anchorBone * 16 + 1] * stationPathCoords[pathOffset] +
+          boneSkinMatrices[anchorBone * 16 + 5] * stationPathCoords[pathOffset + 1] +
+          boneSkinMatrices[anchorBone * 16 + 9] * stationPathCoords[pathOffset + 2] +
+          boneSkinMatrices[anchorBone * 16 + 13];
+        const pz = boneSkinMatrices[anchorBone * 16 + 2] * stationPathCoords[pathOffset] +
+          boneSkinMatrices[anchorBone * 16 + 6] * stationPathCoords[pathOffset + 1] +
+          boneSkinMatrices[anchorBone * 16 + 10] * stationPathCoords[pathOffset + 2] +
+          boneSkinMatrices[anchorBone * 16 + 14];
+        curLen += Math.hypot(px - prevX, py - prevY, pz - prevZ);
+        prevX = px; prevY = py; prevZ = pz;
+      }
+    }
+    curLen = Math.max(0.035, curLen);
     currentLengths[i] = curLen;
 
     const prevRatio = stretchRatios[i];
