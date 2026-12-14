@@ -119,7 +119,7 @@ export function setAnimationScrubPhase(
     sr.poseCheckSettleFrames = 0;
     sr.lastPoseCheckKey = '';
     sr.tissueSettling = true;
-    sr.lastManualScrubPhase = wrapped;
+    sr.lastManualScrubPhase = requested;
     sr.pokePhase = sr.runPhase;
     sr.requestRender();
   }
