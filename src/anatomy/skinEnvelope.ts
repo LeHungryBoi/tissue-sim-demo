@@ -707,7 +707,8 @@ export function buildEnvelopedSkinSurface(
         deltRz,
         -0.18,
       );
-      dEnv = smoothMin(dEnv, dDeltCap, 0.036);
+      // Keep the deltoid head connected, but avoid a broad spherical blend that erases the shoulder-to-arm contour.
+      dEnv = smoothMin(dEnv, dDeltCap, 0.028);
     }
 
     const mBlended = evalBlendedMuscleGridFast(p, grid, kFasciaLimb, GRID_PAD);
@@ -949,7 +950,9 @@ export function buildEnvelopedSkinSurface(
   };
 
   const kLegMax = 0.050 + Math.min(fatExtra, 1.8) * 0.018;
-  const kArmMax = 0.042 + Math.min(fatExtra, 1.8) * 0.022;
+  // A shoulder is a mobile joint, not a broad union of the upper arm and thorax.
+  // Scale the blend modestly with fat/muscle so extreme bodies keep a readable deltoid transition.
+  const kArmMax = 0.034 + Math.min(fatExtra, 1.8) * 0.012;
 
   const evalFullSkinSDF = (p: Vec3): number => {
     const px = p[0], py = p[1], pz = p[2];
@@ -1003,7 +1006,7 @@ export function buildEnvelopedSkinSurface(
         const tArm = 1 - clamp((uArm - 0.008) / 0.135, 0, 1);
         const yArmT = clamp((py - (sh[1] - 0.145 - Math.min(fatExtra, 1.8) * 0.022)) / 0.120, 0, 1);
         const supBridgeT = smoothstep01(sh[1] - 0.030, sh[1] + 0.028, py);
-        const kArmEff = kArmMax + supBridgeT * (0.024 + Math.min(musShift, 2.0) * 0.007);
+        const kArmEff = kArmMax + supBridgeT * (0.016 + Math.min(musShift, 2.0) * 0.004);
         const kArm =
           kArmEff *
           (tArm * tArm * (3 - 2 * tArm)) *
