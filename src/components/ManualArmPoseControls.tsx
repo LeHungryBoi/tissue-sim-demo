@@ -32,7 +32,22 @@ function getPatch(key: ArmAngleKey, side: ArmSide, value: number): Partial<Stati
   return side === 'L' ? { elbowFlexLDeg: value } : { elbowFlexRDeg: value };
 }
 
+const ARM_POSE_PRESETS = [
+  { label: 'Straight Down', angle: 0 },
+  { label: 'T-Pose', angle: 90 },
+  { label: 'Overhead', angle: 180 },
+] as const;
+
 export function ManualArmPoseControls({ staticPose, onChange }: ManualArmPoseControlsProps) {
+  const setSymmetricPose = (angle: number) => onChange({
+    poseId: 'manualArms',
+    armRaiseLDeg: angle,
+    armRaiseRDeg: angle,
+    armForwardLDeg: 0,
+    armForwardRDeg: 0,
+    elbowFlexLDeg: 0,
+    elbowFlexRDeg: 0,
+  });
   const resetSide = (side: ArmSide) => {
     onChange({
       poseId: 'manualArms',
@@ -47,7 +62,7 @@ export function ManualArmPoseControls({ staticPose, onChange }: ManualArmPoseCon
       <div className="flex items-center justify-between gap-2">
         <div>
           <h3 className="text-xs font-semibold text-slate-100">Manual arm posing</h3>
-          <p className="text-[10px] text-slate-500">Pose each side independently. Changes update the rig live.</p>
+          <p className="text-[10px] text-slate-500">Choose a symmetric reference pose, then fine-tune either arm.</p>
         </div>
         <button
           type="button"
@@ -64,6 +79,33 @@ export function ManualArmPoseControls({ staticPose, onChange }: ManualArmPoseCon
         >
           Reset both
         </button>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-1.5" aria-label="Bilateral arm pose presets">
+        {ARM_POSE_PRESETS.map(({ label, angle }) => {
+          const active =
+            (staticPose.armRaiseLDeg ?? 0) === angle &&
+            (staticPose.armRaiseRDeg ?? 0) === angle &&
+            (staticPose.armForwardLDeg ?? 0) === 0 &&
+            (staticPose.armForwardRDeg ?? 0) === 0 &&
+            (staticPose.elbowFlexLDeg ?? 0) === 0 &&
+            (staticPose.elbowFlexRDeg ?? 0) === 0;
+          return (
+            <button
+              key={angle}
+              type="button"
+              aria-pressed={active}
+              onClick={() => setSymmetricPose(angle)}
+              className={`rounded-md border px-2.5 py-1 text-[10px] font-medium transition-colors ${
+                active
+                  ? 'border-[#e58a3c] bg-[#e58a3c]/20 text-[#f5b47a]'
+                  : 'border-white/10 bg-[#171b22] text-slate-300 hover:border-white/25 hover:text-white'
+              }`}
+            >
+              {label} · {angle}°
+            </button>
+          );
+        })}
       </div>
 
       <div className="grid grid-cols-2 gap-2">

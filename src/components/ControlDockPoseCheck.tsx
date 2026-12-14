@@ -5,6 +5,7 @@ import type { ControlDockProps } from './ControlDock';
 
 const BODY_PRESETS: readonly { label: string; fat: number; muscle: number }[] = [
   { label: '0% Fat / 0% Muscle', fat: 0.0, muscle: 0.0 },
+  { label: '100% Fat / 100% Muscle', fat: 1.0, muscle: 1.0 },
   { label: '150% Fat / 180% Muscle', fat: 1.5, muscle: 1.8 },
   { label: '190% Fat / 80% Muscle', fat: 1.9, muscle: 0.8 },
 ];

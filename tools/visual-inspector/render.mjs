@@ -143,7 +143,82 @@ try {
     }
   });
 
-  await inspectPage(page, '01-main-app', baseUrl + '/');
+  await inspectPage(
+    page,
+    '01-main-app-arm-down-100-100',
+    baseUrl + '/?fat=1&muscle=1&mode=poseCheck&pose=manualArms&armRaiseL=0&armRaiseR=0&running=0&region=fullFront&grey=1',
+  );
+
+  // Bilateral manual-arm deformation at the requested 100% fat / 100% muscle setting.
+  // Every pose uses the same body composition, camera, skin-only view, and straight elbows.
+  const armPoseCases = [
+    { id: 'straight-down', angle: 0 },
+    { id: 't-pose', angle: 90 },
+    { id: 'overhead', angle: 180 },
+  ];
+
+  for (const pose of armPoseCases) {
+    await page.evaluate((angle) => {
+      window.__somaEditor?.setParams({
+        bodyFat: 1,
+        muscleMass: 1,
+        mode: 'poseCheck',
+        poseId: 'manualArms',
+        armRaiseLDeg: angle,
+        armRaiseRDeg: angle,
+        armForwardLDeg: 0,
+        armForwardRDeg: 0,
+        elbowFlexLDeg: 0,
+        elbowFlexRDeg: 0,
+        running: false,
+        greySkin: true,
+        layers: { skin: true, fat: false, muscles: false, fascia: false, skeleton: false },
+        region: 'fullFront',
+      });
+    }, pose.angle);
+
+    await page.waitForFunction((angle) => {
+      const state = window.__somaEditor?.getState();
+      return Boolean(
+        state &&
+        state.mode === 'poseCheck' &&
+        Math.abs(state.bodyFat - 1) < 1e-3 &&
+        Math.abs(state.muscleMass - 1) < 1e-3 &&
+        state.staticPose.poseId === 'manualArms' &&
+        state.staticPose.armRaiseLDeg === angle &&
+        state.staticPose.armRaiseRDeg === angle &&
+        state.staticPose.armForwardLDeg === 0 &&
+        state.staticPose.armForwardRDeg === 0 &&
+        state.staticPose.elbowFlexLDeg === 0 &&
+        state.staticPose.elbowFlexRDeg === 0
+      );
+    }, pose.angle, { timeout: 30_000 });
+    await page.waitForTimeout(2_000);
+
+    const state = await page.evaluate(() => window.__somaEditor?.getState() ?? null);
+    const fullBodyFile = path.join(outputDir, 'arm-pose-100-100-' + pose.id + '.png');
+    await page.screenshot({ path: fullBodyFile, fullPage: true, animations: 'disabled' });
+    report.screenshots.push(fullBodyFile);
+    report.pages.push({
+      name: 'arm-pose-100-100-' + pose.id,
+      state: state ? {
+        mode: state.mode,
+        bodyFat: state.bodyFat,
+        muscleMass: state.muscleMass,
+        staticPose: state.staticPose,
+        layers: state.layers,
+      } : null,
+    });
+
+    // A second close view makes shoulder-cap and axilla deformation inspectable.
+    await page.evaluate(() => window.__somaEditor?.setRegionView('armShoulderL'));
+    await page.waitForTimeout(900);
+    const shoulderFile = path.join(outputDir, 'arm-shoulder-100-100-' + pose.id + '.png');
+    await page.screenshot({ path: shoulderFile, fullPage: true, animations: 'disabled' });
+    report.screenshots.push(shoulderFile);
+    await page.evaluate(() => window.__somaEditor?.setRegionView('fullFront'));
+    await page.waitForTimeout(500);
+  }
 
   const visual = await browser.newPage({
     viewport: { width: 1920, height: 1200 },

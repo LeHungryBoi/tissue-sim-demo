@@ -83,6 +83,8 @@ interface AsymmetricPoseParams {
   shoulderAbductR: number;
   thoraxYaw: number;
   torsoForwardPitch: number;
+  /** Use a true vertical-down neutral arm axis for exact 0°/90°/180° manual pose controls. */
+  verticalArmRest?: boolean;
 }
 
 function solveStraightLegs(
@@ -144,8 +146,9 @@ function evaluateAsymmetricExtremePose(
     const abduct = side === 'L' ? cfg.shoulderAbductL : cfg.shoulderAbductR;
     // Scapular upward rotation must follow the actual 3D upper-arm elevation, not
     // just sagittal flexion. The previous pitch-only value ignored coronal raises.
+    const neutralArmDir: Vec3 = cfg.verticalArmRest ? [0, -1, 0] : [sign * 0.258, -0.966, 0];
     const localArmDir = normalize3(
-      rotateZ(rotateX([sign * 0.258, -0.966, 0], pitch), sign * abduct),
+      rotateZ(rotateX(neutralArmDir, pitch), sign * abduct),
     );
     const elevRad = Math.acos(clamp(-localArmDir[1], -1, 1));
     const extRad = Math.max(0, pitch);
@@ -214,11 +217,11 @@ function evaluateAsymmetricExtremePose(
   const solveArm = (side: 'L' | 'R', shoulderPitch: number, elbowFlex: number, abduct: number) => {
     const shoulder = outJoints.get(`shoulder${side}`)!;
     const sign = side === 'L' ? 1 : -1;
-    let upperDir: Vec3 = [sign * 0.258, -0.966, 0];
+    let upperDir: Vec3 = cfg.verticalArmRest ? [0, -1, 0] : [sign * 0.258, -0.966, 0];
     upperDir = normalize3(rotateY(rotateZ(rotateX(upperDir, shoulderPitch), sign * abduct), cfg.thoraxYaw));
     const elbow = add3(shoulder, scale3(upperDir, cache.upperArmLen));
 
-    let foreDir: Vec3 = [sign * 0.14, -0.990, 0];
+    let foreDir: Vec3 = cfg.verticalArmRest ? [0, -1, 0] : [sign * 0.14, -0.990, 0];
     foreDir = normalize3(rotateY(rotateZ(rotateX(foreDir, shoulderPitch + elbowFlex), sign * abduct), cfg.thoraxYaw));
     const wrist = add3(elbow, scale3(foreDir, cache.forearmLen));
 
@@ -351,6 +354,7 @@ export function evaluateStaticPose(
       return evaluateAsymmetricExtremePose(cache, {
         legsStraight: true,
         legPhase: 0,
+        verticalArmRest: true,
         shoulderPitchL: -clamp(settings.armForwardLDeg ?? 0, -90, 90) * DEG,
         elbowFlexL: -clamp(settings.elbowFlexLDeg ?? 0, 0, 140) * DEG,
         shoulderAbductL: clamp(settings.armRaiseLDeg ?? 0, 0, 180) * DEG,
