@@ -25,6 +25,12 @@ function parseArgs(argv) {
     phases: null,
     armDeg: null,
     armAngles: null,
+    armRaiseL: null,
+    armRaiseR: null,
+    armForwardL: null,
+    armForwardR: null,
+    elbowFlexL: null,
+    elbowFlexR: null,
     phase: null,
     fat: null,
     muscle: null,
@@ -105,6 +111,24 @@ function parseArgs(argv) {
         break;
       case '--arm-deg':
         opts.armDeg = Number(next());
+        break;
+      case '--arm-raise-l':
+        opts.armRaiseL = Number(next());
+        break;
+      case '--arm-raise-r':
+        opts.armRaiseR = Number(next());
+        break;
+      case '--arm-forward-l':
+        opts.armForwardL = Number(next());
+        break;
+      case '--arm-forward-r':
+        opts.armForwardR = Number(next());
+        break;
+      case '--elbow-flex-l':
+        opts.elbowFlexL = Number(next());
+        break;
+      case '--elbow-flex-r':
+        opts.elbowFlexR = Number(next());
         break;
       case '--arm-angles':
         opts.armAngles = next()
@@ -212,7 +236,13 @@ Options:
   --page main|visual      Target page (default main)
   --mode <mode>           preview|poseCheck|armature|muscle|skin|paint|inspect
   --inspect-bone <id>     Bone id for inspect heatmap (e.g. b_upperArmL, b_clavL)
-  --pose <poseId>         armUpBack|legsDown|armSweep|strideLeft|strideRight|armReachBack|legLiftAbduct|customPhase
+  --pose <poseId>         armUpBack|legsDown|armSweep|manualArms|strideLeft|strideRight|armReachBack|legLiftAbduct|customPhase
+  --arm-raise-l <deg>     Manual left-arm lateral raise (0 down, 90 horizontal, 180 overhead)
+  --arm-raise-r <deg>     Manual right-arm lateral raise (0 down, 90 horizontal, 180 overhead)
+  --arm-forward-l <deg>   Manual left shoulder flexion (negative back, positive forward)
+  --arm-forward-r <deg>   Manual right shoulder flexion (negative back, positive forward)
+  --elbow-flex-l <deg>    Manual left elbow bend (0 straight)
+  --elbow-flex-r <deg>    Manual right elbow bend (0 straight)
   --animation <id>        static|run|walk|shoulderFlex|tripleSpinKick|aerialSplitJump|airSplitDescent
   --speed <0..2.5>        Animation speed multiplier (0 freezes frame cleanly at --phase)
   --arm-deg <0..180>      Single arm elevation angle (armSweep)
@@ -299,6 +329,12 @@ function buildInitialUrl(baseUrl, opts) {
     if (opts.speed !== null) q.set('speed', String(opts.speed));
     if (opts.armDeg !== null) q.set('armDeg', String(opts.armDeg));
     else if (opts.armAngles?.length) q.set('armDeg', String(opts.armAngles[0]));
+    if (opts.armRaiseL !== null) q.set('armRaiseL', String(opts.armRaiseL));
+    if (opts.armRaiseR !== null) q.set('armRaiseR', String(opts.armRaiseR));
+    if (opts.armForwardL !== null) q.set('armForwardL', String(opts.armForwardL));
+    if (opts.armForwardR !== null) q.set('armForwardR', String(opts.armForwardR));
+    if (opts.elbowFlexL !== null) q.set('elbowFlexL', String(opts.elbowFlexL));
+    if (opts.elbowFlexR !== null) q.set('elbowFlexR', String(opts.elbowFlexR));
     if (opts.phase !== null) q.set('phase', String(opts.phase));
     else if (opts.phases?.length) q.set('phase', String(opts.phases[0]));
     if (opts.running !== null) q.set('running', opts.running ? '1' : '0');

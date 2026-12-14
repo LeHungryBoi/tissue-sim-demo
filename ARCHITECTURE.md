@@ -71,7 +71,7 @@
   - `ControlBottomBar.tsx`：底部常驻工作模式切换与动画控制，集中提供播放/暂停、动画选择、速度、相位、poke 和重置；不随侧栏滚动或折叠。
   - `ControlDockPreview.tsx`：脂肪组织物理求解器控制；动画播放与相位定位已移至底部常驻栏，全局体成分参数留在左侧 Universal Controls。
   - `ControlDockSwing.tsx`：脂肪晃动强度热力图（`Swing (mm)` / `Cap Pressure (%)`）与 16 项实时物理调参（4×4 分组）、一键手感预设及悬停/聚焦方向说明浮窗。
-  - `ControlDockPoseCheck.tsx`：静态极值姿势检查（举臂后伸、步态左右极值、前伸后摆等）、组织稳定步进与多图层显隐。
+  - `ControlDockPoseCheck.tsx`：静态极值姿势检查、组织稳定步进与多图层显隐；`ManualArmPoseControls.tsx` 提供左右手臂独立侧举、前后伸與肘屈曲滑杆。
   - `ControlDockArmature.tsx`：骨骼尺度与关节位置控制。
   - `ControlDockMuscle.tsx`：肌肉形貌、截面半径调节与肌肉重置。
   - `ControlDockSkin.tsx`：外皮截面环与对角半径调节。
@@ -118,7 +118,7 @@
     10. `deformMuscle`：219 块肌肉共享 WASM 内存池的实时向心发力膨胀、滞后晃动与骨骼包裹形变；
     - 结合平坦化零分配骨科 SDF 缓存（`OsteoSdfFlatCache`），CPU 纯仿真单帧耗时全面收敛至 ≤3~6ms（`zero_0_0` ~3.2ms、`lean_10_10` ~3.9ms、`avg_100_100` ~6.1ms / 无筋膜 4.8ms），并保留数值等价（RMS 误差 <0.65mm）的纯 JS 回退实现。
   - **固定 CPU/WASM 物理执行**：脂肪 XPBD/Legacy、肌肉动力学、皮肤-脂肪耦合、自碰撞、皮肤/筋膜/肌肉形变及法线更新全部在 CPU 执行；有可用 WASM 内核时使用 WASM `f32` / SIMD 加速，否则回退至等价 JavaScript 实现。不存在 GPU compute solver 或 GPU physics fallback。Three.js WebGL renderer 只负责绘制与 GPU rasterization。
-  - **独立单文件动画序列库** (`src/anatomy/animations/`：`static.ts`、`run.ts`、`walk.ts`、`shoulderFlex.ts`、`tripleSpinKick.ts`、`aerialSplitJump.ts`、`airSplitDescent.ts` 与共用助手 `mathHelpers.ts`)：`shoulderFlex.ts` 逐段重建 `肩膀_big_good樣式_07.gif` 的左右交替屈臂/过顶动作，并输出逐肌肉 activation；`mathHelpers.ts` 同步驱动锁骨抬升、肩胛上旋，肩/上臂正面提示沿肢体长轴做旋转。其他动画由 `animations/index.ts` 统一注册，支持帧滑条暂停定位；`selfCollision.ts` 与 `gluteThighContact.ts` 提供胶囊体碰撞代理、脂肪凹陷及姿态驱动的双侧臀沟贴合开合；`staticPoses.ts` 提供 8 组独立极限姿态评估。
+  - **独立单文件动画序列库** (`src/anatomy/animations/`：`static.ts`、`run.ts`、`walk.ts`、`shoulderFlex.ts`、`tripleSpinKick.ts`、`aerialSplitJump.ts`、`airSplitDescent.ts` 与共用助手 `mathHelpers.ts`)：`shoulderFlex.ts` 逐段重建 `肩膀_big_good樣式_07.gif` 的左右交替屈臂/过顶动作，并输出逐肌肉 activation；`mathHelpers.ts` 同步驱动锁骨抬升、肩胛上旋，肩/上臂正面提示沿肢体长轴做旋转。其他动画由 `animations/index.ts` 统一注册，支持帧滑条暂停定位；`selfCollision.ts` 与 `gluteThighContact.ts` 提供胶囊体碰撞代理、脂肪凹陷及姿态驱动的双侧臀沟贴合开合；`staticPoses.ts` 提供 9 组静态姿势评估，新增 `manualArms` 以左右独立侧举、前后伸和肘屈曲控制两侧手臂；通用姿势求解器按上臂实际 3D 抬升角驱动锁骨抬升与肩胛上旋，不再遗漏纯冠状面侧举。
 - **组织密度与体成分重量基准** (`bodyWeight.ts`, `anatomy.invariants.test.ts`)：
   - 严格根据国际医学密度标准（骨骼 1850 kg/m³、肌肉 1060 kg/m³、脂肪 916 kg/m³）从三维几何体素中实时积分计算体成分重量。
 

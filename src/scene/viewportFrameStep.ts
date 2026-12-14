@@ -204,7 +204,8 @@ export async function stepAnatomyViewportFrame({
   const manualPokeActive = Boolean(manualPoke && manualPoke.active);
 
   if (poseCheckActive) {
-    const poseKey = `pose:${p.staticPose?.poseId ?? 'armUpBack'}:${(p.staticPose?.phase ?? 0).toFixed(4)}:${(p.staticPose?.armDeg ?? 90).toFixed(2)}`;
+    const pose = p.staticPose;
+    const poseKey = `pose:${pose?.poseId ?? 'armUpBack'}:${(pose?.phase ?? 0).toFixed(4)}:${(pose?.armDeg ?? 90).toFixed(2)}:${(pose?.armRaiseLDeg ?? 0).toFixed(2)}:${(pose?.armRaiseRDeg ?? 0).toFixed(2)}:${(pose?.armForwardLDeg ?? 0).toFixed(2)}:${(pose?.armForwardRDeg ?? 0).toFixed(2)}:${(pose?.elbowFlexLDeg ?? 0).toFixed(2)}:${(pose?.elbowFlexRDeg ?? 0).toFixed(2)}`;
     if (sr.lastPoseCheckKey !== poseKey) {
       sr.lastPoseCheckKey = poseKey;
       resetFatSimBuffers(sr.simBuffers);

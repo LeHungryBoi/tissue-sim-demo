@@ -1,8 +1,8 @@
 /*
- * Purpose: Pure biomechanical evaluator for static extreme-pose stress tests (Arm Up/Back, Legs Down, Arm Sweep 0..180, Stride Extremes).
- * Inputs: RunRigCache and StaticPoseSettings (preset id, manual cycle phase, and arm elevation angle).
+ * Purpose: Pure kinematic evaluator for static extreme-pose checks and independent manual arm posing.
+ * Inputs: RunRigCache and StaticPoseSettings (preset id, cycle phase, sweep angle, and per-side arm joint angles).
  * Outputs: RigPoseResult with jointPositions and bone skinning transforms.
- * To add dynamic gait timing, edit runCycle.ts; this file strictly evaluates static check poses.
+ * To add dynamic gait timing, edit runCycle.ts; this file evaluates static poses only.
  */
 import { add3, clamp, normalize3, scale3, sub3 } from './math';
 import {
@@ -15,6 +15,8 @@ import {
   type RunRigCache,
 } from './animations';
 import type { StaticPoseId, StaticPoseSettings, Vec3 } from './types';
+
+const DEG = Math.PI / 180;
 
 export interface StaticPosePresetInfo {
   id: StaticPoseId;
@@ -37,6 +39,11 @@ export const STATIC_POSE_PRESETS: readonly StaticPosePresetInfo[] = [
     id: 'armSweep',
     label: 'Arm Sweep (0°–180°)',
     description: 'Legs straight down while left arm sweeps from straight down (0°) to overhead (180°)',
+  },
+  {
+    id: 'manualArms',
+    label: 'Manual Arms',
+    description: 'Independently pose left and right shoulders, upper arms, and elbows',
   },
   {
     id: 'strideLeft',
@@ -134,7 +141,13 @@ function evaluateAsymmetricExtremePose(
   for (const side of ['L', 'R'] as const) {
     const sign = side === 'L' ? 1 : -1;
     const pitch = side === 'L' ? cfg.shoulderPitchL : cfg.shoulderPitchR;
-    const elevRad = Math.max(0, -pitch);
+    const abduct = side === 'L' ? cfg.shoulderAbductL : cfg.shoulderAbductR;
+    // Scapular upward rotation must follow the actual 3D upper-arm elevation, not
+    // just sagittal flexion. The previous pitch-only value ignored coronal raises.
+    const localArmDir = normalize3(
+      rotateZ(rotateX([sign * 0.258, -0.966, 0], pitch), sign * abduct),
+    );
+    const elevRad = Math.acos(clamp(-localArmDir[1], -1, 1));
     const extRad = Math.max(0, pitch);
 
     const clavBase = transformTorso(`clavicle${side}`, 1.0);
@@ -209,8 +222,14 @@ function evaluateAsymmetricExtremePose(
     foreDir = normalize3(rotateY(rotateZ(rotateX(foreDir, shoulderPitch + elbowFlex), sign * abduct), cfg.thoraxYaw));
     const wrist = add3(elbow, scale3(foreDir, cache.forearmLen));
 
-    armFrontHints.set(`b_upperArm${side}`, normalize3(rotateY(rotateX([0, 0, 1], shoulderPitch), cfg.thoraxYaw)));
-    armFrontHints.set(`b_forearm${side}`, normalize3(rotateY(rotateX([0, 0, 1], shoulderPitch + elbowFlex), cfg.thoraxYaw)));
+    armFrontHints.set(
+      `b_upperArm${side}`,
+      normalize3(rotateY(rotateZ(rotateX([0, 0, 1], shoulderPitch), sign * abduct), cfg.thoraxYaw)),
+    );
+    armFrontHints.set(
+      `b_forearm${side}`,
+      normalize3(rotateY(rotateZ(rotateX([0, 0, 1], shoulderPitch + elbowFlex), sign * abduct), cfg.thoraxYaw)),
+    );
     outJoints.set(`elbow${side}`, elbow);
     outJoints.set(`wristCut${side}`, wrist);
   };
@@ -328,6 +347,19 @@ export function evaluateStaticPose(
       });
     case 'armSweep':
       return evaluateArmSweepPose(cache, settings.armDeg ?? 90);
+    case 'manualArms':
+      return evaluateAsymmetricExtremePose(cache, {
+        legsStraight: true,
+        legPhase: 0,
+        shoulderPitchL: -clamp(settings.armForwardLDeg ?? 0, -90, 90) * DEG,
+        elbowFlexL: -clamp(settings.elbowFlexLDeg ?? 0, 0, 140) * DEG,
+        shoulderAbductL: clamp(settings.armRaiseLDeg ?? 0, 0, 180) * DEG,
+        shoulderPitchR: -clamp(settings.armForwardRDeg ?? 0, -90, 90) * DEG,
+        elbowFlexR: -clamp(settings.elbowFlexRDeg ?? 0, 0, 140) * DEG,
+        shoulderAbductR: clamp(settings.armRaiseRDeg ?? 0, 0, 180) * DEG,
+        thoraxYaw: 0,
+        torsoForwardPitch: 0,
+      });
     case 'armReachBack':
       return evaluateAsymmetricExtremePose(cache, {
         legPhase: Math.PI,

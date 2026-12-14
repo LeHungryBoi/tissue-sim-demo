@@ -44,7 +44,7 @@
 - 常量：`DEFAULT_FAT_PHYSICS`（XPBD 默认 `{ softness: 1.4, damping: 0.9, coupling: 0.80 }`）、`DEFAULT_LEGACY_FAT_PHYSICS`（Legacy 默认 `{ bulge }`）。
 - 缓冲重置与 CPU 求解器：`resetFatSimBuffers(sim)`、`resetMuscleSimBuffers(sim)`、`createSelfCollisionContext()`、`updateSelfCollisionContext(...)`、`createLegacyFatSimBuffers(voxels)`。脂肪、肌肉、皮膚與筋膜的物理計算和網格形變統一在 CPU/WASM 路徑執行；GPU 僅用於 Three.js WebGL 渲染。
 - 数学工具：`clamp(value, min, max)`（底层比例插值另由引擎内部 `evalProgressBlend` 分段曲线支持）。
-- 动画系统与静态极值姿势检查：`ANIMATION_PRESETS`、`getAnimationMeta(animationId)`、`evaluateAnimationPose(cache, animationId, phase, active)`（支持 `static`、`run`、`walk`、`tripleSpinKick`、`aerialSplitJump`、`airSplitDescent`）及 `evaluateStaticPose(cache, settings)` / `STATIC_POSE_PRESETS`。
+- 动画系统与静态极值姿势检查：`ANIMATION_PRESETS`、`getAnimationMeta(animationId)`、`evaluateAnimationPose(cache, animationId, phase, active)`（支持 `static`、`run`、`walk`、`tripleSpinKick`、`aerialSplitJump`、`airSplitDescent`）及 `evaluateStaticPose(cache, settings)` / `STATIC_POSE_PRESETS`。`manualArms` 姿势可通过 `armRaiseLDeg` / `armRaiseRDeg`（0°垂放、90°水平、180°过顶）、`armForwardLDeg` / `armForwardRDeg`（负值后伸、正值前伸）及 `elbowFlexLDeg` / `elbowFlexRDeg` 独立控制左右手臂。
 - 领域类型：完整类型均从 `../anatomy` 导出（含 `EditMode`、`AnimationId`、`AnimationMeta`、`StaticPoseId`、`StaticPoseSettings`、`BodyWeightBreakdown`、`LayerVisibility`、`RunSettings`、`FatPhysicsSettings`、`PokeSettings`、`BrushSettings`、`CameraPreset`、`SkinInspectMode`、`MuscleDef`、`SkinBranch`、`UnifiedSkinMeshData`、`FasciaMeshData`、`FatVoxel`、`VoxelStats`、`SelfCollisionContext` 等）。
 
 ---

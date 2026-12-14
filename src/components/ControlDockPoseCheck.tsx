@@ -1,4 +1,5 @@
 import { RotateCcw, Sparkles } from 'lucide-react';
+import { ManualArmPoseControls } from './ManualArmPoseControls';
 import { STATIC_POSE_PRESETS, type LayerVisibility, type StaticPoseSettings } from '../anatomy';
 import type { ControlDockProps } from './ControlDock';
 
@@ -111,7 +112,7 @@ export function ControlDockPoseCheck(props: PoseCheckDockProps) {
           })}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className={staticPose.poseId === 'manualArms' ? 'hidden' : 'flex flex-wrap items-center gap-2'}>
           <label className="flex items-center gap-1.5 text-slate-200 whitespace-nowrap">
             <span>Arm</span>
             <input
@@ -194,6 +195,22 @@ export function ControlDockPoseCheck(props: PoseCheckDockProps) {
           </button>
         </div>
       </div>
+
+      {staticPose.poseId === 'manualArms' && (
+        <>
+          <ManualArmPoseControls staticPose={staticPose} onChange={setPose} />
+          <div className="flex justify-end">
+            <button
+              type="button"
+              onClick={onSettleStaticPose}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white/10 hover:bg-white/16 text-slate-100 transition-colors whitespace-nowrap shrink-0"
+            >
+              <Sparkles className="w-3 h-3" />
+              <span>Settle Tissue</span>
+            </button>
+          </div>
+        </>
+      )}
 
       {/* Row 2: Body Presets, Proportion Sliders & Reset */}
       <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/8">

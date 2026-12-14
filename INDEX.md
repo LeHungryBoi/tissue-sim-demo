@@ -31,7 +31,8 @@
 | **真皮膜拉伸与脂肪耦合** | `src/anatomy/skinStretchCoupling.ts` | `src/anatomy/skinDeformation.ts` | 2 环活跃邻域 Gauss-Seidel PBD 约束与应变牵引 |
 | **自碰撞代理与臀沟贴合** | `src/anatomy/selfCollision.ts` | `src/anatomy/gluteThighContact.ts` | 胶囊体碰撞、脂肪凹陷与姿态驱动臀沟/大腿根内侧贴合开合 |
 | **动画注册与姿态序列（独立单文件）** | `src/anatomy/animations/` | `src/anatomy/index.ts` | 含 `shoulderFlex.ts`（GIF 参考肩臂动作与 activation map）、`static.ts`、`run.ts`、`walk.ts`、跳跃/踢腿动作及公共数学助手 |
-| **极限静态姿势检查** | `src/anatomy/staticPoses.ts` | `src/components/ControlDockPoseCheck.tsx` | 举臂后伸、立正/抬腿外展、步态极值与手动相位评估 |
+| **静态姿势与手动肩臂 posing** | `src/anatomy/staticPoses.ts` | `src/components/ControlDockPoseCheck.tsx`, `src/components/ManualArmPoseControls.tsx` | 左右手臂独立侧举、前后伸与肘屈曲；肩胛／锁骨依照实际 3D 上臂抬升角更新 |
+| **肩臂动作参考 GIF** | `research/animations/arm/` | `research/animations/arm/README.md` | 原始逐帧全身动作与肩部裁切参考动画 |
 | **视口 3D 场景与光照材质** | `src/scene/viewportSceneSetup.ts` | `src/scene/index.ts` | Three.js WebGLRenderer、舞台、阴影与关节软骨材质 |
 | **视口零堆分配单帧步进** | `src/scene/viewportFrameStep.ts` | `src/scene/index.ts` | 帧率监控、步态/跳跃踢腿动画、肌肉发力、XPBD 求解与网格刷新 |
 | **相机操作与射线拾取** | `src/scene/blenderControls.ts` | `src/scene/viewportPointerController.ts` | Blender 风格操作、手柄拖拽与笔刷交互 |
@@ -85,7 +86,8 @@
 | `src/components/ControlBottomBar.tsx` | 176 | 🟢 合规 | 底部常驻工作模式与动画播放控制，侧栏滚动或折叠时保持可见 |
 | `src/components/ControlDockPreview.tsx` | 141 | 🟢 合规 | 脂肪组织物理求解器控制；动画播放和帧相位定位已移至底部常驻栏 |
 | `src/components/ControlDockSwing.tsx` | 546 | 🟡 临界 | 脂肪晃动强度热力图（Swing mm / Cap Pressure %）、16 项实时调参与悬停说明面板 |
-| `src/components/ControlDockPoseCheck.tsx` | 472 | 🟢 合规 | 静态极限姿势检查（举臂后伸、前伸后摆、步态极值）、组织稳定与图层显隐 |
+| `src/components/ControlDockPoseCheck.tsx` | ~480 | 🟢 合规 | 静态极限姿势检查、组织稳定与图层显隐；将手动手臂控制委派给独立组件 |
+| `src/components/ManualArmPoseControls.tsx` | ~120 | 🟢 合规 | 左右手臂独立侧举、前后伸与肘屈曲滑杆 |
 | `src/components/ControlDockArmature.tsx` | 64 | 🟢 合规 | 骨骼骨架尺度与关节编辑面板 |
 | `src/components/ControlDockMuscle.tsx` | 149 | 🟢 合规 | 肌肉截面椭圆半径、发力强度与单侧肌肉重置 |
 | `src/components/ControlDockSkin.tsx` | 122 | 🟢 合规 | 外皮截面环 4 向与对角 8 向半径编辑面板 |
@@ -189,7 +191,7 @@
 | `src/anatomy/animations/aerialSplitJump.ts` | ~100 | 🟢 合规 | 离地腾空 180° 一字马劈叉跳跃（`aerialSplitJump`） |
 | `src/anatomy/animations/airSplitDescent.ts` | ~105 | 🟢 合规 | 空中 180° 劈叉起手并随下落逐渐并拢双腿（`airSplitDescent`） |
 | `src/anatomy/runCycle.ts` | ~30 | 🟢 合规 | 向后兼容的动画模块重导出门面 |
-| `src/anatomy/staticPoses.ts` | ~385 | 🟢 合规 | 8 组独立静态极限姿势评估器（含 `legsDown`、`legLiftAbduct` 等） |
+| `src/anatomy/staticPoses.ts` | ~415 | 🟢 合规 | 9 组静态姿势评估器；手动双臂姿势驱动肩胛/锁骨节律及肢体朝向 |
 | `src/anatomy/legacyFatSolver.ts` | 199 | 🟢 合规 | *历史遗留* Legacy 弹性求解器（保留用于对照页） |
 | `src/anatomy/legacySoftBody.ts` | 265 | 🟢 合规 | *历史遗留* Legacy 软体模拟调度（保留用于对照页） |
 | `src/anatomy/anatomy.invariants.test.ts` | 34 | 🟢 合规 | **核心物理不变量漂移测试**（`npm test` 入口，当前已按用户要求跳过体重漂移校验） |

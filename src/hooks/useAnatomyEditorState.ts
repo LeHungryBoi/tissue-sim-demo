@@ -103,6 +103,12 @@ export function useAnatomyEditorState() {
     poseId: urlDefaults.poseId,
     phase: urlDefaults.phase,
     armDeg: urlDefaults.armDeg,
+    armRaiseLDeg: urlDefaults.armRaiseLDeg,
+    armRaiseRDeg: urlDefaults.armRaiseRDeg,
+    armForwardLDeg: urlDefaults.armForwardLDeg,
+    armForwardRDeg: urlDefaults.armForwardRDeg,
+    elbowFlexLDeg: urlDefaults.elbowFlexLDeg,
+    elbowFlexRDeg: urlDefaults.elbowFlexRDeg,
   });
   const [fatPhysics, setFatPhysics] = useState<FatPhysicsSettings>({ ...DEFAULT_FAT_PHYSICS });
   const [fatSolver, setFatSolver] = useState<FatSolverMode>('xpbd');

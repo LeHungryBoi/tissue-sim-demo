@@ -31,6 +31,7 @@ export type StaticPoseId =
   | 'armUpBack'
   | 'legsDown'
   | 'armSweep'
+  | 'manualArms'
   | 'strideLeft'
   | 'strideRight'
   | 'armReachBack'
@@ -42,6 +43,15 @@ export interface StaticPoseSettings {
   phase: number;
   /** Arm elevation angle in degrees (0 = straight down .. 180 = straight up overhead) for armSweep */
   armDeg?: number;
+  /** Manual lateral arm elevation (0 = down, 90 = horizontal, 180 = overhead). */
+  armRaiseLDeg?: number;
+  armRaiseRDeg?: number;
+  /** Manual sagittal shoulder angle (positive = forward, negative = backward). */
+  armForwardLDeg?: number;
+  armForwardRDeg?: number;
+  /** Manual elbow flexion (0 = straight, positive = bent). */
+  elbowFlexLDeg?: number;
+  elbowFlexRDeg?: number;
 }
 
 export type WheelTarget = 'depth' | 'radius' | 'falloff' | 'stiffness' | 'strength';

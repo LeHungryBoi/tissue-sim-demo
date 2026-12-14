@@ -26,6 +26,12 @@ export interface EditorUrlDefaults {
   poseId: StaticPoseId;
   phase: number;
   armDeg: number;
+  armRaiseLDeg: number;
+  armRaiseRDeg: number;
+  armForwardLDeg: number;
+  armForwardRDeg: number;
+  elbowFlexLDeg: number;
+  elbowFlexRDeg: number;
   animationId: AnimationId;
   speed: number | null;
   playing: boolean;
@@ -54,6 +60,7 @@ const VALID_POSES = new Set<StaticPoseId>([
   'armUpBack',
   'legsDown',
   'armSweep',
+  'manualArms',
   'strideLeft',
   'strideRight',
   'armReachBack',
@@ -83,6 +90,12 @@ export function parseEditorUrlDefaults(): EditorUrlDefaults {
       poseId: 'armUpBack',
       phase: 0,
       armDeg: 90,
+      armRaiseLDeg: 0,
+      armRaiseRDeg: 0,
+      armForwardLDeg: 0,
+      armForwardRDeg: 0,
+      elbowFlexLDeg: 0,
+      elbowFlexRDeg: 0,
       animationId: 'run',
       speed: null,
       playing: true,
@@ -138,6 +151,12 @@ export function parseEditorUrlDefaults(): EditorUrlDefaults {
     poseId: poseParam && VALID_POSES.has(poseParam) ? poseParam : 'armUpBack',
     phase: num('phase', 0, 0, Math.PI * 2),
     armDeg: num('armDeg', 90, 0, 180),
+    armRaiseLDeg: num('armRaiseL', 0, 0, 180),
+    armRaiseRDeg: num('armRaiseR', 0, 0, 180),
+    armForwardLDeg: num('armForwardL', 0, -90, 90),
+    armForwardRDeg: num('armForwardR', 0, -90, 90),
+    elbowFlexLDeg: num('elbowFlexL', 0, 0, 140),
+    elbowFlexRDeg: num('elbowFlexR', 0, 0, 140),
     animationId: animParam && VALID_ANIMATION_IDS.has(animParam) ? animParam : 'run',
     speed: optNum('speed', 0, 2.5),
     playing: runParam === null ? true : runParam === '1' || runParam === 'true',
@@ -163,6 +182,12 @@ export interface EditorBridgeApi {
     mode?: EditMode;
     poseId?: StaticPoseId;
     armDeg?: number;
+    armRaiseLDeg?: number;
+    armRaiseRDeg?: number;
+    armForwardLDeg?: number;
+    armForwardRDeg?: number;
+    elbowFlexLDeg?: number;
+    elbowFlexRDeg?: number;
     animationId?: AnimationId;
     speed?: number;
     running?: boolean;
@@ -307,12 +332,24 @@ export function useEditorTestBridge(params: {
         if (
           opts.poseId !== undefined ||
           opts.phase !== undefined ||
-          opts.armDeg !== undefined
+          opts.armDeg !== undefined ||
+          opts.armRaiseLDeg !== undefined ||
+          opts.armRaiseRDeg !== undefined ||
+          opts.armForwardLDeg !== undefined ||
+          opts.armForwardRDeg !== undefined ||
+          opts.elbowFlexLDeg !== undefined ||
+          opts.elbowFlexRDeg !== undefined
         ) {
           cur.handlers.onUpdateStaticPose({
             ...(opts.poseId !== undefined ? { poseId: opts.poseId } : {}),
             ...(opts.phase !== undefined ? { phase: opts.phase } : {}),
             ...(opts.armDeg !== undefined ? { armDeg: opts.armDeg } : {}),
+            ...(opts.armRaiseLDeg !== undefined ? { armRaiseLDeg: opts.armRaiseLDeg } : {}),
+            ...(opts.armRaiseRDeg !== undefined ? { armRaiseRDeg: opts.armRaiseRDeg } : {}),
+            ...(opts.armForwardLDeg !== undefined ? { armForwardLDeg: opts.armForwardLDeg } : {}),
+            ...(opts.armForwardRDeg !== undefined ? { armForwardRDeg: opts.armForwardRDeg } : {}),
+            ...(opts.elbowFlexLDeg !== undefined ? { elbowFlexLDeg: opts.elbowFlexLDeg } : {}),
+            ...(opts.elbowFlexRDeg !== undefined ? { elbowFlexRDeg: opts.elbowFlexRDeg } : {}),
           });
         }
         if (opts.bodyFat !== undefined) cur.handlers.onChangeBodyFat(opts.bodyFat);
