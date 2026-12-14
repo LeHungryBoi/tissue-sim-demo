@@ -34,6 +34,8 @@ export interface MuscleSimBuffers {
   stretchRatios: Float32Array;
   /** Volume-conserving radial contraction bulge (+ on shortening, - on stretch) */
   contractionBulges: Float32Array;
+  /** Per-frame [0..1] neural recruitment signal supplied by the animation/controller. */
+  activationLevels: Float32Array;
   /** World-space damped inertial muscle belly lag displacement (3 * M) */
   bellyLag: Float32Array;
   /** World-space muscle belly velocity (3 * M) */
@@ -205,6 +207,7 @@ export function createMuscleSimBuffers(
     currentLengths,
     stretchRatios,
     contractionBulges: new Float32Array(mCount),
+    activationLevels: new Float32Array(mCount),
     bellyLag: new Float32Array(mCount * 3),
     bellyVel: new Float32Array(mCount * 3),
     prevCenters,
@@ -225,6 +228,7 @@ export function resetMuscleSimBuffers(sim: MuscleSimBuffers): void {
   sim.stretchRatios.fill(1);
   sim.currentLengths.set(sim.restLengths);
   sim.contractionBulges.fill(0);
+  sim.activationLevels.fill(0);
   sim.bellyLag.fill(0);
   sim.bellyVel.fill(0);
   sim.prevVel.fill(0);
@@ -289,6 +293,7 @@ export function stepMuscleSimulation(
     currentLengths,
     stretchRatios,
     contractionBulges,
+    activationLevels,
     boneWrapPush,
     prevCenters,
     prevVel,
@@ -333,9 +338,13 @@ export function stepMuscleSimulation(
     const activeFlexBoost = isActiveShortening
       ? 0.055 * clamp((1.0 - ratio) / 0.08, 0, 1)
       : 0;
+    const activation = clamp(activationLevels[i], 0, 1);
+    const activationBulge = activation * (
+      0.052 + 0.045 * clamp((1.0 - ratio) / 0.10, 0, 1)
+    );
     const postureTone = running && (f & FLAG_MOVER) !== 0 ? 0.032 : 0;
     const targetBulge = clamp(
-      Math.pow(ratio, poissonExp) - 1.0 + activeFlexBoost + concentricImpulse + postureTone,
+      Math.pow(ratio, poissonExp) - 1.0 + activeFlexBoost + activationBulge + concentricImpulse + postureTone,
       -0.14,
       0.34,
     );

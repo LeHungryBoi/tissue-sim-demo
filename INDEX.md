@@ -20,7 +20,7 @@
 | **单帧物理步进调度** | `src/anatomy/softBody.ts` | `src/anatomy/webgpuSoftBody.ts` | CPU 软体步进、自碰撞代理与物理上下文维护 |
 | **皮下珠光筋膜鞘与刚度场** | `src/anatomy/fascia.ts` | `src/anatomy/fasciaTracts.ts` | 基于包络外皮内缩生成的筋膜网格、双向层级钳制 |
 | **肌肉几何生成与截面** | `src/anatomy/muscleGeometry.ts` | `src/anatomy/muscles.ts` | 3~4 站点的截面椭圆放样网格构建 |
-| **肌肉主动收缩与物理形变** | `src/anatomy/musclePhysics.ts` | `src/anatomy/muscleDeformation.ts` | 骨骼驱动双四元数形变、向心收缩膨起与骨科推斥 |
+| **肌肉 recruitment / 主动形变** | `src/anatomy/animations/shoulderFlex.ts`, `src/anatomy/musclePhysics.ts` | `src/anatomy/webgpuMuscleShader.ts`, `src/scene/viewportFrameStep.ts` | GIF 相位驱动逐肌肉 activation；CPU/WebGPU 共用 activation buffer，叠加肌腹张力与膨起。现阶段骨骼仍为运动学目标姿态，未实现肌肉力矩驱动关节 |
 | **肌肉参数预设与骨骼关联** | `src/anatomy/muscles.ts` | `musclePresetsUpper/Lower/Arm.ts` | 219 块肌肉预设参数、质心与 4 向截面半径 |
 | **骨骼拓扑与比例混合曲线** | `src/anatomy/skeleton.ts` | `src/anatomy/math.ts` | 20 关节/19 骨骼、C1 平滑 `evalProgressBlend` 曲线 |
 | **骨科 SDF 与内脏空腔排空** | `src/anatomy/osteologySdf.ts` | `src/scene/osteologyBuilders.ts` | 胸廓、骨盆、肩胛骨、股骨髁/胫骨平台骨科 SDF |
@@ -30,7 +30,7 @@
 | **蒙皮 5 分区权重与体素绑定** | `src/anatomy/skinMeshVertexBindings.ts` | `src/anatomy/skinZoneRules.ts` | 躯干/双臂/双腿隔离绑定、48 轮扩散与 C0 软阈值 |
 | **真皮膜拉伸与脂肪耦合** | `src/anatomy/skinStretchCoupling.ts` | `src/anatomy/skinDeformation.ts` | 2 环活跃邻域 Gauss-Seidel PBD 约束与应变牵引 |
 | **自碰撞代理与臀沟贴合** | `src/anatomy/selfCollision.ts` | `src/anatomy/gluteThighContact.ts` | 胶囊体碰撞、脂肪凹陷与姿态驱动臀沟/大腿根内侧贴合开合 |
-| **动画注册与姿态序列（独立单文件）** | `src/anatomy/animations/` | `src/anatomy/index.ts` | 含 `static.ts`、`run.ts`、`walk.ts`、`tripleSpinKick.ts`、`aerialSplitJump.ts`、`airSplitDescent.ts` 及公共数学助手 |
+| **动画注册与姿态序列（独立单文件）** | `src/anatomy/animations/` | `src/anatomy/index.ts` | 含 `shoulderFlex.ts`（GIF 参考肩臂动作与 activation map）、`static.ts`、`run.ts`、`walk.ts`、跳跃/踢腿动作及公共数学助手 |
 | **极限静态姿势检查** | `src/anatomy/staticPoses.ts` | `src/components/ControlDockPoseCheck.tsx` | 举臂后伸、立正/抬腿外展、步态极值与手动相位评估 |
 | **视口 3D 场景与光照材质** | `src/scene/viewportSceneSetup.ts` | `src/scene/index.ts` | Three.js WebGLRenderer、舞台、阴影与关节软骨材质 |
 | **视口零堆分配单帧步进** | `src/scene/viewportFrameStep.ts` | `src/scene/index.ts` | 帧率监控、步态/跳跃踢腿动画、肌肉发力、XPBD 求解与网格刷新 |
@@ -51,28 +51,28 @@
 
 | 路径 | 行数 | 状态 | 职责描述 |
 |---|---|---|---|
-| `index.html` | 27 | 🟢 合规 | 主解剖编辑器 Web 入口，挂载 `src/main.tsx` |
-| `run.html` | 27 | 🟢 合规 | 奔跑动态模拟 Web 入口，挂载 `src/run.tsx` |
-| `visual.html` | 27 | 🟢 合规 | 单视口几何诊断与快速截图台 Web 入口，挂载 `src/visual.tsx` |
-| `compare.html` | 27 | 🟢 合规 | 双视口 A/B 求解器与外皮分辨率对比台 Web 入口，挂载 `src/compare.tsx` |
+| `index.html` | 22 | 🟢 合规 | 主解剖编辑器 Web 入口，挂载 `src/main.tsx` |
+| `run.html` | 18 | 🟢 合规 | 奔跑动态模拟 Web 入口，挂载 `src/run.tsx` |
+| `visual.html` | 13 | 🟢 合规 | 单视口几何诊断与快速截图台 Web 入口，挂载 `src/visual.tsx` |
+| `compare.html` | 18 | 🟢 合规 | 双视口 A/B 求解器与外皮分辨率对比台 Web 入口，挂载 `src/compare.tsx` |
 | `src/main.tsx` | 5 | 🟢 合规 | `index.html` 的 React 挂载点，渲染 `App.tsx` |
 | `src/run.tsx` | 5 | 🟢 合规 | `run.html` 的 React 挂载点，渲染 `RunnerApp.tsx` |
 | `src/visual.tsx` | 10 | 🟢 合规 | `visual.html` 的 React 挂载点，渲染 `VisualTestApp.tsx` |
 | `src/compare.tsx` | 11 | 🟢 合规 | `compare.html` 的 React 挂载点，渲染 `ComparisonTestApp.tsx` |
 | `src/App.tsx` | 6 | 🟢 合规 | 主编辑器应用容器，注入 `editor` 视口模式 |
 | `src/RunnerApp.tsx` | 6 | 🟢 合规 | 奔跑应用容器，注入 `runner` 视口模式 |
-| `src/AppCore.tsx` | 214 | 🟢 合规 | 共享核心应用外壳，组装 TopBar、Viewport3D 与 ControlDock |
+| `src/AppCore.tsx` | 229 | 🟢 合规 | 共享核心应用外壳，组装 TopBar、Viewport3D 与 ControlDock |
 | `src/VisualTestApp.tsx` | 304 | 🟢 合规 | 视觉几何诊断台主界面，处理 URL 参数、相机预设与多图层检视 |
 | `src/ComparisonTestApp.tsx` | 489 | 🟢 合规 | 双视口对比台主界面，驱动左右独立求解器与参数面板 |
 | `src/ComparisonTestApp.css` | 312 | 🟢 合规 | 对比页双视口分栏与控制样式 |
-| `src/index.css` | 68 | 🟢 合规 | 全局 Tailwind CSS 引入与基础样式 |
+| `src/index.css` | 77 | 🟢 合规 | 全局 Tailwind CSS 引入与基础样式 |
 
 ### 2.2 状态管理与浏览器测试桥 (`src/hooks/`)
 
 | 路径 | 行数 | 状态 | 职责描述 |
 |---|---|---|---|
-| `src/hooks/useAnatomyEditorState.ts` | 546 | 🟡 临界 | 编辑器全局状态中枢：体型比例、截面环编辑、静态极限姿势与防抖重建 |
-| `src/hooks/useEditorTestBridge.ts` | 360 | 🟢 合规 | 主编辑器测试桥，暴露 `window.__somaEditor`（含 15 组局部特写镜头） |
+| `src/hooks/useAnatomyEditorState.ts` | 603 | 🟡 临界 | 编辑器全局状态中枢：体型比例、截面环编辑、静态极限姿势与防抖重建 |
+| `src/hooks/useEditorTestBridge.ts` | 400 | 🟢 合规 | 主编辑器测试桥，暴露 `window.__somaEditor`（含 15 组局部特写镜头） |
 | `src/hooks/useVisualTestBridge.ts` | 377 | 🟢 合规 | 视觉诊断台测试桥，暴露 `window.__somaVisual`，支持无刷新批次切参 |
 | `src/hooks/useGlobalEditorHotkeys.ts` | 50 | 🟢 合规 | 全局快捷键监听（空格暂停/播放、数字键快速切换面板等） |
 
@@ -81,8 +81,9 @@
 | 路径 | 行数 | 状态 | 职责描述 |
 |---|---|---|---|
 | `src/components/TopBar.tsx` | 132 | 🟢 合规 | 顶部导航栏，展示标题、预设体型切换与全局状态 |
-| `src/components/ControlDock.tsx` | 364 | 🟢 合规 | 底部可折叠控制坞容器，调度 8 组独立标签页面板 |
-| `src/components/ControlDockPreview.tsx` | 405 | 🟢 合规 | 快速体型预设（0%、150%/180%、190%/80%）、动画选择（含 `Static Pose`）与帧相位滑条定位 |
+| `src/components/ControlDock.tsx` | 486 | 🟢 合规 | 左右双侧控制面板：左侧体型/显示/相机，右侧 activation map 与 8 个工具分区；单滚动容器避免嵌套滚动 |
+| `src/components/ControlBottomBar.tsx` | 176 | 🟢 合规 | 底部常驻工作模式与动画播放控制，侧栏滚动或折叠时保持可见 |
+| `src/components/ControlDockPreview.tsx` | 141 | 🟢 合规 | 脂肪组织物理求解器控制；动画播放和帧相位定位已移至底部常驻栏 |
 | `src/components/ControlDockSwing.tsx` | 546 | 🟡 临界 | 脂肪晃动强度热力图（Swing mm / Cap Pressure %）、16 项实时调参与悬停说明面板 |
 | `src/components/ControlDockPoseCheck.tsx` | 472 | 🟢 合规 | 静态极限姿势检查（举臂后伸、前伸后摆、步态极值）、组织稳定与图层显隐 |
 | `src/components/ControlDockArmature.tsx` | 64 | 🟢 合规 | 骨骼骨架尺度与关节编辑面板 |
@@ -90,12 +91,12 @@
 | `src/components/ControlDockSkin.tsx` | 122 | 🟢 合规 | 外皮截面环 4 向与对角 8 向半径编辑面板 |
 | `src/components/ControlDockPaint.tsx` | 212 | 🟢 合规 | 皮下脂肪球形刚度笔刷设置面板（半径、刚度强度、极性增减） |
 | `src/components/ControlDockInspect.tsx` | 262 | 🟢 合规 | 蒙皮骨骼权重热力图着色与选中骨骼检视面板 |
-| `src/components/Viewport3D.tsx` | 119 | 🟢 合规 | 主 React 3D 视口容器，封装 Three.js 挂载与事件代理 |
-| `src/components/RunnerViewport3D.tsx` | 72 | 🟢 合规 | 奔跑场景专用 3D 视口容器，配置奔跑相机控制器 |
-| `src/components/useViewportSceneMount.ts` | 224 | 🟢 合规 | 视口挂载生命周期 hook，初始化 Three.js 场景并绑定动画帧循环 |
-| `src/components/useViewportSyncEffects.ts` | 139 | 🟢 合规 | 监听 props 变化并同步图层显隐、材质与参数至 Three.js 运行时 |
+| `src/components/Viewport3D.tsx` | 120 | 🟢 合规 | 主 React 3D 视口容器，封装 Three.js 挂载与事件代理 |
+| `src/components/RunnerViewport3D.tsx` | 89 | 🟢 合规 | 奔跑场景专用 3D 视口容器，配置奔跑相机控制器 |
+| `src/components/useViewportSceneMount.ts` | 229 | 🟢 合规 | 视口挂载生命周期 hook，初始化 Three.js 场景并绑定动画帧循环 |
+| `src/components/useViewportSyncEffects.ts` | 196 | 🟢 合规 | 监听 props 变化并同步图层显隐、材质与参数至 Three.js 运行时 |
 | `src/components/viewportRuntimeTypes.ts` | 126 | 🟢 合规 | 视口内部运行时状态接口与共享引用类型（含 WebGPU 统一管线状态） |
-| `src/components/viewportTypes.ts` | 108 | 🟢 合规 | 视口公共属性接口定义（`Viewport3DProps` 等） |
+| `src/components/viewportTypes.ts` | 115 | 🟢 合规 | 视口公共属性接口定义（`Viewport3DProps` 等） |
 | `src/components/viewportSimLifecycle.ts` | 90 | 🟢 合规 | 模拟缓冲重置与 WebGPU 管线生命周期助手 |
 | `src/components/viewportInteractionHelpers.ts` | 66 | 🟢 合规 | 视口指针交互与笔刷命中辅助函数 |
 | `src/components/viewportInspectHelpers.ts` | 103 | 🟢 合规 | 顶点权重检视与提示框数据映射辅助函数 |
@@ -107,13 +108,13 @@
 |---|---|---|---|
 | `src/scene/index.ts` | 26 | 🟢 合规 | **场景公共门面**：统一向外暴露场景构造、单帧步进、手柄与控制器 |
 | `src/scene/viewportSceneSetup.ts` | 483 | 🟢 合规 | Three.js 渲染器、主灯光、阴影、地台网格、透明软骨材质与初始场景 |
-| `src/scene/viewportFrameStep.ts` | 509 | 🟡 临界 | 零堆分配单帧步进主循环：WebGPU 全管线步进与 CPU 自动回退、网格就地写回 |
-| `src/scene/viewportPointerController.ts` | 339 | 🟢 合规 | 指针拾取、射线投射、手柄拖拽与笔刷交互控制器 |
+| `src/scene/viewportFrameStep.ts` | 602 | 🟡 临界 | 单帧步进主循环：动画姿态与 activation、WebGPU 全管线/CPU 回退、组织求解及网格写回 |
+| `src/scene/viewportPointerController.ts` | 342 | 🟢 合规 | 指针拾取、射线投射、手柄拖拽与笔刷交互控制器 |
 | `src/scene/viewportHandles.ts` | 187 | 🟢 合规 | 关节、肌肉站位与截面环 3D 拖拽手柄及笔刷 gizmo 构建与同步 |
-| `src/scene/viewportLayerSync.ts` | 522 | 🟡 临界 | 骨架、肌肉、外皮、筋膜、体素网格的图层按需增量重建与材质同步 |
+| `src/scene/viewportLayerSync.ts` | 544 | 🟡 临界 | 骨架、肌肉、外皮、筋膜、体素网格的图层按需增量重建与材质同步 |
 | `src/scene/armatureGeometry.ts` | 544 | 🟡 临界 | 骨架骨骼解剖 3D 网格生成（含内外侧髁、胫骨平台、髌骨、半月板与软骨帽） |
 | `src/scene/osteologyBuilders.ts` | 298 | 🟢 合规 | 骨科专用辅助网格构建器（髌骨盾、关节腔软骨层） |
-| `src/scene/syncArmatureRuntime.ts` | 122 | 🟢 合规 | 骨骼姿态变换矩阵写回 Three.js 骨架运行时网格 |
+| `src/scene/syncArmatureRuntime.ts` | 128 | 🟢 合规 | 骨骼姿态变换矩阵写回 Three.js 骨架运行时网格 |
 | `src/scene/blenderControls.ts` | 392 | 🟢 合规 | Blender 风格轨道平移/旋转/缩放相机控制器 |
 | `src/scene/RunnerViewportControls.ts` | 372 | 🟢 合规 | 奔跑场景跟随相机控制器，平滑跟踪奔跑角色中心 |
 | `src/scene/touchNavigation.ts` | 258 | 🟢 合规 | 移动端多指触控手势导航（双指缩放/平移） |
@@ -125,61 +126,62 @@
 
 | 路径 | 行数 | 状态 | 职责描述 |
 |---|---|---|---|
-| `src/anatomy/index.ts` | 115 | 🟢 合规 | **领域公共门面**：统一向外暴露类型、装配函数、WebGPU 管线、求解器参数与常量 |
-| `src/anatomy/types.ts` | 325 | 🟢 合规 | 核心领域类型定义（关节、骨骼、肌肉、截面环、体素、设置接口） |
-| `src/anatomy/math.ts` | 241 | 🟢 合规 | 向量/四元数数学、`evalProgressBlend` C1 平滑多段插值曲线 |
+| `src/anatomy/index.ts` | 144 | 🟢 合规 | **领域公共门面**：统一向外暴露类型、装配函数、WebGPU 管线、求解器参数与常量 |
+| `src/anatomy/types.ts` | 328 | 🟢 合规 | 核心领域类型定义（关节、骨骼、肌肉、截面环、体素、设置接口） |
+| `src/anatomy/math.ts` | 349 | 🟢 合规 | 向量/四元数数学、`evalProgressBlend` C1 平滑多段插值曲线 |
 | `src/anatomy/anatomyBuilder.ts` | 259 | 🟢 合规 | 解剖装配管线：调度骨架、肌肉、外皮、体素与筋膜整体构建 |
 | `src/anatomy/bindPose.ts` | 273 | 🟢 合规 | 45° 上肢 / ~19° 下肢 A-pose 规范绑定姿态变换，统一静态生成坐标系 |
 | `src/anatomy/bodyWeight.ts` | 169 | 🟢 合规 | 基于骨骼/肌肉/脂肪网格几何的真实体成分重量积分计算 |
-| `src/anatomy/skeleton.ts` | 418 | 🟢 合规 | 20 关节 / 19 骨骼生成，骨盆/胸廓/四肢比例尺度计算 |
-| `src/anatomy/osteologySdf.ts` | 372 | 🟢 合规 | 胸廓/骨盆/肩胛/膝关节骨科 SDF 代理与胸腹空腔排空 |
-| `src/anatomy/muscles.ts` | 526 | 🟡 临界 | 219 块肌肉定义、骨骼锚定、镜像对称与截面质心查找 |
+| `src/anatomy/skeleton.ts` | 423 | 🟢 合规 | 20 关节 / 19 骨骼生成，骨盆/胸廓/四肢比例尺度计算 |
+| `src/anatomy/osteologySdf.ts` | 692 | 🟢 合规 | 胸廓/骨盆/肩胛/膝关节骨科 SDF 代理与胸腹空腔排空 |
+| `src/anatomy/muscles.ts` | 603 | 🟡 临界 | 219 块肌肉定义、骨骼锚定、镜像对称与截面质心查找 |
 | `src/anatomy/musclePresets.ts` | 30 | 🟢 合规 | 肌肉预设汇总入口与加载工具 |
 | `src/anatomy/musclePresetsUpper.ts` | 339 | 🟢 合规 | 上半身肌肉截面预设（胸大肌、背阔肌、斜方肌、三角肌等） |
 | `src/anatomy/musclePresetsLower.ts` | 349 | 🟢 合规 | 下半身肌肉截面预设（股四头肌、臀大肌、小腿三头肌等） |
 | `src/anatomy/musclePresetsArm.ts` | 192 | 🟢 合规 | 手臂与前臂肌群截面预设（肱二头肌、肱三头肌等） |
 | `src/anatomy/musclePresetHelpers.ts` | 73 | 🟢 合规 | 肌肉截面预设计算与比例插值辅助函数 |
-| `src/anatomy/muscleGeometry.ts` | 330 | 🟢 合规 | 肌肉 3D 截面放样网格几何生成 |
-| `src/anatomy/musclePhysics.ts` | 482 | 🟢 合规 | 双四元数蒙皮（DQS）、主动向心收缩发力与骨科推斥动力学（推斥 3 帧步幅缓存） |
-| `src/anatomy/muscleDeformation.ts` | 479 | 🟢 合规 | 肌肉网格顶点与法线形变（共享 8MB WASM 池 + 零分配 subarray 视图，含 JS 回退） |
+| `src/anatomy/muscleGeometry.ts` | 327 | 🟢 合规 | 肌肉 3D 截面放样网格几何生成 |
+| `src/anatomy/musclePhysics.ts` | 477 | 🟢 合规 | 双四元数蒙皮（DQS）、逐肌肉 activation buffer、主动膨起与骨科推斥动力学（推斥 3 帧步幅缓存） |
+| `src/anatomy/muscleDeformation.ts` | 485 | 🟢 合规 | 肌肉网格顶点与法线形变（共享 8MB WASM 池 + 零分配 subarray 视图，含 JS 回退） |
 | `src/anatomy/muscleSdf.ts` | 253 | 🟢 合规 | 肌肉椭圆体梯度归一化 SDF 场求值器（消除扁平肌侧向膨胀与外皮间隙尖刺） |
 | `src/anatomy/muscleAxialParam.ts` | 49 | 🟢 合规 | 肌肉沿长轴方向参数化插值工具 |
-| `src/anatomy/fascia.ts` | 655 | 🟡 临界 | 珠光皮下筋膜网格生成、水密流形内缩与精简自碰撞/拉伸舒缓 |
+| `src/anatomy/fascia.ts` | 656 | 🟡 临界 | 珠光皮下筋膜网格生成、水密流形内缩与精简自碰撞/拉伸舒缓 |
 | `src/anatomy/fasciaTracts.ts` | 152 | 🟢 合规 | 筋膜束、骨筋膜室刚度场及肌肉/外皮双向钳制规则 |
-| `src/anatomy/skin.ts` | 210 | 🟢 合规 | 皮肤截面控制环初始化与节点拖拽应用 |
+| `src/anatomy/skin.ts` | 207 | 🟢 合规 | 皮肤截面控制环初始化与节点拖拽应用 |
 | `src/anatomy/skinPresets.ts` | 640 | 🟡 临界 | 各体型外皮截面预设参数（11 躯干环、9 臂环含 `lowerUpperArm`/`brachioradialis`、9 腿环含 `subGlute`） |
 | `src/anatomy/skinMorphTargets.ts` | 348 | 🟢 合规 | `[0%, 10%, 100%, 150%, 200%]` 多节点皮肤笼形变（center / 4 向 radii / 8 向 diagDelta + 100% 协同） |
 | `src/anatomy/skinEnvelopeMounds.ts` | 289 | 🟢 合规 | 多节点胸大肌、臀部与腹壁包络隆起及褶皱参数曲线 |
 | `src/anatomy/skinTorsoSlice.ts` | 209 | 🟢 合规 | 躯干单调切片表、8 向 `diagRadii` SDF 求值与泪滴形颊部隆起 SDF |
-| `src/anatomy/skinEnvelope.ts` | 1119 | 🟡 临界 | 连续外皮包络、平滑肌肉间隙融合、乳房/胸下皱襞分离、双臀/腿根防粘连、腹部下垂脂垫 |
+| `src/anatomy/skinEnvelope.ts` | 1184 | 🟡 临界 | 连续外皮包络、平滑肌肉间隙融合、乳房/胸下皱襞分离、双臀/腿根防粘连、腹部下垂脂垫 |
 | `src/anatomy/surfaceNets.ts` | 450 | 🟢 合规 | 双线性 Surface Nets 算法，从 3D 标量场抽取平滑等值面网格 |
 | `src/anatomy/skinMesh.ts` | 97 | 🟢 合规 | 最终水密人体外皮网格装配与法线平滑 |
-| `src/anatomy/skinMeshVertexBindings.ts` | 557 | 🟡 临界 | 5 区隔严格隔离的骨骼蒙皮权重绑定，48 轮区隔内 Laplacian 扩散 |
+| `src/anatomy/skinMeshVertexBindings.ts` | 558 | 🟡 临界 | 5 区隔严格隔离的骨骼蒙皮权重绑定，48 轮区隔内 Laplacian 扩散 |
 | `src/anatomy/skinZoneRules.ts` | 302 | 🟢 合规 | 5 个独立解剖区隔规则（躯干/双臂/双腿）、关节环带与腋下衰减 |
 | `src/anatomy/skinBindingSmoothing.ts` | 198 | 🟢 合规 | 区隔内顶点权重平滑与 C0 软阈值（第 5 权重剔除）修剪 |
 | `src/anatomy/skinVoxelBinding.ts` | 160 | 🟢 合规 | 皮肤网格顶点与皮下脂肪体素的双向索引绑定 |
 | `src/anatomy/skinWeightInspect.ts` | 304 | 🟢 合规 | 顶点骨骼权重热力图着色计算与骨骼标签格式化 |
-| `src/anatomy/skinSwingHeatmap.ts` | 647 | 🟡 临界 | 脂肪晃动实时调参解析、4 组手感预设、方向说明文档与零分配顶点热力图 LUT |
+| `src/anatomy/skinSwingHeatmap.ts` | 646 | 🟡 临界 | 脂肪晃动实时调参解析、4 组手感预设、方向说明文档与零分配顶点热力图 LUT |
 | `src/anatomy/skinSdf.ts` | 344 | 🟢 合规 | 外皮 SDF 场求值器与截面环距离场映射 |
 | `src/anatomy/meshSdf.ts` | 367 | 🟢 合规 | 任意三角网格的三维带符号距离场（SDF）计算器 |
-| `src/anatomy/skinStretchCoupling.ts` | 1114 | 🟡 临界 | 活跃边压缩 Gauss-Seidel PBD 真皮膜拉伸约束与 2 帧步幅皮肤-脂肪应变牵引 |
-| `src/anatomy/skinDeformation.ts` | 111 | 🟢 合规 | 外皮网格顶点形变调度（前/后各 6 轮拉伸、4 轮折痕松弛、自碰撞与法线） |
+| `src/anatomy/skinStretchCoupling.ts` | 1457 | 🟡 临界 | 活跃边压缩 Gauss-Seidel PBD 真皮膜拉伸约束与 2 帧步幅皮肤-脂肪应变牵引 |
+| `src/anatomy/skinDeformation.ts` | 118 | 🟢 合规 | 外皮网格顶点形变调度（前/后各 6 轮拉伸、4 轮折痕松弛、自碰撞与法线） |
 | `src/anatomy/voxelizer.ts` | 479 | 🟢 合规 | 空间体素网格生成、脂肪体素采样、体素统计与球形刚度笔刷 |
 | `src/anatomy/fatDistribution.ts` | 358 | 🟢 合规 | 皮下脂肪厚度场分布、粘连线定义与体型厚度系数映射 |
-| `src/anatomy/softBody.ts` | 736 | 🟡 临界 | 软组织模拟主调度器、自碰撞上下文维护与渐进软膝上限后处理 |
-| `src/anatomy/xpbdFatSolver.ts` | 947 | 🟡 临界 | XPBD 软体物理求解器（24B 边/40B 四面体紧致布局、正向耦合刚度、3 轮 Jacobi） |
+| `src/anatomy/softBody.ts` | 745 | 🟡 临界 | 软组织模拟主调度器、自碰撞上下文维护与渐进软膝上限后处理 |
+| `src/anatomy/xpbdFatSolver.ts` | 1075 | 🟡 临界 | XPBD 软体物理求解器（24B 边/40B 四面体紧致布局、正向耦合刚度、3 轮 Jacobi） |
 | `src/anatomy/softBodyTopology.ts` | 307 | 🟢 合规 | 软组织 `CUBE2` 晶格拓扑（2 中心四面体/体素立方体）与边约束构建 |
-| `src/anatomy/wasmEmit.ts` | 294 | 🟢 合规 | 零依赖运行时 WebAssembly 二进制字节码发射器（LEB128、函数/内存构造） |
-| `src/anatomy/simWasmKernels.ts` | 1069 | 🟡 临界 | WASM 物理模块装配与 13 个 f32 导出内核（边/四面体 Jacobi、拉伸 GS、胶囊推斥） |
-| `src/anatomy/simWasmFatKernels.ts` | 685 | 🟡 临界 | WASM 脂肪融合双半步积分、渐进软膝钳制与后处理/速度回写内核 |
-| `src/anatomy/simWasmMeshKernels.ts` | 511 | 🟡 临界 | WASM 网格 DQS 蒙皮（单骨快路径）、脂肪位移叠加与折痕松弛内核 |
-| `src/anatomy/simWasmMuscleKernel.ts` | 249 | 🟢 合规 | WASM 肌肉批量形变与法线旋转内核（36B/顶点、刚体 3x3 预计算、Bhaskara 正弦） |
-| `src/anatomy/selfCollision.ts` | 1101 | 🟡 临界 | 实时胶囊体碰撞代理（预扩展 AABB + WASM 推斥）、脂肪凹陷与臀沟上下文 |
+| `src/anatomy/wasmEmit.ts` | 389 | 🟢 合规 | 零依赖运行时 WebAssembly 二进制字节码发射器（LEB128、函数/内存构造） |
+| `src/anatomy/simWasmKernels.ts` | 1112 | 🟡 临界 | WASM 物理模块装配与 13 个 f32 导出内核（边/四面体 Jacobi、拉伸 GS、胶囊推斥） |
+| `src/anatomy/simWasmFatKernels.ts` | 575 | 🟡 临界 | WASM 脂肪融合双半步积分、渐进软膝钳制与后处理/速度回写内核 |
+| `src/anatomy/simWasmMeshKernels.ts` | 884 | 🟡 临界 | WASM 网格 DQS 蒙皮（单骨快路径）、脂肪位移叠加与折痕松弛内核 |
+| `src/anatomy/simWasmMuscleKernel.ts` | 324 | 🟢 合规 | WASM 肌肉批量形变与法线旋转内核（36B/顶点、刚体 3x3 预计算、Bhaskara 正弦） |
+| `src/anatomy/selfCollision.ts` | 1187 | 🟡 临界 | 实时胶囊体碰撞代理（预扩展 AABB + WASM 推斥）、脂肪凹陷与臀沟上下文 |
 | `src/anatomy/gluteThighContact.ts` | 232 | 🟢 合规 | 姿态驱动臀沟/大腿根内侧贴合、会阴底上托与抬腿外展开合修正（与 WGSL 等价） |
 | `src/anatomy/pokeProbe.ts` | 136 | 🟢 合规 | 交互式按压探针物理模型与脂肪凹陷驱动 |
 | `src/anatomy/animations/index.ts` | ~60 | 🟢 合规 | **动画模块总控与注册表**：`ANIMATION_PRESETS` 与 `evaluateAnimationPose` 分发器 |
+| `src/anatomy/animations/shoulderFlex.ts` | 272 | 🟢 合规 | GIF 参考肩膀/手臂相位姿势、肌肉 activation recruitment 与轴向旋转提示 |
 | `src/anatomy/animations/types.ts` | ~45 | 🟢 合规 | 动画标识 `AnimationId`、元数据 `AnimationMeta` 与骨骼缓存接口 |
-| `src/anatomy/animations/mathHelpers.ts` | ~320 | 🟢 合规 | 刚体矩阵、正交基底构建、脊柱/肩带及关节肢体解析辅助函数 |
+| `src/anatomy/animations/mathHelpers.ts` | 529 | 🟡 临界 | 刚体矩阵、正交基底构建、脊柱/肩带及关节肢体解析辅助函数 |
 | `src/anatomy/animations/static.ts` | ~25 | 🟢 合规 | 静态休止姿态（`static`，标准 A-pose，无步态运动） |
 | `src/anatomy/animations/run.ts` | ~195 | 🟢 合规 | 奔跑周期步态动画（`run`，含腾空浮空期、高抬膝驱动、深后折叠与屈肘摆臂） |
 | `src/anatomy/animations/walk.ts` | ~185 | 🟢 合规 | 行走周期步态动画（`walk`，含双支撑过渡与直立躯干自然摆臂） |
@@ -189,13 +191,13 @@
 | `src/anatomy/runCycle.ts` | ~30 | 🟢 合规 | 向后兼容的动画模块重导出门面 |
 | `src/anatomy/staticPoses.ts` | ~385 | 🟢 合规 | 8 组独立静态极限姿势评估器（含 `legsDown`、`legLiftAbduct` 等） |
 | `src/anatomy/webgpuDevice.ts` | 355 | 🟢 合规 | 共享 `GPUDevice` 单例、双四元数打包、自碰撞 Uniform 与 CSR 图构建工具 |
-| `src/anatomy/webgpuFramePipeline.ts` | 692 | 🟡 临界 | WebGPU 全流程统一计算调度器（单编码器 + 单次回读 + 平方距离 `maxDisp` 归约） |
-| `src/anatomy/webgpuMuscleSim.ts` | 259 | 🟢 合规 | WebGPU 肌肉动力学与 219 块肌肉批量形变（每帧推斥、`computeMuscleNormals`、`wg=64`） |
-| `src/anatomy/webgpuMuscleShader.ts` | 564 | 🟡 临界 | WebGPU 肌肉收缩、骨科 SDF 推斥、顶点形变与三角面积加权平滑法线 WGSL |
+| `src/anatomy/webgpuFramePipeline.ts` | 693 | 🟡 临界 | WebGPU 全流程统一计算调度器（单编码器 + 单次回读 + 平方距离 `maxDisp` 归约） |
+| `src/anatomy/webgpuMuscleSim.ts` | 268 | 🟢 合规 | WebGPU 肌肉动力学与 219 块肌肉批量形变（上传逐肌肉 activation buffer、每帧推斥与法线重建） |
+| `src/anatomy/webgpuMuscleShader.ts` | 569 | 🟡 临界 | WebGPU 肌肉 activation、主动膨起、骨科 SDF 推斥、顶点形变与平滑法线 WGSL |
 | `src/anatomy/webgpuSkinDeform.ts` | 384 | 🟢 合规 | WebGPU 每帧皮肤-脂肪耦合与全质量外皮/筋膜形变（16+10 拉伸、2 环晕圈、8 折痕） |
 | `src/anatomy/webgpuSkinDeformShader.ts` | 1063 | 🟡 临界 | WebGPU 真皮膜耦合、4 骨 DQS、臀沟/腿根贴合、晕圈 Taubin 平滑与法线 WGSL |
-| `src/anatomy/webgpuSoftBody.ts` | 515 | 🟡 临界 | WebGPU XPBD 软组织求解器（2 子步 × 5 轮迭代 + 6 邻域 `couple`、`wg=64`） |
-| `src/anatomy/webgpuSoftBodyShader.ts` | 680 | 🟡 临界 | WebGPU XPBD WGSL（单子步积分、`couple`、正向耦合刚度与渐进软膝上限） |
+| `src/anatomy/webgpuSoftBody.ts` | 529 | 🟡 临界 | WebGPU XPBD 软组织求解器（2 子步 × 5 轮迭代 + 6 邻域 `couple`、`wg=64`） |
+| `src/anatomy/webgpuSoftBodyShader.ts` | 686 | 🟡 临界 | WebGPU XPBD WGSL（单子步积分、`couple`、正向耦合刚度与渐进软膝上限） |
 | `src/anatomy/legacyFatSolver.ts` | 199 | 🟢 合规 | *历史遗留* Legacy 弹性求解器（保留用于对照页） |
 | `src/anatomy/legacySoftBody.ts` | 265 | 🟢 合规 | *历史遗留* Legacy 软体模拟调度（保留用于对照页） |
 | `src/anatomy/legacyWebGpuSoftBody.ts` | 368 | 🟢 合规 | *历史遗留* Legacy WebGPU 求解管线（支持联合命令编码） |
@@ -207,7 +209,7 @@
 | 路径 | 行数 | 状态 | 职责描述 |
 |---|---|---|---|
 | `tools/compare-skin-run.ts` | 947 | 🟡 临界 | 奔跑动画外皮顶点位置录制与基线偏差对比工具（`npm run compare-skin`，≤10% 判定） |
-| `tools/inspect-sim.mjs` | 428 | 🟢 合规 | 细粒度 CLI 仿真与姿态检视工具（支持体型、姿态、多角度扫掠、部位聚焦、单命令截图） |
+| `tools/inspect-sim.mjs` | 471 | 🟢 合规 | 细粒度 CLI 仿真与姿态检视工具（支持体型、姿态、多角度扫掠、部位聚焦、单命令截图） |
 | `tools/perf-benchmark.ts` | 683 | 🟡 临界 | CPU 阶段级性能基准（`npm run bench`），精确测量装配与每帧模拟毫秒数 |
 | `tools/snapshot-body-weight.ts` | 67 | 🟢 合规 | 体成分重量基准网格生成器（生成 `body-weight-reference.json`） |
 | `tools/visual-inspector/render.mjs` | 272 | 🟢 合规 | 本地无头浏览器截屏诊断套件 |
@@ -260,10 +262,10 @@
   - `src/scene/armatureGeometry.ts` (544 行)
   - `src/anatomy/muscles.ts` (526 行)
   - `src/scene/viewportLayerSync.ts` (522 行)
-  - `src/anatomy/webgpuMuscleShader.ts` (518 行)
+  - `src/anatomy/webgpuMuscleShader.ts` (569 行)
   - `src/anatomy/simWasmMeshKernels.ts` (511 行)
   - `src/anatomy/webgpuSoftBody.ts` (509 行)
-  - `src/scene/viewportFrameStep.ts` (509 行)
+  - `src/scene/viewportFrameStep.ts` (599 行)
 - 🟢 **完全合规**：其余 75+ 个源文件均维持在 500 行以内，结构精炼。
 
 ---

@@ -12,7 +12,11 @@ import {
   resetMuscleSimBuffers,
   stepMuscleSimulation,
 } from '../anatomy/musclePhysics';
-import { evaluateAnimationPose, getAnimationMeta } from '../anatomy/animations';
+import {
+  evaluateAnimationPose,
+  getAnimationMeta,
+  writeShoulderFlexMuscleActivations,
+} from '../anatomy/animations';
 import { evaluateStaticPose } from '../anatomy/staticPoses';
 import {
   computeCyclePoke,
@@ -125,10 +129,13 @@ export async function stepAnatomyViewportFrame({
   const poseCheckActive = p.mode === 'poseCheck';
   const animationId = p.runSettings.animationId ?? 'run';
   const animMeta = getAnimationMeta(animationId);
+  const isShoulderFlexReviewMode =
+    animationId === 'shoulderFlex' && (p.mode === 'muscle' || p.mode === 'skin');
   const isAnimMode =
     !poseCheckActive &&
     animationId !== 'static' &&
-    (p.mode === 'preview' || p.mode === 'swing' || p.mode === 'armature' || p.mode === 'inspect');
+    (p.mode === 'preview' || p.mode === 'swing' || p.mode === 'armature' ||
+      p.mode === 'inspect' || isShoulderFlexReviewMode);
   const runActive = isAnimMode && p.runSettings.playing;
   const holdAnimFrame = isAnimMode && !p.runSettings.playing;
 
@@ -252,6 +259,15 @@ export async function stepAnatomyViewportFrame({
   const pose = poseCheckActive
     ? evaluateStaticPose(sr.rigCache, p.staticPose ?? { poseId: 'armUpBack', phase: 0 })
     : evaluateAnimationPose(sr.rigCache, animationId, sr.runPhase, runActive || holdAnimFrame);
+  if (animationId === 'shoulderFlex' && isAnimMode && (runActive || holdAnimFrame)) {
+    writeShoulderFlexMuscleActivations(
+      p.muscles,
+      sr.runPhase,
+      sr.muscleSimBuffers.activationLevels,
+    );
+  } else {
+    sr.muscleSimBuffers.activationLevels.fill(0);
+  }
   updateSelfCollisionContext(
     sr.selfCollisionContext,
     pose.jointPositions,

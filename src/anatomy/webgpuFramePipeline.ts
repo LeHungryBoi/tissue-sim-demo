@@ -455,6 +455,7 @@ class WebGpuAnatomyPipelineImpl implements WebGpuAnatomyPipeline {
         input.running,
         input.muscleSimBuffers.hasPrevFrame,
         input.poke,
+        input.muscleSimBuffers.activationLevels,
         doMusclesOut,
         input.simActive,
       );

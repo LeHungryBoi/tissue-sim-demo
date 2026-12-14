@@ -43,9 +43,9 @@
           │ 驱动 UI 组件                                       │ 驱动视口
 ┌─────────▼──────────────────────────────────┐ ┌──────────────▼───────────┐
 │ 3. 薄 UI 组件层 (Thin UI Components)       │ │ 4. React 视口包装器        │
-│    TopBar, ControlDock (8 个专用子面板)      │ │    Viewport3D,          │
-│    (Preview/Swing/PoseCheck/Armature/      │ │    RunnerViewport3D,    │
-│     Muscle/Skin/Paint/Inspect)             │ │    useViewportSceneMount│
+│    TopBar、左侧 Body/Display ControlDock、右侧 Muscle/Tools ControlDock │ │ Viewport3D, │
+│    底部常驻 ControlBottomBar（播放 / 动画 / 工作模式切换）          │ │ RunnerViewport3D, │
+│    右侧含 activation 图与 8 个独立工具分区                         │ │ useViewportSceneMount│
 └────────────────────────────────────────────┘ └──────────────┬─────────────┘
                                                               │ 仅通过门面通信
 ┌─────────────────────────────────────────────────────────────▼──────────┐
@@ -67,8 +67,9 @@
 - `useEditorTestBridge.ts` / `useVisualTestBridge.ts`：将状态与相机挂载至 `window.__somaEditor` / `window.__somaVisual`，提供给 CLI 工具和自动化脚本进行零刷新控制。
 
 ### 2. 薄 UI 组件层 (`src/components/`)
-- 控制坞主容器 (`ControlDock.tsx`) 及 8 个领域专用子面板：
-  - `ControlDockPreview.tsx`：快速体型组合（瘦削、强壮、超重）与动画播放控制。
+- 左右双侧可折叠控制面板 (`ControlDock.tsx`)：左侧固定承载全局体型、显示图层与相机控制；右侧承载肩膀 GIF 肌肉激活图，以及 8 个独立工具分区。工具分区标题负责切换编辑模式，独立箭头负责展开/收起，不会因当前显示模式而卸载其他控制。左右侧栏可分别折叠，H 快捷键仍可统一显隐两侧；各自只有一个纵向滚动容器，activation 列表维持固定解剖顺序且不嵌套滚动，避免动画刷新时的列表跳位与滚轮边界卡滞。
+  - `ControlBottomBar.tsx`：底部常驻工作模式切换与动画控制，集中提供播放/暂停、动画选择、速度、相位、poke 和重置；不随侧栏滚动或折叠。
+  - `ControlDockPreview.tsx`：脂肪组织物理求解器控制；动画播放与相位定位已移至底部常驻栏，全局体成分参数留在左侧 Universal Controls。
   - `ControlDockSwing.tsx`：脂肪晃动强度热力图（`Swing (mm)` / `Cap Pressure (%)`）与 16 项实时物理调参（4×4 分组）、一键手感预设及悬停/聚焦方向说明浮窗。
   - `ControlDockPoseCheck.tsx`：静态极值姿势检查（举臂后伸、步态左右极值、前伸后摆等）、组织稳定步进与多图层显隐。
   - `ControlDockArmature.tsx`：骨骼尺度与关节位置控制。
@@ -94,7 +95,7 @@
 - **骨骼与骨科 SDF** (`skeleton.ts`, `osteologySdf.ts`)：
   - 定义 20 个关节与 19 根骨骼；生成胸廓、骨盆、肩胛骨、股骨髁与胫骨平台骨科 SDF；实现胸腹内脏空腔排空。
 - **肌肉系统与动力学** (`muscles.ts`, `muscleGeometry.ts`, `muscleSdf.ts`, `musclePhysics.ts`, `muscleDeformation.ts`, `muscleAxialParam.ts`, `musclePresets*.ts`)：
-  - 定义全身 219 块肌肉几何；基于双四元数（DQS）进行骨骼形变，结合肌肉激活程度计算主动向心收缩发力与膨起；多点骨科滑移推斥防止肌肉穿透骨骼（GPU 优先计算，CPU 保留完整回退路径）。
+  - 定义全身 219 块肌肉几何；基于双四元数（DQS）进行骨骼形变。`shoulderFlex.ts` 将目标肩外展/肘屈角映射为 deltoid、rotator cuff、biceps、triceps、serratus 与 trapezius 的显式 activation signal；CPU 与 WebGPU 共用逐肌肉 activation buffer，并将主动张力/肌腹膨起叠加到原有长度驱动变形。多点骨科滑移推斥防止肌肉穿透骨骼。注意：目前是目标姿态驱动 recruitment，关节尚未由肌肉力矩反向驱动；Shoulder Flex 在肌肉与皮肤编辑模式下保持暂停/播放相位，便于检查组织局部，不影响其他动画的编辑模式门控。
 - **皮下筋膜系统** (`fascia.ts`, `fasciaTracts.ts`)：
   - 基于包络外皮流形平滑内缩生成的珠光色水密筋膜网格；通过各解剖分区刚度场在肌肉与外皮之间维持严密的层级间距（`肌肉 < 筋膜 < 外皮`），并对深层折痕执行自碰撞舒缓。
 - **皮肤、脂肪场与体素化** (`skinEnvelope.ts`, `skinEnvelopeMounds.ts`, `skinTorsoSlice.ts`, `skinMorphTargets.ts`, `surfaceNets.ts`, `skin.ts`, `skinPresets.ts`, `skinMesh.ts`, `skinMeshVertexBindings.ts`, `skinZoneRules.ts`, `skinVoxelBinding.ts`, `skinBindingSmoothing.ts`, `voxelizer.ts`, `fatDistribution.ts`)：
@@ -115,7 +116,7 @@
     10. `deformMuscle`：219 块肌肉共享 WASM 内存池的实时向心发力膨胀、滞后晃动与骨骼包裹形变；
     - 结合平坦化零分配骨科 SDF 缓存（`OsteoSdfFlatCache`），CPU 纯仿真单帧耗时全面收敛至 ≤3~6ms（`zero_0_0` ~3.2ms、`lean_10_10` ~3.9ms、`avg_100_100` ~6.1ms / 无筋膜 4.8ms），并保留数值等价（RMS 误差 <0.65mm）的纯 JS 回退实现。
   - **GPU-First 全质量计算管线** (`webgpuFramePipeline.ts`)：在单个 `GPUCommandEncoder` 与单次回读内串行调度「肌肉收缩、每帧骨科 SDF 推斥与 `computeMuscleNormals` 平滑三角面积加权法线 → 每帧皮肤-脂肪真皮应变耦合（去重骨骼 DQ 上传）→ XPBD 脂肪求解（2 子步 × 5 轮 Jacobi + 6 邻域 `couple` 位移/速度耦合）+ 平方距离 `maxDisp` 归约 → 皮肤（含 `meshSmoothFatDisp` 1 环 Laplacian 位移平滑）与筋膜全质量形变（完整 4 骨 DQS、Pass 1 `16` 轮 / Pass 2 `10` 轮 Jacobi 拉伸 + `1.03..1.24` 低拉伸带 + 2 环活跃晕圈 Taubin 平滑、8 轮折痕松弛、自碰撞与臀沟贴合及法线重建）」，计算着色器统一使用 `@workgroup_size(64)`（归约 `256`）；当 WebGPU 不可用、设备丢失或着色器校验失败时自动无缝回退至 CPU/WASM 路径。
-  - **独立单文件动画序列库** (`src/anatomy/animations/`：`static.ts` 静止 A-pose、`run.ts` 真实腾空奔跑、`walk.ts` 双支撑行走、`tripleSpinKick.ts`、`aerialSplitJump.ts`、`airSplitDescent.ts` 及共用正交基底/肢体助手 `mathHelpers.ts`)：每个动画置于独立文件并由 `animations/index.ts` 统一注册分发，支持帧滑条暂停定位、腾空高度、360° 旋踢与 180° 劈叉；`selfCollision.ts` 与 `gluteThighContact.ts` 提供胶囊体碰撞代理、脂肪凹陷及姿态驱动的双侧臀沟贴合开合；`staticPoses.ts` 提供 8 组独立极限姿态评估。
+  - **独立单文件动画序列库** (`src/anatomy/animations/`：`static.ts`、`run.ts`、`walk.ts`、`shoulderFlex.ts`、`tripleSpinKick.ts`、`aerialSplitJump.ts`、`airSplitDescent.ts` 与共用助手 `mathHelpers.ts`)：`shoulderFlex.ts` 逐段重建 `肩膀_big_good樣式_07.gif` 的左右交替屈臂/过顶动作，并输出逐肌肉 activation；`mathHelpers.ts` 同步驱动锁骨抬升、肩胛上旋，肩/上臂正面提示沿肢体长轴做旋转。其他动画由 `animations/index.ts` 统一注册，支持帧滑条暂停定位；`selfCollision.ts` 与 `gluteThighContact.ts` 提供胶囊体碰撞代理、脂肪凹陷及姿态驱动的双侧臀沟贴合开合；`staticPoses.ts` 提供 8 组独立极限姿态评估。
 - **组织密度与体成分重量基准** (`bodyWeight.ts`, `anatomy.invariants.test.ts`)：
   - 严格根据国际医学密度标准（骨骼 1850 kg/m³、肌肉 1060 kg/m³、脂肪 916 kg/m³）从三维几何体素中实时积分计算体成分重量。
 

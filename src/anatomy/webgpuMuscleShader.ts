@@ -79,6 +79,8 @@ struct OsteoHeader {
 @group(0) @binding(7) var<storage, read> meshTriCsr: array<u32>;
 // Output: [0..totalVerts*2) interleaved: pos (vec4) at v*2, norm (vec4) at v*2+1
 @group(0) @binding(8) var<storage, read_write> meshOut: array<vec4<f32>>;
+// Per-muscle neural recruitment [0..1], updated every frame by the animation controller.
+@group(0) @binding(9) var<storage, read> muscleActivations: array<f32>;
 
 fn getBoneMatrix(b: u32) -> mat4x4<f32> {
   let o = b * 4u;
@@ -197,12 +199,14 @@ fn stepMuscles(@builtin(global_invocation_id) gid: vec3<u32>) {
   let isShort = ratio < 1.0;
   let poissonExp = select(-0.40, -0.68, isShort);
   let activeFlexBoost = select(0.0, 0.055 * clamp((1.0 - ratio) / 0.08, 0.0, 1.0), isShort);
+  let activation = clamp(muscleActivations[i], 0.0, 1.0);
+  let activationBulge = activation * (0.052 + 0.045 * clamp((1.0 - ratio) / 0.10, 0.0, 1.0));
   let flags = u32(round(desc.p3.w));
   let isMover = (flags & 1u) != 0u;
   let skipWrap = (flags & 2u) != 0u;
   let bridgesAxilla = (flags & 4u) != 0u;
   let postureTone = select(0.0, 0.032, running && isMover);
-  let targetBulge = clamp(pow(ratio, poissonExp) - 1.0 + activeFlexBoost + concentricImpulse + postureTone, -0.14, 0.34);
+  let targetBulge = clamp(pow(ratio, poissonExp) - 1.0 + activeFlexBoost + activationBulge + concentricImpulse + postureTone, -0.14, 0.34);
   let bulge = st.s0.y + (targetBulge - st.s0.y) * bulgeAlpha;
 
   var mid = (mp * vec4<f32>(desc.p2.xyz, 1.0)).xyz;

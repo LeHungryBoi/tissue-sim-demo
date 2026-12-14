@@ -32,6 +32,7 @@ export class WebGpuMusclePipeline {
   readonly totalVerts: number;
   readonly couplingBuffer: any;
   readonly stateBuffer: any;
+  private readonly activationBuffer: any;
   readonly meshOutBuffer: any;
   readonly meshReadbackBytes: number;
 
@@ -87,6 +88,7 @@ export class WebGpuMusclePipeline {
     this.osteoBuffer = create(osteo.data.byteLength, storageCopy);
     this.descBuffer = create(descriptors.byteLength, storageCopy);
     this.stateBuffer = create(initialStates.byteLength, storageCopy);
+    this.activationBuffer = create(Math.max(1, this.muscleCount) * 4, storageCopy);
     this.couplingBuffer = create(Math.max(1, 256) * 16, storageCopy);
     this.meshVertBuffer = create(batched.verts.byteLength, storageCopy);
     this.meshTriCsrBuffer = create(batched.triCsr.byteLength, storageCopy);
@@ -110,6 +112,7 @@ export class WebGpuMusclePipeline {
         { binding: 6, visibility: shaderStage.COMPUTE, buffer: { type: 'read-only-storage' } },
         { binding: 7, visibility: shaderStage.COMPUTE, buffer: { type: 'read-only-storage' } },
         { binding: 8, visibility: shaderStage.COMPUTE, buffer: { type: 'storage' } },
+        { binding: 9, visibility: shaderStage.COMPUTE, buffer: { type: 'read-only-storage' } },
       ],
     });
     const layout = device.createPipelineLayout({ bindGroupLayouts: [bgl] });
@@ -128,6 +131,7 @@ export class WebGpuMusclePipeline {
         { binding: 6, resource: { buffer: this.meshVertBuffer } },
         { binding: 7, resource: { buffer: this.meshTriCsrBuffer } },
         { binding: 8, resource: { buffer: this.meshOutBuffer } },
+        { binding: 9, resource: { buffer: this.activationBuffer } },
       ],
     });
   }
@@ -145,6 +149,7 @@ export class WebGpuMusclePipeline {
     running: boolean,
     hasPrevFrame: boolean,
     poke: ActivePokeInput | null,
+    activationLevels: Float32Array,
     deformMeshes: boolean,
     active: boolean,
   ): void {
@@ -177,6 +182,9 @@ export class WebGpuMusclePipeline {
     p[18] = 0;
     p[19] = 0;
     this.device.queue.writeBuffer(this.paramsBuffer, 0, p);
+    if (activationLevels.length > 0) {
+      this.device.queue.writeBuffer(this.activationBuffer, 0, activationLevels);
+    }
 
     this.boneTransformScratch.set(
       boneSkinMatrices.subarray(0, Math.min(boneSkinMatrices.length, 32 * 16)),
@@ -244,6 +252,7 @@ export class WebGpuMusclePipeline {
       this.osteoBuffer,
       this.descBuffer,
       this.stateBuffer,
+      this.activationBuffer,
       this.couplingBuffer,
       this.meshVertBuffer,
       this.meshTriCsrBuffer,

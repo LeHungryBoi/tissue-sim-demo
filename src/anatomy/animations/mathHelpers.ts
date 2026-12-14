@@ -358,6 +358,8 @@ export function buildArticulatedTorsoAndShoulders(
     thoraxTwist?: number;
     armElevL?: number;
     armElevR?: number;
+    /** Per-animation scapuloclavicular upward-rotation gain; defaults to the shared baseline. */
+    shoulderGirdleGain?: number;
     armFwdL?: number;
     armFwdR?: number;
   },
@@ -370,6 +372,7 @@ export function buildArticulatedTorsoAndShoulders(
   const pRoll = opts.pelvisRoll ?? 0;
   const tPitch = opts.thoraxPitch ?? 0;
   const tRoll = opts.thoraxRoll ?? 0;
+  const shoulderGirdleGain = clamp(opts.shoulderGirdleGain ?? 1, 0.75, 1.8);
 
   outJoints.set('pelvis', opts.pelvisPos);
 
@@ -403,8 +406,8 @@ export function buildArticulatedTorsoAndShoulders(
     );
     const clavWidthNorm = clamp(0.185 / clavSpanRef, 0.76, 1.0);
     const scapElevT = smoothstep01((elevRad - 0.28) / 2.35);
-    const clavLift = 0.010 * scapElevT * clavWidthNorm;
-    const clavRotZ = sign * 0.44 * clavWidthNorm * scapElevT;
+    const clavLift = 0.010 * shoulderGirdleGain * scapElevT * clavWidthNorm;
+    const clavRotZ = sign * 0.44 * shoulderGirdleGain * clavWidthNorm * scapElevT;
 
     // Apply local Z elevation around sternumTop in thorax yaw frame without shoving medial clavicle into neck
     const relClavWorld = sub3(clavBase, sternumTop);

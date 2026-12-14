@@ -32,6 +32,15 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Keep the editor's fixed side panels from starving the central viewport. */
+.tissue-side-panel-left {
+  width: min(330px, max(180px, calc((100vw - 440px) / 2)));
+}
+
+.tissue-side-panel-right {
+  width: min(360px, max(180px, calc((100vw - 440px) / 2)));
+}
+
 /* Custom sleek range input for studio dock */
 input[type='range'].studio-slider {
   -webkit-appearance: none;

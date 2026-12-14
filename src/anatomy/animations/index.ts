@@ -28,6 +28,7 @@ export { evaluateStaticAnimationPose, STATIC_POSE_ANIMATION_META } from './stati
 export { evaluateRunPose, RUN_ANIMATION_META } from './run';
 export { evaluateWalkPose, WALK_ANIMATION_META } from './walk';
 export { evaluateShoulderFlexPose, SHOULDER_FLEX_META } from './shoulderFlex';
+export { getShoulderFlexMuscleActivation, writeShoulderFlexMuscleActivations } from './shoulderFlex';
 export { evaluateTripleSpinKickPose, TRIPLE_SPIN_KICK_META } from './tripleSpinKick';
 export { evaluateAerialSplitJumpPose, AERIAL_SPLIT_JUMP_META } from './aerialSplitJump';
 export { evaluateAirSplitDescentPose, AIR_SPLIT_DESCENT_META } from './airSplitDescent';

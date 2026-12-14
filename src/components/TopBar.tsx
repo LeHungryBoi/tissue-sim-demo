@@ -38,7 +38,7 @@ export function TopBar({
       : 'WebGPU unavailable or failed — fat voxel solver is running on CPU fallback';
 
   return (
-    <header className="pointer-events-auto absolute top-0 left-0 right-0 z-20 flex items-center justify-between gap-4 px-5 h-12 bg-[#181c24]/92 border-b border-white/10">
+    <header className="pointer-events-auto absolute top-0 left-0 right-0 z-50 flex items-center justify-between gap-4 px-5 h-12 bg-[#181c24]/92 border-b border-white/10">
       {/* Zone 1: Brand Wordmark + compact FPS / WebGPU readout */}
       <div className="flex items-center gap-3 shrink-0 min-w-0">
         <span className="font-display text-base font-semibold tracking-tight text-slate-100 whitespace-nowrap shrink-0">

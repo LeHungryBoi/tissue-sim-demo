@@ -123,6 +123,8 @@ export {
   VALID_ANIMATION_IDS,
   evaluateAnimationPose,
   getAnimationMeta,
+  getShoulderFlexMuscleActivation,
+  writeShoulderFlexMuscleActivations,
   type AnimationId,
   type AnimationMeta,
   type RunRigCache,
