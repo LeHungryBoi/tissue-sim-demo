@@ -1,5 +1,5 @@
 import { Pause, Play, RotateCcw } from 'lucide-react';
-import { ANIMATION_PRESETS, type AnimationId, type EditMode, type PokePreset } from '../anatomy';
+import { ANIMATION_PRESETS, type AnimationId, type EditMode, type LayerVisibility, type PokePreset } from '../anatomy';
 import type { ControlDockProps } from './ControlDock';
 
 const MODE_TABS: { id: EditMode; label: string }[] = [
@@ -13,6 +13,22 @@ const MODE_TABS: { id: EditMode; label: string }[] = [
   { id: 'inspect', label: 'Weight Inspect' },
 ];
 
+const LAYER_ITEMS: readonly { key: keyof LayerVisibility; label: string }[] = [
+  { key: 'skeleton', label: 'Armature' },
+  { key: 'muscles', label: 'Muscles' },
+  { key: 'fascia', label: 'Fascia' },
+  { key: 'skin', label: 'Skin' },
+  { key: 'fat', label: 'Fat Voxels' },
+  { key: 'showAllLattices', label: 'Show all lattices' },
+];
+
+const displayChipClass = (active: boolean) =>
+  `shrink-0 rounded-md border px-2 py-1 text-[11px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-[#e58a3c] ${
+    active
+      ? 'border-[#e58a3c]/60 bg-[#e58a3c]/15 text-[#f5b47a]'
+      : 'border-white/10 bg-white/5 text-slate-300 hover:bg-white/10'
+  }`;
+
 export function ControlBottomBar({
   mode,
   onChangeMode,
@@ -23,6 +39,18 @@ export function ControlBottomBar({
   poke,
   onUpdatePoke,
   onResetAll,
+  mirrorX,
+  onToggleMirrorX,
+  greySkin,
+  onToggleGreySkin,
+  skinWireframe,
+  onToggleSkinWireframe,
+  skinOpacity,
+  onChangeSkinOpacity,
+  fatOpacity,
+  onChangeFatOpacity,
+  layers,
+  onToggleLayer,
 }: Pick<ControlDockProps,
   | 'mode'
   | 'onChangeMode'
@@ -33,6 +61,18 @@ export function ControlBottomBar({
   | 'poke'
   | 'onUpdatePoke'
   | 'onResetAll'
+  | 'mirrorX'
+  | 'onToggleMirrorX'
+  | 'greySkin'
+  | 'onToggleGreySkin'
+  | 'skinWireframe'
+  | 'onToggleSkinWireframe'
+  | 'skinOpacity'
+  | 'onChangeSkinOpacity'
+  | 'fatOpacity'
+  | 'onChangeFatOpacity'
+  | 'layers'
+  | 'onToggleLayer'
 >) {
   const activeAnimationId = runSettings.animationId ?? 'run';
   const isStaticAnim = activeAnimationId === 'static';
@@ -41,8 +81,8 @@ export function ControlBottomBar({
   return (
     <section
       data-testid="bottom-control-bar"
-      aria-label="Animation and workspace controls"
-      className="pointer-events-auto fixed bottom-3 left-3 right-3 z-40 flex h-[116px] min-w-0 flex-col justify-between rounded-xl border border-white/12 bg-[#1b1f27]/[0.98] px-3 py-2.5 shadow-2xl"
+      aria-label="Animation, display and workspace controls"
+      className="pointer-events-auto fixed bottom-3 left-3 right-3 z-40 flex min-w-0 flex-col rounded-xl border border-white/12 bg-[#1b1f27]/[0.98] px-3 py-2.5 shadow-2xl"
     >
       <nav aria-label="Workspace mode" className="flex min-w-0 items-center gap-1 overflow-x-auto pb-1">
         <span className="mr-1 shrink-0 text-[10px] font-semibold uppercase tracking-wider text-slate-500">Workspace</span>
@@ -170,6 +210,66 @@ export function ControlBottomBar({
           <RotateCcw className="h-3 w-3" />
           <span className="hidden sm:inline">Reset Body</span>
         </button>
+      </div>
+
+      <div className="mt-2 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-white/8 pt-2 text-[11px] text-slate-300">
+        <span className="shrink-0 text-[10px] font-semibold uppercase tracking-wider text-slate-500">Display</span>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <button type="button" onClick={onToggleMirrorX} aria-pressed={mirrorX} className={displayChipClass(mirrorX)}>
+            X-Mirror
+          </button>
+          <button type="button" onClick={onToggleGreySkin} aria-pressed={greySkin} className={displayChipClass(greySkin)}>
+            Grey Skin
+          </button>
+          <button type="button" onClick={onToggleSkinWireframe} aria-pressed={skinWireframe} className={displayChipClass(skinWireframe)}>
+            Wireframe
+          </button>
+        </div>
+
+        <label className="flex shrink-0 items-center gap-1.5 whitespace-nowrap">
+          <span className="text-slate-400">Skin opacity</span>
+          <input
+            type="range"
+            aria-label="Skin opacity"
+            min={0.08}
+            max={1}
+            step={0.02}
+            value={skinOpacity}
+            onChange={(e) => onChangeSkinOpacity(Number(e.target.value))}
+            className="studio-slider w-16"
+          />
+          <span className="w-8 text-right font-mono-num text-slate-400">{Math.round(skinOpacity * 100)}%</span>
+        </label>
+
+        <label className="flex shrink-0 items-center gap-1.5 whitespace-nowrap">
+          <span className="text-slate-400">Fat opacity</span>
+          <input
+            type="range"
+            aria-label="Fat opacity"
+            min={0}
+            max={1}
+            step={0.01}
+            value={fatOpacity}
+            onChange={(e) => onChangeFatOpacity(Number(e.target.value))}
+            className="studio-slider w-16"
+          />
+          <span className="w-8 text-right font-mono-num text-slate-400">{Math.round(fatOpacity * 100)}%</span>
+        </label>
+
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
+          <span className="shrink-0 text-slate-400">Layers</span>
+          {LAYER_ITEMS.map((item) => (
+            <label key={item.key} className="flex shrink-0 items-center gap-1 whitespace-nowrap">
+              <input
+                type="checkbox"
+                checked={layers[item.key]}
+                onChange={() => onToggleLayer(item.key)}
+                className="accent-[#e58a3c]"
+              />
+              <span>{item.label}</span>
+            </label>
+          ))}
+        </div>
       </div>
     </section>
   );

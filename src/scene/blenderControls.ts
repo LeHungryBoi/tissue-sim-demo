@@ -6,6 +6,7 @@
  */
 import * as THREE from 'three';
 import type { CameraPreset } from '../anatomy/types';
+import type { OrbitPivotResolver } from './orbitPivot';
 import { TouchNavigationTracker } from './touchNavigation';
 
 /**
@@ -22,6 +23,7 @@ export class BlenderViewportControls {
   public minDistance = 0.25;
   public maxDistance = 5.5;
   public wheelZoomEnabled = true;
+  public orbitPivotResolver: OrbitPivotResolver | null = null;
   public onTouchTap?: (clientX: number, clientY: number) => void;
 
   private spherical = new THREE.Spherical(3.02, Math.PI * 0.45, 0.42);
@@ -32,6 +34,7 @@ export class BlenderViewportControls {
   private lastX = 0;
   private lastY = 0;
   private spaceHeld = false;
+  private touchOrbitPivotPending = false;
   private onChange: () => void;
   private touchNav = new TouchNavigationTracker();
 
@@ -60,6 +63,12 @@ export class BlenderViewportControls {
 
   public hasActiveTransition(): boolean {
     return this.targetGoal !== null || this.sphericalGoal !== null;
+  }
+
+  public shiftTargetGoal(deltaX: number, deltaZ: number): void {
+    if (!this.targetGoal) return;
+    this.targetGoal.x += deltaX;
+    this.targetGoal.z += deltaZ;
   }
 
   public setPreset(preset: CameraPreset): void {
@@ -223,11 +232,35 @@ export class BlenderViewportControls {
     this.onChange();
   }
 
+  private setOrbitPivotAt(clientX: number, clientY: number): void {
+    const pivot = this.orbitPivotResolver?.(clientX, clientY);
+    if (!pivot) return;
+
+    this.cancelGoals();
+    if (!pivot.hitModel) {
+      // Empty space: glide the pivot back to the current body center.
+      this.targetGoal = pivot.point;
+      this.onChange();
+      return;
+    }
+
+    this._offset.copy(this.camera.position).sub(pivot.point);
+    const distance = this._offset.length();
+    if (distance < 1e-5) return;
+    const clamped = THREE.MathUtils.clamp(distance, this.minDistance, this.maxDistance);
+    this._offset.multiplyScalar(clamped / distance);
+    this.target.copy(this.camera.position).sub(this._offset);
+    this.spherical.setFromVector3(this._offset);
+    this.applyCameraImmediate();
+    this.onChange();
+  }
+
   private onPointerDown = (e: PointerEvent): void => {
     if (e.pointerType === 'touch') {
       e.preventDefault();
       this.cancelGoals();
       this.touchNav.pointerDown(e.pointerId, e.clientX, e.clientY);
+      if (this.touchNav.activeTouchCount === 1) this.touchOrbitPivotPending = true;
       try {
         this.domElement.setPointerCapture(e.pointerId);
       } catch {
@@ -255,6 +288,7 @@ export class BlenderViewportControls {
       this.navMode = 'pan';
     } else {
       this.navMode = 'orbit';
+      this.setOrbitPivotAt(e.clientX, e.clientY);
     }
 
     try {
@@ -268,6 +302,10 @@ export class BlenderViewportControls {
     if (e.pointerType === 'touch') {
       const update = this.touchNav.pointerMove(e.pointerId, e.clientX, e.clientY);
       if (update.orbitDeltaX !== 0 || update.orbitDeltaY !== 0) {
+        if (this.touchOrbitPivotPending && update.gesture === 'orbit') {
+          this.touchOrbitPivotPending = false;
+          this.setOrbitPivotAt(e.clientX - update.orbitDeltaX, e.clientY - update.orbitDeltaY);
+        }
         this.applyOrbitDelta(update.orbitDeltaX, update.orbitDeltaY);
       }
       if (update.panDeltaX !== 0 || update.panDeltaY !== 0) {

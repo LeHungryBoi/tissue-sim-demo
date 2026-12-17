@@ -1,6 +1,6 @@
 import { RotateCcw, Sparkles } from 'lucide-react';
 import { ManualArmPoseControls } from './ManualArmPoseControls';
-import { STATIC_POSE_PRESETS, type LayerVisibility, type StaticPoseSettings } from '../anatomy';
+import { STATIC_POSE_PRESETS, type StaticPoseSettings } from '../anatomy';
 import type { ControlDockProps } from './ControlDock';
 
 const BODY_PRESETS: readonly { label: string; fat: number; muscle: number }[] = [
@@ -18,14 +18,6 @@ const QUICK_PHASES: readonly { label: string; phase: number }[] = [
 ];
 
 const QUICK_ARM_ANGLES: readonly number[] = [0, 45, 90, 135, 180];
-
-const LAYER_KEYS: readonly { key: keyof LayerVisibility; label: string }[] = [
-  { key: 'skeleton', label: 'Armature' },
-  { key: 'muscles', label: 'Muscles' },
-  { key: 'fascia', label: 'Fascia' },
-  { key: 'skin', label: 'Skin' },
-  { key: 'fat', label: 'Fat Voxels' },
-];
 
 type PoseCheckDockProps = Pick<
   ControlDockProps,
@@ -50,8 +42,6 @@ type PoseCheckDockProps = Pick<
   | 'onChangeLegacyBulge'
   | 'poke'
   | 'onUpdatePoke'
-  | 'layers'
-  | 'onToggleLayer'
 >;
 
 export function ControlDockPoseCheck(props: PoseCheckDockProps) {
@@ -77,8 +67,6 @@ export function ControlDockPoseCheck(props: PoseCheckDockProps) {
     onChangeLegacyBulge,
     poke,
     onUpdatePoke,
-    layers,
-    onToggleLayer,
   } = props;
 
   const setPose = (patch: Partial<StaticPoseSettings>) => onUpdateStaticPose(patch);
@@ -335,7 +323,7 @@ export function ControlDockPoseCheck(props: PoseCheckDockProps) {
         </div>
       </div>
 
-      {/* Row 3: Physics Solver, Layer Toggles & Interactive Poke Force */}
+      {/* Row 3: Physics Solver & Interactive Poke Force */}
       <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/8">
         <div className="flex flex-wrap items-center gap-3">
           <label className="flex items-center gap-1.5 text-slate-200 whitespace-nowrap">
@@ -447,27 +435,6 @@ export function ControlDockPoseCheck(props: PoseCheckDockProps) {
               {(poke.force * 100).toFixed(1)}cm
             </span>
           </label>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-1.5">
-          {LAYER_KEYS.map(({ key, label }) => {
-            const active = layers[key];
-            return (
-              <button
-                key={key}
-                type="button"
-                aria-pressed={active}
-                onClick={() => onToggleLayer(key)}
-                className={`px-2 py-1 rounded border text-xs transition-colors whitespace-nowrap shrink-0 ${
-                  active
-                    ? 'bg-white/12 border-[#e58a3c]/60 text-slate-100'
-                    : 'bg-[#13161c] border-white/10 text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                {label}
-              </button>
-            );
-          })}
         </div>
       </div>
     </div>

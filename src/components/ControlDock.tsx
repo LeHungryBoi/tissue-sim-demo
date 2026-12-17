@@ -221,18 +221,6 @@ export function ControlDock(props: ControlDockProps) {
     skeletonScale,
     onChangeSkeletonScale,
     bodyWeight,
-    layers,
-    onToggleLayer,
-    mirrorX,
-    onToggleMirrorX,
-    greySkin,
-    onToggleGreySkin,
-    skinWireframe,
-    onToggleSkinWireframe,
-    skinOpacity,
-    onChangeSkinOpacity,
-    fatOpacity,
-    onChangeFatOpacity,
     onCameraPreset,
     onStepZoom,
     muscles,
@@ -276,29 +264,20 @@ export function ControlDock(props: ControlDockProps) {
       value: getShoulderFlexMuscleActivation(muscle.id, animPhase),
     }));
 
-  const layerItems: { key: keyof LayerVisibility; label: string }[] = [
-    { key: 'skeleton', label: 'Skeleton' },
-    { key: 'muscles', label: 'Muscles' },
-    { key: 'fascia', label: 'Fascia' },
-    { key: 'skin', label: 'Skin' },
-    { key: 'fat', label: 'Fat' },
-    { key: 'showAllLattices', label: 'Show all lattices' },
-  ];
-
   return (
     <>
       <aside
         data-testid="left-control-panel"
         aria-label="Body composition and global controls"
-        className={`pointer-events-auto fixed left-3 top-14 bottom-[140px] z-30 tissue-side-panel-left transition-transform duration-200 ease-out ${
+        className={`pointer-events-auto fixed left-3 top-14 bottom-[176px] z-30 tissue-side-panel-left transition-transform duration-200 ease-out ${
           leftCollapsed ? '-translate-x-[calc(100%-32px)]' : 'translate-x-0'
         }`}
       >
         <section className="relative flex h-full min-h-0 flex-col overflow-hidden rounded-xl border border-white/12 bg-[#1b1f27]/[0.98] shadow-2xl">
           <header className="flex shrink-0 items-center justify-between gap-2 border-b border-white/10 px-3 py-3 pr-10">
             <div className="min-w-0">
-              <div className="text-sm font-semibold text-white">Body & Display</div>
-              <div className="text-[10px] text-slate-400">Composition, layers and camera</div>
+              <div className="text-sm font-semibold text-white">Body & Camera</div>
+              <div className="text-[10px] text-slate-400">Composition, reset and camera</div>
             </div>
             <span className="rounded bg-white/8 px-2 py-1 text-[10px] text-slate-300">Global</span>
           </header>
@@ -371,25 +350,7 @@ export function ControlDock(props: ControlDockProps) {
                 </div>
 
                 <div className="border-t border-white/8 pt-3">
-                  <div className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-slate-400">Display and layers</div>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    <button type="button" onClick={onToggleMirrorX} aria-pressed={mirrorX} className={`rounded-md border px-2 py-1.5 text-left ${mirrorX ? 'border-[#e58a3c]/60 bg-white/10 text-slate-100' : 'border-white/10 text-slate-400'}`}>X-Mirror · {mirrorX ? 'On' : 'Off'}</button>
-                    <button type="button" onClick={onToggleGreySkin} aria-pressed={greySkin} className={`rounded-md border px-2 py-1.5 text-left ${greySkin ? 'border-white/35 bg-white/10 text-slate-100' : 'border-white/10 text-slate-400'}`}>Grey Skin · {greySkin ? 'On' : 'Off'}</button>
-                    <button type="button" onClick={onToggleSkinWireframe} aria-pressed={skinWireframe} className={`rounded-md border px-2 py-1.5 text-left ${skinWireframe ? 'border-sky-400/60 bg-sky-500/15 text-sky-200' : 'border-white/10 text-slate-400'}`}>Wireframe · {skinWireframe ? 'On' : 'Off'}</button>
-                    <button type="button" onClick={props.onResetAll} className="rounded-md border border-white/10 px-2 py-1.5 text-left text-slate-300 hover:bg-white/8">Reset anatomy</button>
-                  </div>
-                  <div className="mt-2 space-y-2">
-                    <label className="grid grid-cols-[72px_1fr_36px] items-center gap-2"><span>Skin opacity</span><input type="range" min={0.08} max={1} step={0.02} value={skinOpacity} onChange={(e) => onChangeSkinOpacity(Number(e.target.value))} className="studio-slider w-full" /><span className="font-mono-num text-right">{Math.round(skinOpacity * 100)}%</span></label>
-                    <label className="grid grid-cols-[72px_1fr_36px] items-center gap-2"><span>Fat opacity</span><input type="range" min={0} max={1} step={0.01} value={fatOpacity} onChange={(e) => onChangeFatOpacity(Number(e.target.value))} className="studio-slider w-full" /><span className="font-mono-num text-right">{Math.round(fatOpacity * 100)}%</span></label>
-                  </div>
-                  <div className="mt-2 grid grid-cols-2 gap-1.5">
-                    {layerItems.map((item) => (
-                      <label key={item.key} className="flex items-center gap-2 rounded px-1.5 py-1 hover:bg-white/5">
-                        <input type="checkbox" checked={layers[item.key]} onChange={() => onToggleLayer(item.key)} className="accent-[#e58a3c]" />
-                        <span>{item.label}</span>
-                      </label>
-                    ))}
-                  </div>
+                  <button type="button" onClick={props.onResetAll} className="w-full rounded-md border border-white/10 px-2 py-1.5 text-left text-slate-300 hover:bg-white/8">Reset anatomy</button>
                 </div>
 
                 <div className="border-t border-white/8 pt-3">
@@ -415,7 +376,7 @@ export function ControlDock(props: ControlDockProps) {
       <aside
         data-testid="right-control-panel"
         aria-label="Muscle activation and editing tools"
-        className={`pointer-events-auto fixed right-3 top-14 bottom-[140px] z-30 tissue-side-panel-right transition-transform duration-200 ease-out ${
+        className={`pointer-events-auto fixed right-3 top-14 bottom-[176px] z-30 tissue-side-panel-right transition-transform duration-200 ease-out ${
           rightCollapsed ? 'translate-x-[calc(100%-32px)]' : 'translate-x-0'
         }`}
       >

@@ -21,6 +21,10 @@ export type ViewportControlsAdapter = (BlenderViewportControls | RunnerViewportC
   isNavigating: () => boolean;
   wheelZoomEnabled: boolean;
   target: THREE.Vector3;
+  orbitPivotResolver:
+    | ((clientX: number, clientY: number) => { point: THREE.Vector3; hitModel: boolean } | null)
+    | null;
+  shiftTargetGoal: (deltaX: number, deltaZ: number) => void;
   onTouchTap?: (clientX: number, clientY: number) => void;
   setAzimuth?: (radians: number) => void;
   setView?: (target: Vec3, radius: number, phi: number, theta: number) => void;

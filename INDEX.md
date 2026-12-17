@@ -36,7 +36,7 @@
 | **视口 3D 场景与光照材质** | `src/scene/viewportSceneSetup.ts` | `src/scene/index.ts` | Three.js WebGLRenderer、舞台、阴影与关节软骨材质 |
 | **视口零堆分配单帧步进** | `src/scene/viewportFrameStep.ts` | `src/scene/index.ts` | 帧率监控、步态/跳跃踢腿动画、肌肉发力、XPBD 求解与网格刷新 |
 | **NeDO 可选软体求解器与实时调参** | `src/scene/viewportNedoStep.ts`, `src/anatomy/nedoPhysics.ts` | `src/hooks/useNedoRuntime.ts`, `src/anatomy/fatTetCage.ts`, `src/scene/nedoFatBackend.ts`, `src/components/ControlDockPreview.tsx` | XPBD 默认；`solver=nedo` 且硬件 WebGPU 可用时，脂肪笼（同骨 tet + 锚点弹簧）离屏 GPU 推进，非阻塞回读并做骨骼旋转输运后写回 `skinDisp`；`NedoPhysicsSettings` 6 项参数经 `backend.setPhysics` 实时更新材质/弹簧（不重建），持久化于 `soma.nedoPhysics`；软件适配器禁用，trip 自动 fallback XPBD |
-| **相机操作与射线拾取** | `src/scene/blenderControls.ts` | `src/scene/viewportPointerController.ts` | Blender 风格操作、手柄拖拽与笔刷交互 |
+| **相机操作与射线拾取** | `src/scene/blenderControls.ts`, `src/scene/orbitPivot.ts` | `src/scene/viewportPointerController.ts` | Blender 风格操作、动态轨道旋转枢轴（模型命中点/身体中心）、手柄拖拽与笔刷交互 |
 | **骨架骨骼解剖 3D 网格** | `src/scene/armatureGeometry.ts` | `src/scene/osteologyBuilders.ts` | 股骨髁、胫骨平台、髌骨、半月板与关节软骨网格 |
 | **主编辑器状态与防抖重建** | `src/hooks/useAnatomyEditorState.ts` | `src/AppCore.tsx` | 体型切换原子状态、防抖异步重建、动画切换与静态姿势检查；NeDO 调参状态与 `localStorage['soma.nedoPhysics']` 持久化 |
 | **CLI 自动化状态检视工具** | `tools/inspect-sim.mjs` | `docs/simulation-api.md` | 单命令指定体型/动画/多相位/姿势/图层/透明度/部位截图并输出 JSON |
@@ -84,12 +84,12 @@
 | 路径 | 行数 | 状态 | 职责描述 |
 |---|---|---|---|
 | `src/components/TopBar.tsx` | 132 | 🟢 合规 | 顶部导航栏，展示标题、预设体型切换与全局状态 |
-| `src/components/ControlDock.tsx` | 504 | 🟡 临界 | 左右双侧控制面板：左侧体型/显示/相机，右侧 activation map 与 8 个工具分区；单滚动容器避免嵌套滚动；透传 NeDO 调参 props |
-| `src/components/ControlBottomBar.tsx` | 176 | 🟢 合规 | 底部常驻工作模式与动画播放控制，侧栏滚动或折叠时保持可见 |
+| `src/components/ControlDock.tsx` | 465 | 🟢 合规 | 左右双侧控制面板：左侧体型/重置/相机，右侧 activation map 与 8 个工具分区；单滚动容器避免嵌套滚动；透传 NeDO 调参 props |
+| `src/components/ControlBottomBar.tsx` | 276 | 🟢 合规 | 底部常驻工作模式、动画播放与显示控制；X-Mirror、Grey Skin、Wireframe、Skin/Fat opacity 与图层显隐直接内联在第三行，无弹窗，侧栏滚动或折叠时保持可见 |
 | `src/components/ControlDockPreview.tsx` | 283 | 🟢 合规 | 脂肪组织物理求解器控制：XPBD 四项滑杆 / NeDO 六项实时 GPU 调参 + `Reset NeDO`（tooltip、修改高亮、双击复位）；动画播放和帧相位定位已移至底部常驻栏 |
 | `src/components/ControlDockSolver.tsx` | 148 | 🟢 合规 | 组织求解器选择（XPBD/Legacy/NeDO）、能力门控、NeDO 实时状态与 fallback 横幅 |
 | `src/components/ControlDockSwing.tsx` | 546 | 🟡 临界 | 脂肪晃动强度热力图（Swing mm / Cap Pressure %）、16 项实时调参与悬停说明面板 |
-| `src/components/ControlDockPoseCheck.tsx` | ~480 | 🟢 合规 | 静态极限姿势检查、组织稳定与图层显隐；将手动手臂控制委派给独立组件 |
+| `src/components/ControlDockPoseCheck.tsx` | 442 | 🟢 合规 | 静态极限姿势检查与组织稳定；将手动手臂控制委派给独立组件 |
 | `src/components/ManualArmPoseControls.tsx` | ~120 | 🟢 合规 | 左右手臂独立侧举、前后伸与肘屈曲滑杆 |
 | `src/components/ControlDockArmature.tsx` | 64 | 🟢 合规 | 骨骼骨架尺度与关节编辑面板 |
 | `src/components/ControlDockMuscle.tsx` | 149 | 🟢 合规 | 肌肉截面椭圆半径、发力强度与单侧肌肉重置 |
@@ -112,7 +112,7 @@
 | 路径 | 行数 | 状态 | 职责描述 |
 |---|---|---|---|
 | `src/scene/index.ts` | 57 | 🟢 合规 | **场景公共门面**：统一向外暴露场景构造、单帧步进、手柄、控制器与 NeDO API |
-| `src/scene/viewportSceneSetup.ts` | 471 | 🟢 合规 | Three.js 渲染器、主灯光、阴影、地台网格、透明软骨材质与初始场景 |
+| `src/scene/viewportSceneSetup.ts` | 480 | 🟢 合规 | Three.js 渲染器、主灯光、阴影、地台网格、透明软骨材质与初始场景，并挂接轨道枢轴解析器 |
 | `src/scene/viewportFrameStep.ts` | 605 | 🟡 临界 | 单帧步进主循环：动画姿态与 activation、CPU/WASM 组织求解及网格写回；NeDO 激活时切换脂肪分支，DEV 记录 `__fatDebugLog` |
 | `src/scene/viewportNedoStep.ts` | 275 | 🟢 合规 | NeDO 视口步进：每帧 `setPhysics` 实时同步、共享锚点、笼/体按需重建、回读消费与位移写回、DEV 连续性日志 |
 | `src/scene/nedoFatBackend.ts` | 514 | 🟡 临界 | 离屏 WebGPU World/软体/锚点弹簧/ringSize=3 回读流、重建与释放；`setPhysics/getPhysics` 实时更新材料与弹簧句柄（不重建） |
@@ -126,8 +126,9 @@
 | `src/scene/armatureGeometry.ts` | 544 | 🟡 临界 | 骨架骨骼解剖 3D 网格生成（含内外侧髁、胫骨平台、髌骨、半月板与软骨帽） |
 | `src/scene/osteologyBuilders.ts` | 298 | 🟢 合规 | 骨科专用辅助网格构建器（髌骨盾、关节腔软骨层） |
 | `src/scene/syncArmatureRuntime.ts` | 128 | 🟢 合规 | 骨骼姿态变换矩阵写回 Three.js 骨架运行时网格 |
-| `src/scene/blenderControls.ts` | 392 | 🟢 合规 | Blender 风格轨道平移/旋转/缩放相机控制器 |
-| `src/scene/RunnerViewportControls.ts` | 372 | 🟢 合规 | 奔跑场景跟随相机控制器，平滑跟踪奔跑角色中心 |
+| `src/scene/blenderControls.ts` | 430 | 🟢 合规 | Blender 风格轨道平移/旋转/缩放相机控制器，旋转开始时更新动态枢轴 |
+| `src/scene/RunnerViewportControls.ts` | 410 | 🟢 合规 | 奔跑场景跟随相机控制器，平滑跟踪奔跑角色中心并支持动态枢轴 |
+| `src/scene/orbitPivot.ts` | 119 | 🟢 合规 | 轨道旋转动态枢轴解析：射线拾取可见模型表面，空白回退当前体型身体中心 |
 | `src/scene/touchNavigation.ts` | 258 | 🟢 合规 | 移动端多指触控手势导航（双指缩放/平移） |
 | `src/scene/viewportGizmos.ts` | 155 | 🟢 合规 | 坐标轴 gizmo、网格底座与姿态调试辅助线 |
 | `src/scene/textures.ts` | 167 | 🟢 合规 | 程序化皮肤微法线贴图与阴影纹理生成器 |

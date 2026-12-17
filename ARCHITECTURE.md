@@ -43,8 +43,8 @@
           │ 驱动 UI 组件                                       │ 驱动视口
 ┌─────────▼──────────────────────────────────┐ ┌──────────────▼───────────┐
 │ 3. 薄 UI 组件层 (Thin UI Components)       │ │ 4. React 视口包装器        │
-│    TopBar、左侧 Body/Display ControlDock、右侧 Muscle/Tools ControlDock │ │ Viewport3D, │
-│    底部常驻 ControlBottomBar（播放 / 动画 / 工作模式切换）          │ │ RunnerViewport3D, │
+│    TopBar、左侧 Body/Camera ControlDock、右侧 Muscle/Tools ControlDock │ │ Viewport3D, │
+│    底部常驻 ControlBottomBar（播放 / 动画 / 模式切换 / 内联显示开关）│ │ RunnerViewport3D, │
 │    右侧含 activation 图与 8 个独立工具分区                         │ │ useViewportSceneMount│
 └────────────────────────────────────────────┘ └──────────────┬─────────────┘
                                                               │ 仅通过门面通信
@@ -68,12 +68,12 @@
 - `useNedoRuntime.ts`：持有 NeDO 求解器生命周期（`off / starting / active / fallback`）。按 `fatSolver === 'nedo'` 与硬件能力门控懒加载 `nedo-web-sim`、创建/销毁离屏 WebGPU backend，产出 `NedoUiStatus`（含 `adapterLabel / precision / createMs / avgFrameMs / readbackReady / maxDispM / cageVertices / cageTets / maxSpeed / invertedTetCount / lastError`）。trip 或创建失败只把状态切到 `fallback`、释放 backend 并让 XPBD 接管，不改写用户选择；`retry()` 重新尝试创建。
 
 ### 2. 薄 UI 组件层 (`src/components/`)
-- 左右双侧可折叠控制面板 (`ControlDock.tsx`)：左侧固定承载全局体型、显示图层与相机控制；右侧承载肩膀 GIF 肌肉激活图，以及 8 个独立工具分区。工具分区标题负责切换编辑模式，独立箭头负责展开/收起，不会因当前显示模式而卸载其他控制。左右侧栏可分别折叠，H 快捷键仍可统一显隐两侧；各自只有一个纵向滚动容器，activation 列表维持固定解剖顺序且不嵌套滚动，避免动画刷新时的列表跳位与滚轮边界卡滞。
-  - `ControlBottomBar.tsx`：底部常驻工作模式切换与动画控制，集中提供播放/暂停、动画选择、速度、相位、poke 和重置；不随侧栏滚动或折叠。
+- 左右双侧可折叠控制面板 (`ControlDock.tsx`)：左侧固定承载全局体型、Reset anatomy 与相机控制；右侧承载肩膀 GIF 肌肉激活图，以及 8 个独立工具分区。工具分区标题负责切换编辑模式，独立箭头负责展开/收起，不会因当前显示模式而卸载其他控制。左右侧栏可分别折叠，H 快捷键仍可统一显隐两侧；各自只有一个纵向滚动容器，activation 列表维持固定解剖顺序且不嵌套滚动，避免动画刷新时的列表跳位与滚轮边界卡滞。
+  - `ControlBottomBar.tsx`：底部常驻工作模式切换、动画与显示控制，集中提供播放/暂停、动画选择、速度、相位、poke 和重置；所有模式通用的显示开关直接内联在底部栏第三行（X-Mirror、Grey Skin、Wireframe、Skin/Fat opacity、图层显隐），无弹窗/子菜单；不随侧栏滚动或折叠。
   - `ControlDockPreview.tsx`：脂肪组织物理求解器控制；XPBD 模式下显示 Softness/Damping/Tissue Coupling/Fascia 四项滑杆，NeDO 模式下显示 6 项实时 GPU 调参（Stiffness/Damping/Poisson ν/Tether Strength/Tether Damping/Max Disp，带 tooltip、改动高亮、双击复位与 `Reset NeDO` 按钮，`data-testid="nedo-physics-controls"`）；动画播放与相位定位已移至底部常驻栏，全局体成分参数留在左侧 Universal Controls。
   - `ControlDockSolver.tsx`：组织求解器显式切换（XPBD / Legacy / NeDO）、WebGPU 硬件能力门控与不支持原因、NeDO 实时状态（active/readback live、精度、适配器、笼顶点/tets、CPU ms、最大位移、子步、最大速度、inverted tets）以及 fallback 横幅（`Retry NeDO` / `Switch to XPBD`，软件适配器无 Retry）。`solver` 持久化在 `localStorage['soma.fatSolver']`。
   - `ControlDockSwing.tsx`：脂肪晃动强度热力图（`Swing (mm)` / `Cap Pressure (%)`）与 16 项实时物理调参（4×4 分组）、一键手感预设及悬停/聚焦方向说明浮窗。
-  - `ControlDockPoseCheck.tsx`：静态极值姿势检查、组织稳定步进与多图层显隐；`ManualArmPoseControls.tsx` 提供左右手臂独立侧举、前后伸與肘屈曲滑杆。
+  - `ControlDockPoseCheck.tsx`：静态极值姿势检查与组织稳定步进；`ManualArmPoseControls.tsx` 提供左右手臂独立侧举、前后伸與肘屈曲滑杆。
   - `ControlDockArmature.tsx`：骨骼尺度与关节位置控制。
   - `ControlDockMuscle.tsx`：肌肉形貌、截面半径调节与肌肉重置。
   - `ControlDockSkin.tsx`：外皮截面环与对角半径调节。
@@ -85,7 +85,7 @@
 通过公共门面 `src/scene/index.ts` 对外输出，内部隔离渲染与交互逻辑：
 - **场景构建与材质** (`viewportSceneSetup.ts`, `viewportGizmos.ts`, `textures.ts`)：渲染器初始化、阴影、光照、地台、半透明软骨材质（`cartilageMat`）、gizmo 与相机。
 - **单帧物理步进主循环** (`viewportFrameStep.ts`, `frameRateTracker.ts`)：零堆分配的单帧步进主循环，统一调度奔跑轨迹计算、肩肱节律、静态姿势步进、组织稳定迭代、肌肉动力学收缩、XPBD/Legacy 软体求解及网格缓冲回写；暂停状态下的向前手动 scrub 以有界时间步推进模拟，避免遗漏 slider 事件累计的时间。
-- **用户交互与射线拾取** (`viewportPointerController.ts`, `viewportHandles.ts`, `blenderControls.ts`, `RunnerViewportControls.ts`, `touchNavigation.ts`)：支持 Blender 风格相机平移/旋转/缩放、移动端触控手势、控制点拖拽、画笔笔刷投射与顶点射线拾取。
+- **用户交互与射线拾取** (`viewportPointerController.ts`, `viewportHandles.ts`, `blenderControls.ts`, `RunnerViewportControls.ts`, `orbitPivot.ts`, `touchNavigation.ts`)：支持 Blender 风格相机平移/旋转/缩放、动态轨道旋转枢轴（旋转开始时射线命中可见模型则围绕光标下表面点旋转；命中空白则平滑回到当前体型的身体中心，奔跑视口随角色根节点平移）、移动端触控手势、控制点拖拽、画笔笔刷投射与顶点射线拾取。
 - **骨架与骨科几何** (`armatureGeometry.ts`, `osteologyBuilders.ts`, `syncArmatureRuntime.ts`)：生成包含股骨内外侧髁、胫骨平台/隆突/粗隆、盾形髌骨、半透明软骨帽与 C 形半月板的完整解剖级骨架网格。
 - **图层生命周期同步** (`viewportLayerSync.ts`)：在解剖结构变更时按需重建外皮、肌肉、筋膜、脂肪体素与手柄图层。
 - **NeDO 可选求解器接入点** (`nedoCapability.ts`, `nedoLoader.ts`)：`probeNedoCapability()` 只请求 `GPUAdapter`（不创建设备）并缓存 `{ supported, reason, adapterLabel, vendor, architecture, isSoftwareAdapter, shaderF16, limits }`，SwiftShader / llvmpipe / fallback 适配器判为 `software-adapter` 并禁用；`loadNedoCore()` 通过动态 `import()` 拉取 `nedo-web-sim`（含权重 chunk），不进入首屏 chunk。XPBD 仍是默认求解器；只有 `solver === 'nedo' && supported && backend 存活且未 trip` 时 NeDO 才接管脂肪求解，否则帧循环走 XPBD（包括 `starting` / `fallback`）。

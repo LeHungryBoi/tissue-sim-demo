@@ -19,6 +19,7 @@ import {
   DETAILED_OSTEOLOGY_REPLACED_BONES,
 } from './armatureGeometry';
 import { BlenderViewportControls } from './blenderControls';
+import { createOrbitPivotResolver } from './orbitPivot';
 import { RunnerViewportControls } from './RunnerViewportControls';
 import {
   createContactShadowTexture,
@@ -445,6 +446,8 @@ export function createAnatomyViewportScene({
     brushSurfaceRing: gizmo.brushSurfaceRing,
     brushDepthLine: gizmo.brushDepthLine,
   };
+
+  controls.orbitPivotResolver = createOrbitPivotResolver(runtime);
 
   muscleGroup.userData = { muscleMatBase, muscleMatSelected, isSoftwareGl };
 

@@ -186,6 +186,7 @@ export async function stepAnatomyViewportFrame({
         5.5 * Math.sin(theta),
         -4.4 * Math.cos(theta),
       );
+      sr.controls.shiftTargetGoal(deltaX, deltaZ);
       sr.controls.target.x += deltaX;
       sr.controls.target.z += deltaZ;
       sr.camera.position.x += deltaX;
@@ -196,6 +197,7 @@ export async function stepAnatomyViewportFrame({
       const deltaZ = -sr.characterRoot.position.z;
       sr.characterRoot.position.set(0, 0, 0);
       sr.characterRoot.rotation.set(0, 0, 0);
+      sr.controls.shiftTargetGoal(deltaX, deltaZ);
       sr.controls.target.x += deltaX;
       sr.controls.target.z += deltaZ;
       sr.camera.position.x += deltaX;
