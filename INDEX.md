@@ -35,6 +35,7 @@
 | **肩臂动作参考 GIF** | `research/animations/arm/` | `research/animations/arm/README.md` | 原始逐帧全身动作与肩部裁切参考动画 |
 | **视口 3D 场景与光照材质** | `src/scene/viewportSceneSetup.ts` | `src/scene/index.ts` | Three.js WebGLRenderer、舞台、阴影与关节软骨材质 |
 | **视口零堆分配单帧步进** | `src/scene/viewportFrameStep.ts` | `src/scene/index.ts` | 帧率监控、步态/跳跃踢腿动画、肌肉发力、XPBD 求解与网格刷新 |
+| **NeDO 可选软体求解器** | `src/scene/viewportNedoStep.ts` | `src/hooks/useNedoRuntime.ts` | XPBD 默认；NeDO 接管锚点→钉扎→GPU 推进→1 帧回读→`skinDisp`，守卫 trip 自动回退 shadow |
 | **相机操作与射线拾取** | `src/scene/blenderControls.ts` | `src/scene/viewportPointerController.ts` | Blender 风格操作、手柄拖拽与笔刷交互 |
 | **骨架骨骼解剖 3D 网格** | `src/scene/armatureGeometry.ts` | `src/scene/osteologyBuilders.ts` | 股骨髁、胫骨平台、髌骨、半月板与关节软骨网格 |
 | **主编辑器状态与防抖重建** | `src/hooks/useAnatomyEditorState.ts` | `src/AppCore.tsx` | 体型切换原子状态、防抖异步重建、动画切换与静态姿势检查 |
@@ -111,7 +112,10 @@
 |---|---|---|---|
 | `src/scene/index.ts` | 26 | 🟢 合规 | **场景公共门面**：统一向外暴露场景构造、单帧步进、手柄与控制器 |
 | `src/scene/viewportSceneSetup.ts` | 477 | 🟢 合规 | Three.js 渲染器、主灯光、阴影、地台网格、透明软骨材质与初始场景 |
-| `src/scene/viewportFrameStep.ts` | 563 | 🟡 临界 | 单帧步进主循环：动画姿态与 activation、CPU/WASM 组织求解及网格写回 |
+| `src/scene/viewportFrameStep.ts` | 588 | 🟡 临界 | 单帧步进主循环：动画姿态与 activation、CPU/WASM 组织求解及网格写回；NeDO 激活时切换求解分支 |
+| `src/scene/viewportNedoStep.ts` | 206 | 🟢 合规 | NeDO 视口步进：锚点、钉扎、GPU 推进、1 帧回读、位移重基与预算上报 |
+| `src/scene/nedoWebGpuBridge.ts` | 221 | 🟢 合规 | 离屏 WebGPU 世界、软体句柄、ringSize=2 回读、诊断缓存与延迟销毁 |
+| `src/scene/nedoBudgetGuard.ts` | 130 | 🟢 合规 | NeDO 慢帧/NaN/超速/设备丢失的预算守卫与一次性降级 |
 | `src/scene/viewportPointerController.ts` | 342 | 🟢 合规 | 指针拾取、射线投射、手柄拖拽与笔刷交互控制器 |
 | `src/scene/viewportHandles.ts` | 187 | 🟢 合规 | 关节、肌肉站位与截面环 3D 拖拽手柄及笔刷 gizmo 构建与同步 |
 | `src/scene/viewportLayerSync.ts` | 544 | 🟡 临界 | 骨架、肌肉、外皮、筋膜、体素网格的图层按需增量重建与材质同步 |

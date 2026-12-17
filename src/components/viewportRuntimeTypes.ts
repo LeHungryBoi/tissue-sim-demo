@@ -5,6 +5,8 @@ import type {
   LegacyFatSimBuffers,
   MuscleMeshData,
   MuscleSimBuffers,
+  NedoBackend,
+  NedoSoftLayer,
   OsteologyProxy,
   RunRigCache,
   SelfCollisionContext,
@@ -87,6 +89,15 @@ export interface AnatomyViewportSceneRuntime {
   selfCollisionContext: SelfCollisionContext;
   simBuffers: FatSimBuffers;
   legacySimBuffers: LegacyFatSimBuffers | null;
+  /** Optional NeDO soft-body layer; owned by the NeDO backend that created it. */
+  nedoLayer: NedoSoftLayer | null;
+  nedoLayerBackend: NedoBackend | null;
+  nedoLayerSimGeneration: number;
+  nedoLayerVoxelCount: number;
+  /** Latched layer-build failure; prevents retrying a rejected mesh every frame. */
+  nedoLayerError: string | null;
+  /** Last measured NeDO stage cost in ms (sync/pins/advance/schedule/readback write). */
+  nedoLastStepMs: number;
   voxelStiffnessDirty: boolean;
   activeFatSolver: FatSolverMode;
   simGeneration: number;

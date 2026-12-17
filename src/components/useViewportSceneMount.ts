@@ -115,8 +115,13 @@ export function useViewportSceneMount({
             p.mode === 'swing' ||
             p.mode === 'armature' ||
             p.mode === 'inspect';
+          const nedoRunning =
+            p.fatSolver === 'nedo' &&
+            Boolean(p.nedoBackend) &&
+            !p.nedoStatus?.lastError;
           const keepRunning =
             (p.runSettings.playing && animId !== 'static' && isAnimMode) ||
+            (nedoRunning && Boolean(sceneRefs.current?.tissueSettling)) ||
             ((p.mode === 'preview' || p.mode === 'swing') &&
               (p.poke.preset !== 'none' ||
                 Boolean(interactivePokeRef.current?.active) ||

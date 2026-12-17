@@ -127,6 +127,7 @@ export { computeVoxelStats, paintVoxelsWithSphereBrush, stiffnessToRgb } from '.
 
 export { resetMuscleSimBuffers, type MuscleSimBuffers } from './musclePhysics';
 export {
+  computeFatAnchorStage,
   createSelfCollisionContext,
   DEFAULT_FAT_PHYSICS,
   resetFatSimBuffers,

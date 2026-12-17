@@ -211,4 +211,19 @@ export function useViewportSyncEffects(
     rebuildFatVoxelsForRuntime(sr, props);
     sr.requestRender();
   }, [props.voxels, props.voxelPitch, props.bones.length]);
+
+  useEffect(() => {
+    const sr = sceneRefs.current;
+    if (!sr) return;
+    // NeDO world creation / guard trips arrive asynchronously; wake the on-demand
+    // loop so the solver switch (and its XPBD fallback) takes effect immediately.
+    if (props.fatSolver === 'nedo' && props.nedoBackend) sr.tissueSettling = true;
+    sr.requestRender();
+  }, [
+    props.fatSolver,
+    props.nedoBackend,
+    props.nedoStatus?.mode,
+    props.nedoStatus?.lastError,
+    props.nedoStatus?.supported,
+  ]);
 }

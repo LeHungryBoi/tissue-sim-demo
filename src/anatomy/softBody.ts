@@ -7,7 +7,11 @@
 import { clamp, getSharedBoneDualQuats } from './math';
 import type { MuscleSimBuffers } from './musclePhysics';
 import { DEFAULT_FAT_PHYSICS, type ActivePokeInput } from './pokeProbe';
-import { computeRawInnerCap, resolveFatSwingTuning } from './skinSwingHeatmap';
+import {
+  computeRawInnerCap,
+  resolveFatSwingTuning,
+  type FatSwingTuning,
+} from './skinSwingHeatmap';
 import {
   resolveFatVoxelSelfCollisions,
   type SelfCollisionContext,
@@ -380,27 +384,23 @@ export function resetFatSimBuffers(sim: FatSimBuffers): void {
 }
 
 /**
- * Biomechanical Bone -> Muscle -> Fat viscoelastic soft-body simulation:
- * 1. Nearest muscle/bone chain drives each voxel's animated anchor & outward muscle normal (via DQS).
- * 2. Fused 2x implicit-Euler viscoelastic integration + alternating Gauss-Seidel XPBD constraints.
- * 3. Hard muscle-wall contact and capsule self-collision prevent interpenetration.
+ * Stage 1 shared by every fat solver path: Bone -> Muscle -> Fat anchors (DQS), rotated
+ * muscle normals, muscle bulge offsets and inertial acceleration.
+ * Writes `anchorWorldPos`, `muscleOffset`, `worldNormal`, `accel*` and the previous-anchor
+ * history. It does not integrate or constrain the soft body, so NeDO can reuse the exact
+ * anchor targets that XPBD would have produced.
  */
-export function stepFatSimulation(
+export function computeFatAnchorStage(
   sim: FatSimBuffers,
   voxels: FatVoxel[],
   boneSkinMatrices: Float32Array,
-  _boneCenters: Float32Array,
-  dtRaw: number,
-  jiggleScale: number,
-  running: boolean,
-  fatPhysics: FatPhysicsSettings = DEFAULT_FAT_PHYSICS,
-  poke: ActivePokeInput | null = null,
-  muscleSim: MuscleSimBuffers | null = null,
-  selfCollision: SelfCollisionContext | null = null,
-): number {
-  const dt = Math.min(Math.max(dtRaw, 0.004), 0.04);
+  muscleSim: MuscleSimBuffers | null,
+  dt: number,
+  resetMotion: boolean,
+  tuning: FatSwingTuning,
+): void {
   const n = voxels.length;
-  if (n === 0 || n !== sim.voxelCount) return 0;
+  if (n === 0 || n !== sim.voxelCount || !(dt > 0)) return;
 
   const soa = sim.soa;
   if (!soa.populated) {
@@ -408,51 +408,10 @@ export function stepFatSimulation(
   }
 
   const invDt = 1 / dt;
-  const subDt = dt * 0.5;
-  const softScale = clamp(fatPhysics.softness, 0, 4.0);
-  const dampRatioBase = clamp(fatPhysics.damping, 0.05, 1.6);
-  const couplingStrength = clamp(fatPhysics.coupling, 0, 1);
-  const fasciaBiasScale = clamp(
-    fatPhysics.fasciaStiffness ?? DEFAULT_FAT_PHYSICS.fasciaStiffness,
-    0,
-    1.5,
-  );
-  const fasciaClampScale = fasciaBiasScale * 0.9;
-  const jScale = Math.max(0, jiggleScale) * softScale;
-  const firstFrame = !sim.hasPrevFrame;
-  const tuning = resolveFatSwingTuning(fatPhysics);
   const { dq, boneCount: dqBoneCount } = getSharedBoneDualQuats(boneSkinMatrices);
-  const pokeActive = Boolean(poke && poke.active && poke.depth > 0.0005);
-
-  if (!pokeActive && softScale > 1e-4 && jScale > 1e-4) {
-    const wasmMaxDisp = stepFatSimulationWasm(
-      sim,
-      dq,
-      dqBoneCount,
-      dt,
-      subDt,
-      softScale,
-      dampRatioBase,
-      couplingStrength,
-      fasciaBiasScale,
-      jScale,
-      running,
-      muscleSim,
-      selfCollision,
-      tuning,
-    );
-    if (wasmMaxDisp >= 0) return wasmMaxDisp;
-  }
-  syncFatWasmStateToJs(sim);
-
   const maxBoneIdx = dqBoneCount - 1;
-
-  const accelX = sim.accelX;
-  const accelY = sim.accelY;
-  const accelZ = sim.accelZ;
   const velocityAlpha = 1.0 - Math.exp(-dt / 0.035);
   const oneMinusVelAlpha = 1.0 - velocityAlpha;
-  const resetMotion = firstFrame || !running;
 
   const {
     restPos,
@@ -461,25 +420,21 @@ export function stepFatSimulation(
     boneIndex2,
     primaryBoneWeight,
     nearestMuscleIndex,
-    muscleInfluence,
     muscleEnvInf,
-    stiffness,
-    fasciaBias,
-    muscleDist,
-    floorClearScaled,
   } = soa;
   const worldNormal = sim.worldNormal;
   const muscleOffset = sim.muscleOffset;
   const anchorWorldPos = sim.anchorWorldPos;
   const prevAnchorPos = sim.prevAnchorPos;
   const prevAnchorVel = sim.prevAnchorVel;
+  const accelX = sim.accelX;
+  const accelY = sim.accelY;
+  const accelZ = sim.accelZ;
   const mCount = muscleSim ? muscleSim.muscleCount : 0;
   const mBulges = muscleSim ? muscleSim.contractionBulges : null;
   const mLag = muscleSim ? muscleSim.bellyLag : null;
   const mWrap = muscleSim ? muscleSim.boneWrapPush : null;
-  const mPoke = muscleSim ? muscleSim.pokeIndent : null;
 
-  // Stage 1: Bone -> Muscle -> Fat anchor positions (DQS), rotated muscle normals & inertial forces
   for (let i = 0; i < n; i++) {
     const i3 = i * 3;
     const rx = restPos[i3];
@@ -628,6 +583,90 @@ export function stepFatSimulation(
       prevAnchorVel[i3 + 2] = svz;
     }
   }
+}
+
+/**
+ * Biomechanical Bone -> Muscle -> Fat viscoelastic soft-body simulation:
+ * 1. Nearest muscle/bone chain drives each voxel's animated anchor & outward muscle normal (via DQS).
+ * 2. Fused 2x implicit-Euler viscoelastic integration + alternating Gauss-Seidel XPBD constraints.
+ * 3. Hard muscle-wall contact and capsule self-collision prevent interpenetration.
+ */
+export function stepFatSimulation(
+  sim: FatSimBuffers,
+  voxels: FatVoxel[],
+  boneSkinMatrices: Float32Array,
+  _boneCenters: Float32Array,
+  dtRaw: number,
+  jiggleScale: number,
+  running: boolean,
+  fatPhysics: FatPhysicsSettings = DEFAULT_FAT_PHYSICS,
+  poke: ActivePokeInput | null = null,
+  muscleSim: MuscleSimBuffers | null = null,
+  selfCollision: SelfCollisionContext | null = null,
+): number {
+  const dt = Math.min(Math.max(dtRaw, 0.004), 0.04);
+  const n = voxels.length;
+  if (n === 0 || n !== sim.voxelCount) return 0;
+
+  const soa = sim.soa;
+  if (!soa.populated) {
+    populateFatVoxelSoA(soa, voxels, sim.constraintEdges, sim.tetrahedra, sim.tetraRestVolumes);
+  }
+
+  const invDt = 1 / dt;
+  const subDt = dt * 0.5;
+  const softScale = clamp(fatPhysics.softness, 0, 4.0);
+  const dampRatioBase = clamp(fatPhysics.damping, 0.05, 1.6);
+  const couplingStrength = clamp(fatPhysics.coupling, 0, 1);
+  const fasciaBiasScale = clamp(
+    fatPhysics.fasciaStiffness ?? DEFAULT_FAT_PHYSICS.fasciaStiffness,
+    0,
+    1.5,
+  );
+  const fasciaClampScale = fasciaBiasScale * 0.9;
+  const jScale = Math.max(0, jiggleScale) * softScale;
+  const firstFrame = !sim.hasPrevFrame;
+  const tuning = resolveFatSwingTuning(fatPhysics);
+  const { dq, boneCount: dqBoneCount } = getSharedBoneDualQuats(boneSkinMatrices);
+  const pokeActive = Boolean(poke && poke.active && poke.depth > 0.0005);
+
+  if (!pokeActive && softScale > 1e-4 && jScale > 1e-4) {
+    const wasmMaxDisp = stepFatSimulationWasm(
+      sim,
+      dq,
+      dqBoneCount,
+      dt,
+      subDt,
+      softScale,
+      dampRatioBase,
+      couplingStrength,
+      fasciaBiasScale,
+      jScale,
+      running,
+      muscleSim,
+      selfCollision,
+      tuning,
+    );
+    if (wasmMaxDisp >= 0) return wasmMaxDisp;
+  }
+  syncFatWasmStateToJs(sim);
+
+  const resetMotion = firstFrame || !running;
+  computeFatAnchorStage(sim, voxels, boneSkinMatrices, muscleSim, dt, resetMotion, tuning);
+
+  const {
+    nearestMuscleIndex,
+    muscleInfluence,
+    stiffness,
+    fasciaBias,
+    muscleDist,
+    floorClearScaled,
+  } = soa;
+  const worldNormal = sim.worldNormal;
+  const muscleOffset = sim.muscleOffset;
+  const anchorWorldPos = sim.anchorWorldPos;
+  const mCount = muscleSim ? muscleSim.muscleCount : 0;
+  const mPoke = muscleSim ? muscleSim.pokeIndent : null;
 
   if (softScale <= 1e-4 || jScale <= 1e-4) {
     sim.voxelDisp.fill(0);

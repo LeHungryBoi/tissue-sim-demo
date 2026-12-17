@@ -88,8 +88,16 @@ class BridgeSoftBody implements NedoSoftBodyHandle {
   }
 
   dispose(): void {
-    this.stream.dispose();
-    this.world.removeBody(this.body);
+    try {
+      this.stream.dispose();
+    } catch {
+      // A readback may already be retired by world.dispose().
+    }
+    try {
+      this.world.removeBody(this.body);
+    } catch {
+      // World teardown already removed it.
+    }
   }
 }
 
@@ -183,7 +191,11 @@ export async function createNedoViewportBridge(
       for (const body of bodies) body.dispose();
       bodies.clear();
       listeners.clear();
-      world.dispose();
+      try {
+        world.dispose();
+      } catch {
+        // Device may already be lost; the trip path has already reported it.
+      }
     },
   };
 

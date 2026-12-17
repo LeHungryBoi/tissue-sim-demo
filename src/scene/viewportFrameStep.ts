@@ -39,6 +39,11 @@ import {
 } from '../anatomy/legacySoftBody';
 import type { AnatomyViewportSceneRuntime } from '../components/viewportRuntimeTypes';
 import {
+  isNedoSoftStepActive,
+  releaseNedoSoftLayer,
+  stepNedoSoftStage,
+} from './viewportNedoStep';
+import {
   rebuildSimulationsForRuntime,
   syncInstancedVoxelsFromBuffers,
 } from '../components/viewportSimLifecycle';
@@ -113,20 +118,24 @@ export async function stepAnatomyViewportFrame({
 }: StepAnatomyViewportFrameOptions): Promise<void> {
   const p = getProps();
   const { tmpVecA, tmpVecB, tmpDir, tmpMid, tmpMat4, upVec } = scratch;
+  const nedoActive = isNedoSoftStepActive(p);
+  if (!nedoActive) releaseNedoSoftLayer(sr);
 
   // Switch solvers without mixing simulation histories.
   if (p.fatSolver !== sr.activeFatSolver) {
     resetFatSimBuffers(sr.simBuffers);
     if (sr.legacySimBuffers) resetLegacyFatSimBuffers(sr.legacySimBuffers);
     rebuildSimulationsForRuntime(sr, p.voxels, p.fatSolver);
+    // Let the first NeDO frames render while the world/readback warms up.
+    if (p.fatSolver === 'nedo') sr.tissueSettling = true;
   }
 
   if (p.fatSolver === 'legacy' && !sr.legacySimBuffers) {
     sr.legacySimBuffers = createLegacyFatSimBuffers(p.voxels);
   }
 
-  // P0 note: `nedo` only warms the WebGPU world through useNedoRuntime; the XPBD
-  // path below still solves and drives the skin, so choosing NeDO changes no visuals yet.
+  // P1-5: `nedo` replaces only the fat-solver branch. When the backend is not
+  // ready/supported (or the guard tripped), the XPBD path below runs as shadow.
 
   let simDt = isSoftwareGl ? 0.032 : Math.min(Math.max(dt, 0.001), 0.05);
   const poseCheckActive = p.mode === 'poseCheck';
@@ -235,7 +244,7 @@ export async function stepAnatomyViewportFrame({
   } else {
     sr.lastPoseCheckKey = '';
     sr.poseCheckSettleFrames = 0;
-    if (animationId === 'static' && !cyclePokeActive && !manualPokeActive) {
+    if (animationId === 'static' && !cyclePokeActive && !manualPokeActive && !nedoActive) {
       sr.tissueSettling = false;
     }
   }
@@ -247,6 +256,7 @@ export async function stepAnatomyViewportFrame({
     holdAnimFrame ||
     cyclePokeActive ||
     manualPokeActive ||
+    nedoActive ||
     sr.tissueSettling;
 
   const transitioningToRest = !simActive && sr.wasSimActive;
@@ -383,7 +393,18 @@ export async function stepAnatomyViewportFrame({
     activePoke,
   );
 
-  if (p.fatSolver === 'legacy' && sr.legacySimBuffers) {
+  if (nedoActive) {
+    // P1-5: NeDO owns anchors → pins → GPU advance → next-frame readback.
+    // XPBD stays untouched and resumes immediately if the guard trips or the
+    // user switches solvers.
+    maxDisp = stepNedoSoftStage({
+      sr,
+      pose: { boneSkinMatrices: pose.boneSkinMatrices },
+      props: p,
+      dt: simDt,
+      simActive,
+    });
+  } else if (p.fatSolver === 'legacy' && sr.legacySimBuffers) {
     maxDisp = stepLegacyFatSimulation(
       sr.legacySimBuffers,
       frameVoxels,

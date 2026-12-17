@@ -2,7 +2,8 @@
  * Purpose: Own the NeDO bridge lifecycle behind the optional `nedo` fat-solver mode.
  * Inputs: the user's persisted FatSolverMode selection.
  * Outputs: NedoUiStatus + retry + the bridge/guard handles the viewport step consumes (P1-5).
- * P1 scope: lazy world creation and budget/trip reporting only; the XPBD skin path still runs.
+ * P1-5: once the viewport reports NeDO frames, status flips to `active`; a guard trip
+ * drops it back to `shadow` and the XPBD branch resumes on the next frame.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FatSolverMode, NedoUiStatus } from '../anatomy';
@@ -58,6 +59,7 @@ export function useNedoRuntime(solver: FatSolverMode): NedoRuntimeHandle {
   const [attempt, setAttempt] = useState(0);
   const [result, setResult] = useState<NedoRuntimeResult>({});
   const [backend, setBackend] = useState<NedoViewportBridge | null>(null);
+  const [active, setActive] = useState(false);
   const guardRef = useRef<NedoBudgetGuard | null>(null);
   if (guardRef.current === null) guardRef.current = new NedoBudgetGuard();
   const guard = guardRef.current;
@@ -75,12 +77,14 @@ export function useNedoRuntime(solver: FatSolverMode): NedoRuntimeHandle {
   useEffect(() => {
     if (solver !== 'nedo' || !capability?.supported) {
       setBackend(null);
+      setActive(false);
       return;
     }
     let cancelled = false;
     let bridge: NedoViewportBridge | null = null;
     let unsubscribe: (() => void) | null = null;
     setResult({});
+    setActive(false);
     void (async () => {
       try {
         const created = await createNedoViewportBridge(NEDO_WORLD_OPTIONS);
@@ -93,6 +97,7 @@ export function useNedoRuntime(solver: FatSolverMode): NedoRuntimeHandle {
         setResult({ createMs: created.createMs });
         unsubscribe = created.onTrip((trip) => {
           guard.reportTrip(trip.kind, describeTrip(trip));
+          setActive(false);
           setResult((prev) => ({ ...prev, trip: describeTrip(trip) }));
         });
       } catch (err) {
@@ -102,7 +107,13 @@ export function useNedoRuntime(solver: FatSolverMode): NedoRuntimeHandle {
     return () => {
       cancelled = true;
       if (unsubscribe) unsubscribe();
-      if (bridge) bridge.dispose();
+      if (bridge) {
+        // The viewport may still be inside advance()/scheduleReadback() for the
+        // current frame. Let that frame retire before tearing down the Dawn
+        // instance; disposing inline raises "external Instance reference" errors.
+        const retiring = bridge;
+        setTimeout(() => retiring.dispose(), 250);
+      }
     };
   }, [solver, capability?.supported, attempt]);
 
@@ -110,19 +121,26 @@ export function useNedoRuntime(solver: FatSolverMode): NedoRuntimeHandle {
   const retry = useCallback(() => {
     if (getCachedNedoCapability()?.supported === false) clearNedoCapabilityCache();
     guard.reset();
+    setActive(false);
     setResult({});
     setAttempt((n) => n + 1);
   }, [guard]);
 
   const consumeGuardTrip = useCallback(() => {
     const trip = guard.consumeTrip();
-    if (trip) setResult((prev) => ({ ...prev, trip: trip.detail }));
+    if (trip) {
+      setActive(false);
+      setResult((prev) => ({ ...prev, trip: trip.detail }));
+    }
   }, [guard]);
 
   const reportFrame = useCallback(
     (frameMs: number, diagnostics?: { nanDetected?: boolean; maxSpeed?: number }) => {
       guard.reportFrame(frameMs);
       if (diagnostics) guard.reportDiagnostics(diagnostics);
+      // Idempotent after the first frame; avoids a React render per frame.
+      setActive(true);
+      // A trip on this frame must win over the activation above.
       consumeGuardTrip();
     },
     [guard, consumeGuardTrip],
@@ -147,8 +165,11 @@ export function useNedoRuntime(solver: FatSolverMode): NedoRuntimeHandle {
     if (result.trip) {
       return { mode: 'shadow', supported, reason, lastError: result.trip, createMs: result.createMs, avgFrameMs };
     }
+    if (active) {
+      return { mode: 'active', supported, reason, createMs: result.createMs, avgFrameMs };
+    }
     return { mode: 'shadow', supported, reason, createMs: result.createMs, avgFrameMs };
-  }, [solver, capability, result, guard]);
+  }, [solver, capability, result, active, guard]);
 
   return { status, retry, backend, guard, reportFrame, reportDiagnostics };
 }
