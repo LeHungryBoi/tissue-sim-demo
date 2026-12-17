@@ -1,5 +1,5 @@
 /*
- * Purpose: Resolves a Blender-style dynamic orbit pivot from the pointer against the visible body.
+ * Purpose: Resolves a manual orbit pivot (Shift+Right-Click) from the pointer against the visible body.
  * Inputs: AnatomyViewportSceneRuntime and pointer client coordinates.
  * Outputs: World-space pivot point (model hit or current body center); no scene mutation.
  * To change how orbit deltas are applied, edit blenderControls.ts / RunnerViewportControls.ts.
@@ -9,8 +9,6 @@ import type { AnatomyViewportSceneRuntime } from '../components/viewportRuntimeT
 
 export interface OrbitPivotResult {
   point: THREE.Vector3;
-  /** True when the pointer ray hit visible model geometry rather than empty space. */
-  hitModel: boolean;
 }
 
 export type OrbitPivotResolver = (
@@ -108,12 +106,12 @@ export function createOrbitPivotResolver(sr: AnatomyViewportSceneRuntime): Orbit
     const skinMesh = sr.skinMesh;
     if (skinMesh && isRenderableMesh(skinMesh)) {
       const skinHits = raycaster.intersectObject(skinMesh, false);
-      if (skinHits.length > 0) return { point: skinHits[0].point.clone(), hitModel: true };
+      if (skinHits.length > 0) return { point: skinHits[0].point.clone() };
     }
 
     const modelHits = raycaster.intersectObjects(collectModelTargets(sr), false);
-    if (modelHits.length > 0) return { point: modelHits[0].point.clone(), hitModel: true };
+    if (modelHits.length > 0) return { point: modelHits[0].point.clone() };
 
-    return { point: computeBodyCenter(sr, new THREE.Vector3()), hitModel: false };
+    return { point: computeBodyCenter(sr, new THREE.Vector3()) };
   };
 }

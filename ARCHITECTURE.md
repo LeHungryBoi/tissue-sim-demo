@@ -85,7 +85,7 @@
 通过公共门面 `src/scene/index.ts` 对外输出，内部隔离渲染与交互逻辑：
 - **场景构建与材质** (`viewportSceneSetup.ts`, `viewportGizmos.ts`, `textures.ts`)：渲染器初始化、阴影、光照、地台、半透明软骨材质（`cartilageMat`）、gizmo 与相机。
 - **单帧物理步进主循环** (`viewportFrameStep.ts`, `frameRateTracker.ts`)：零堆分配的单帧步进主循环，统一调度奔跑轨迹计算、肩肱节律、静态姿势步进、组织稳定迭代、肌肉动力学收缩、XPBD/Legacy 软体求解及网格缓冲回写；暂停状态下的向前手动 scrub 以有界时间步推进模拟，避免遗漏 slider 事件累计的时间。
-- **用户交互与射线拾取** (`viewportPointerController.ts`, `viewportHandles.ts`, `blenderControls.ts`, `RunnerViewportControls.ts`, `orbitPivot.ts`, `touchNavigation.ts`)：支持 Blender 风格相机平移/旋转/缩放、动态轨道旋转枢轴（旋转开始时射线命中可见模型则围绕光标下表面点旋转；命中空白则平滑回到当前体型的身体中心，奔跑视口随角色根节点平移）、移动端触控手势、控制点拖拽、画笔笔刷投射与顶点射线拾取。
+- **用户交互与射线拾取** (`viewportPointerController.ts`, `viewportHandles.ts`, `blenderControls.ts`, `RunnerViewportControls.ts`, `orbitPivot.ts`, `touchNavigation.ts`)：支持 Blender 风格相机平移/旋转/缩放、手动轨道旋转枢轴（Shift + 右键单击射线拾取可见模型表面设为新枢轴，命中空白则重置为当前体型的身体中心；不改变相机位置与朝向，仅后续旋转围绕新枢轴，并在枢轴点短暂显示渐隐绿色指示球）、移动端触控手势、控制点拖拽、画笔笔刷投射与顶点射线拾取。
 - **骨架与骨科几何** (`armatureGeometry.ts`, `osteologyBuilders.ts`, `syncArmatureRuntime.ts`)：生成包含股骨内外侧髁、胫骨平台/隆突/粗隆、盾形髌骨、半透明软骨帽与 C 形半月板的完整解剖级骨架网格。
 - **图层生命周期同步** (`viewportLayerSync.ts`)：在解剖结构变更时按需重建外皮、肌肉、筋膜、脂肪体素与手柄图层。
 - **NeDO 可选求解器接入点** (`nedoCapability.ts`, `nedoLoader.ts`)：`probeNedoCapability()` 只请求 `GPUAdapter`（不创建设备）并缓存 `{ supported, reason, adapterLabel, vendor, architecture, isSoftwareAdapter, shaderF16, limits }`，SwiftShader / llvmpipe / fallback 适配器判为 `software-adapter` 并禁用；`loadNedoCore()` 通过动态 `import()` 拉取 `nedo-web-sim`（含权重 chunk），不进入首屏 chunk。XPBD 仍是默认求解器；只有 `solver === 'nedo' && supported && backend 存活且未 trip` 时 NeDO 才接管脂肪求解，否则帧循环走 XPBD（包括 `starting` / `fallback`）。
@@ -109,9 +109,10 @@
   - **重要限制**：目前 Shoulder Flex 仍是运动学目标姿态；activation 由动画相位指定，肌肉收缩尚未通过 moment arm / muscle force / joint torque 反向驱动骨骼。这是一条主动肌肉形变与被动拉伸检视管线，还不是用户要求的 muscle-driven rig。
 - **皮下筋膜系统** (`fascia.ts`, `fasciaTracts.ts`)：
   - 基于包络外皮流形平滑内缩生成的珠光色水密筋膜网格；通过各解剖分区刚度场在肌肉与外皮之间维持严密的层级间距（`肌肉 < 筋膜 < 外皮`），并对深层折痕执行自碰撞舒缓。
-- **皮肤、脂肪场与体素化** (`skinEnvelope.ts`, `skinEnvelopeMounds.ts`, `skinTorsoSlice.ts`, `skinMorphTargets.ts`, `surfaceNets.ts`, `skin.ts`, `skinPresets.ts`, `skinMesh.ts`, `skinMeshVertexBindings.ts`, `skinZoneRules.ts`, `skinVoxelBinding.ts`, `skinBindingSmoothing.ts`, `voxelizer.ts`, `fatDistribution.ts`)：
+- **皮肤、脂肪场与体素化** (`skinEnvelope.ts`, `skinEnvelopeMounds.ts`, `skinTorsoSlice.ts`, `skinMorphTargets.ts`, `surfaceNets.ts`, `skinTopologyFit.ts`, `meshClosestPoint.ts`, `skinTopologyTemplateData.ts`, `skin.ts`, `skinPresets.ts`, `skinMesh.ts`, `skinMeshVertexBindings.ts`, `skinZoneRules.ts`, `skinVoxelBinding.ts`, `skinBindingSmoothing.ts`, `voxelizer.ts`, `fatDistribution.ts`)：`
   - 基于 Surface Nets 的连续包络、多节点皮肤笼（11 躯干环、9 臂环含远端上臂 `lowerUpperArm` 与肱桡肌过渡 `brachioradialis`、9 腿环含臀下过渡 `subGlute`，支持 `0% / 10% / 100% / 150% / 200%` 截面环缩放 + 8 向 `diagRadii` 躯干切片）与解剖细节混合外皮，对齐 `research/*.glb` 与 `ImageReference/` 参考体型，塑造匀称肩斜方肌、自然手腕收束与圆润臀腿过渡，并针对高体脂支持腹部悬垂脂垫（pannus）、三头肌后侧脂肪堆积与独立双侧胸部体积（胸骨中线粘连凹槽与胸下皱襞）。
   - 皮下脂肪采用「肌肉表面 + 脂肪壳」模型：`skinEnvelope.ts` 以肌肉融合 SDF 向外偏移 `fatShellLimb` / `fatShellTorso` 生成外皮（厚度仅由 `bodyFat` 与骨架缩放决定，不依赖肌肉尺寸），再与体脂脂垫/控制网 SDF 平滑并集；`roundWeight` 控制肌肉间沟槽融合半径，随体脂与 `fatRounding` 升高而柔化。100% 脂肪 / 100% 肌肉保留略可读的肌肉轮廓，高脂肪低肌肉由脂垫主导并隐藏肌肉，低脂肪高肌肉时皮肤紧贴肌肉表面；脂肪体素仍填充在皮肤内侧与肌肉表面之间。
+  - **皮肤拓扑重定向**：Surface Nets 抽取后，`skinTopologyFit.ts` 将项目自有的四边面流参考模型模板（`skinTopologyTemplateData.ts`，由 `tools/skin-topology/buildSkinTemplate.mjs` 从 `research/body-reference/*.glb` 的形态键实际体型生成：4,970 顶点 / 9,936 三角面、94% quad-graph valence-4、5 个切面封盖）拟合到当前外皮形状：四态体型混合 → 按烘焙参考骨段权重对 SomaForge 骨架做 LBS 对齐 → 缓存目标顶点覆盖拉取 → 复用的外皮 SDF 网格三线性牛顿投影（保留肌沟/褶皱）→ 切向拉普拉斯松弛并重投影去折叠。下游绑定/脂肪体素/筋膜全部自动继承干净拓扑，拟合约 0.6–0.8 s；200% 脂肪/200% 肌肉极端褶皱内仍有少量折叠薄片（已知问题）。
   - **5 个独立解剖区隔**（躯干、左右臂、左右腿）严格隔离蒙皮权重与体素绑定；经 48 轮区隔内 Laplacian 扩散与 C0 软阈值修剪，彻底根除关节过度弯曲时的撕裂跳变。
 - **软组织求解器与 CPU/WASM 内核** (`softBody.ts`, `xpbdFatSolver.ts`, `softBodyTopology.ts`, `skinStretchCoupling.ts`, `skinSwingHeatmap.ts`, `selfCollision.ts`, `gluteThighContact.ts`, `wasmEmit.ts`, `simWasmKernels.ts`, `simWasmFatKernels.ts`, `simWasmMeshKernels.ts`, `simWasmMuscleKernel.ts`, `simWasmContactKernels.ts`, `animations/`, `staticPoses.ts`)：
   - 核心求解器采用 `CUBE2` 四面体/晶格拓扑（每个体素立方体 2 个中心对角四面体）与扩展位置动力学（XPBD），默认耦合度 `0.80`（正向增强锚点刚度并收敛位移上限）、平滑加速度限幅（`20 / 30 / 20 m/s²`）与渐进式胶原牵拉软膝上限（超出 `75%` 局部上限平滑饱和，硬上限 `88mm`）；所有 12 项扩展晃动参数均通过 `resolveFatSwingTuning` 实时同步至 CPU WASM/JS 路径，`skinSwingHeatmap.ts` 提供零堆分配顶点热力图着色并直接写入 `skinColorAttr`。CPU 路径采用融合双半步隐式欧拉积分、3 轮 Jacobi 约束迭代（按整帧 `dt` 折算速度回写；紧致 24B 边 / 40B 四面体布局）、活跃边压缩 Gauss-Seidel PBD 真皮膜拉伸（皮肤前/后各 5 轮、筋膜 1 轮）与 2 帧步幅的皮肤-脂肪应变牵引。
@@ -207,9 +208,10 @@
      `goto <url>`、`params k=v,k=v`（经 `__somaEditor/__somaVisual.setParams` 原地改参不刷新）、`eval <js>`、`shot <path> [--hide-ui]`、`wait --fn/--selector/ms`、`resize`、`reload`、`errors`/`clear`、`status`/`stop`。
    - 通过 `node tools/live-page.mjs __serve --url ...` 以后台命令启动（agent Shell 结束时会清理普通子进程）；Vite HMR 会直接刷新同一页面。`SOMA_LIVE_PAGE` 可覆盖默认端口地址。
 
-7. **皮肤拓扑评估实验台 (`tools/skin-topology/`)**
-   - 独立离线工具，不改生产管线：`meshTopology.mjs` / `analyzeRef.mjs`（参考 GLB 与当前 Surface Nets 皮肤拓扑指标）、`dumpCurrentSkin.ts`、`remeshSpike.mjs`（各向同性三角重网格原型）、`templateWarpSpike.mjs`（参考拓扑模板 ICP 变形原型）、`closestPointMesh.mjs`、`viewer.html` + `captureWire.mjs`（离线线框查看/截图）。
-   - 评估结论、候选对比与混合路线建议见 `docs/skin-topology-plan.md`。
+7. **皮肤拓扑模板与评估工具 (`tools/skin-topology/`)**
+   - 生产资产生成器：`buildSkinTemplate.mjs` 求值项目自有参考模型（`research/body-reference/*.glb`）的形态键、裁剪到 SomaForge 身体域、保留四边面配对并封盖 5 个切口环，输出 `src/anatomy/skinTopologyTemplateData.ts`（含四态位置、索引与骨段权重）。
+   - 离线评估工具：`meshTopology.mjs` / `analyzeRef.mjs`（参考模型与 Surface Nets 拓扑指标）、`dumpCurrentSkin.ts`、`remeshSpike.mjs`（各向同性三角重网格原型）、`templateWarpSpike.mjs`（早期 ICP 原型）、`closestPointMesh.mjs`、`viewer.html` + `captureWire.mjs`（离线线框查看/截图）。
+   - 实现细节、实测对比与已知遗留问题见 `docs/skin-topology-plan.md`。
 
 ---
 

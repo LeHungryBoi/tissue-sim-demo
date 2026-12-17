@@ -45,7 +45,7 @@ header banner that repeats this routing.
 | Osteology & knee cartilage 3D meshes | `src/scene/armatureGeometry.ts` | `osteologyBuilders.ts` |
 | Viewport scene construction | `src/scene/viewportSceneSetup.ts` | `viewportFrameStep.ts` |
 | Per-frame viewport update | `src/scene/viewportFrameStep.ts` | `viewportSceneSetup.ts` |
-| Camera navigation gestures | `src/scene/blenderControls.ts`, `src/scene/RunnerViewportControls.ts`, `src/scene/orbitPivot.ts` | `viewportPointerController.ts` |
+| Camera navigation gestures (Shift+Right-Click sets manual orbit pivot) | `src/scene/blenderControls.ts`, `src/scene/RunnerViewportControls.ts`, `src/scene/orbitPivot.ts` | `viewportPointerController.ts` |
 | Pointer / raycast interaction (paint, poke, handle drag) | `src/scene/viewportPointerController.ts` | `blenderControls.ts` |
 | Handle meshes and gizmos | `src/scene/viewportHandles.ts`, `src/scene/viewportGizmos.ts` | `viewportSceneSetup.ts` |
 | Layer visibility sync | `src/scene/viewportLayerSync.ts` | `viewportHandles.ts` |

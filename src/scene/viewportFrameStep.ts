@@ -107,6 +107,27 @@ function markSkinGeometryDirty(sr: AnatomyViewportSceneRuntime, p: Viewport3DPro
   }
 }
 
+const PIVOT_INDICATOR_HOLD_MS = 650;
+const PIVOT_INDICATOR_FADE_MS = 350;
+const PIVOT_INDICATOR_TOTAL_MS = PIVOT_INDICATOR_HOLD_MS + PIVOT_INDICATOR_FADE_MS;
+
+function updatePivotIndicator(sr: AnatomyViewportSceneRuntime, now: number): void {
+  if (!sr.pivotIndicatorActive) return;
+  const elapsed = now - sr.pivotIndicatorStartMs;
+  if (elapsed >= PIVOT_INDICATOR_TOTAL_MS) {
+    sr.pivotIndicator.visible = false;
+    sr.pivotIndicatorMaterial.opacity = 0;
+    sr.pivotIndicatorActive = false;
+    return;
+  }
+  if (elapsed > PIVOT_INDICATOR_HOLD_MS) {
+    sr.pivotIndicatorMaterial.opacity = Math.max(
+      0,
+      1 - (elapsed - PIVOT_INDICATOR_HOLD_MS) / PIVOT_INDICATOR_FADE_MS,
+    );
+  }
+}
+
 export async function stepAnatomyViewportFrame({
   sr,
   getProps,
@@ -116,6 +137,7 @@ export async function stepAnatomyViewportFrame({
   isSoftwareGl,
   scratch,
 }: StepAnatomyViewportFrameOptions): Promise<void> {
+  updatePivotIndicator(sr, performance.now());
   const p = getProps();
   const { tmpVecA, tmpVecB, tmpDir, tmpMid, tmpMat4, upVec } = scratch;
   const nedoActive = isNedoSoftStepActive(p);

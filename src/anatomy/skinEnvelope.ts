@@ -60,6 +60,7 @@ import {
   SKIN_ZONE_WAIST_MID_TORSO,
 } from './skinZoneRules';
 import { extractSurfaceNetsMesh } from './surfaceNets';
+import { fitSkinTopologyTemplate } from './skinTopologyFit';
 import type {
   MuscleDef,
   MuscleRegion,
@@ -1116,7 +1117,7 @@ export function buildEnvelopedSkinSurface(
 
   // Skip 4x finite-difference Newton projection: edge-crossing Surface Nets + volume-preserving Taubin
   // is already sub-millimeter accurate and avoids ~50,000 extra full-SDF evaluations.
-  const extracted = extractSurfaceNetsMesh(
+  const extractedNets = extractSurfaceNetsMesh(
     evalFullSkinSDF,
     bMin,
     bMax,
@@ -1125,6 +1126,33 @@ export function buildEnvelopedSkinSurface(
     res[2],
     taubinPasses,
     false,
+  );
+  // Retopologize the skin surface to the project-owned quad-flow reference template,
+  // fitted to the procedural skin SDF grid (including muscle/fat creases) instead of
+  // shipping the unstructured Surface Nets dual topology.
+  const extracted = fitSkinTopologyTemplate(
+    extractedNets.positions,
+    bodyFat,
+    muscleMass,
+    extractedNets,
+    {
+      pelvis: pelvisJ,
+      thorax: thoraxJ,
+      neckBase,
+      neckCut,
+      shoulderL,
+      elbowL,
+      wristL,
+      hipL,
+      kneeL,
+      ankleL,
+      shoulderR,
+      elbowR,
+      wristR,
+      hipR,
+      kneeR,
+      ankleR,
+    },
   );
 
   // Fast pose-independent anatomical zone classification (O(1) per vertex using skeletal capsules + axial projection)

@@ -268,6 +268,25 @@ export function createAnatomyViewportScene({
   inspectMarker.renderOrder = 30;
   inspectMarker.visible = false;
 
+  const pivotIndicatorMaterial = new THREE.MeshStandardMaterial({
+    color: 0x22c55e,
+    emissive: new THREE.Color(0x22ff66),
+    emissiveIntensity: 1.2,
+    roughness: 0.35,
+    metalness: 0.0,
+    transparent: true,
+    opacity: 1,
+    depthTest: false,
+    depthWrite: false,
+  });
+  const pivotIndicator = new THREE.Mesh(
+    new THREE.SphereGeometry(0.04, 20, 16),
+    pivotIndicatorMaterial,
+  );
+  pivotIndicator.renderOrder = 30;
+  pivotIndicator.visible = false;
+  scene.add(pivotIndicator);
+
   const layerParent = characterRoot ?? scene;
   layerParent.add(
     armatureGroup,
@@ -416,6 +435,10 @@ export function createAnatomyViewportScene({
     skinMat,
     skinWireMat,
     inspectMarker,
+    pivotIndicator,
+    pivotIndicatorMaterial,
+    pivotIndicatorActive: false,
+    pivotIndicatorStartMs: 0,
     boneMatBase: boneMat,
     boneMatSelected,
     cartilageMat,
@@ -448,6 +471,14 @@ export function createAnatomyViewportScene({
   };
 
   controls.orbitPivotResolver = createOrbitPivotResolver(runtime);
+  controls.onOrbitPivotSet = (point) => {
+    runtime.pivotIndicator.position.copy(point);
+    runtime.pivotIndicator.visible = true;
+    runtime.pivotIndicatorMaterial.opacity = 1;
+    runtime.pivotIndicatorActive = true;
+    runtime.pivotIndicatorStartMs = performance.now();
+    runtime.requestRender();
+  };
 
   muscleGroup.userData = { muscleMatBase, muscleMatSelected, isSoftwareGl };
 
@@ -458,6 +489,8 @@ export function createAnatomyViewportScene({
     renderer.dispose();
     envTex.dispose();
     contactShadowTex.dispose();
+    pivotIndicator.geometry.dispose();
+    pivotIndicatorMaterial.dispose();
     for (const d of stageDisposable) d.dispose();
     muscleTex.map.dispose();
     muscleTex.bumpMap.dispose();

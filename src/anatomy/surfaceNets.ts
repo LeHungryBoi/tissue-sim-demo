@@ -10,6 +10,13 @@ export interface SurfaceNetsResult {
   positions: Float32Array;
   normals: Float32Array;
   indices: Uint32Array;
+  /** Sampled scalar field and grid metadata for downstream retopology projection. */
+  field: Float32Array;
+  nx: number;
+  ny: number;
+  nz: number;
+  boundsMin: Vec3;
+  boundsMax: Vec3;
 }
 
 const CUBE_EDGES: [number, number][] = [
@@ -260,7 +267,7 @@ export function extractSurfaceNetsMesh(
   }
 
   const normals = computeVertexNormalsFast(positions, indices);
-  return { positions, normals, indices };
+  return { positions, normals, indices, field, nx, ny, nz, boundsMin, boundsMax };
 }
 
 /** Extracts unique undirected graph edges from triangle indices so diagonals aren't 2x-weighted. */

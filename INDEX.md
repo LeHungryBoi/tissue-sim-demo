@@ -26,7 +26,7 @@
 | **骨科 SDF 与内脏空腔排空** | `src/anatomy/osteologySdf.ts` | `src/scene/osteologyBuilders.ts` | 胸廓、骨盆、肩胛骨、股骨髁/胫骨平台骨科 SDF |
 | **外皮截面环与多段变形预设** | `src/anatomy/skinPresets.ts` | `src/anatomy/skinMorphTargets.ts` | 各体型外皮截面预设与 `[0%, 10%, 100%, 150%, 200%]` 截面环多节点偏移变形 |
 | **外皮生成式包络与脂肪堆积** | `src/anatomy/skinEnvelope.ts` | `skinEnvelopeMounds.ts`, `skinTorsoSlice.ts` | 连续外皮包络、基于肌肉表面外扩的皮下脂肪壳（厚度仅随体脂变化）、8 向躯干切片插值、乳房/胸下皱襞与下垂脂垫（pannus） |
-| **水密皮肤网格抽取** | `src/anatomy/surfaceNets.ts` | `src/anatomy/skinMesh.ts` | 双线性 Surface Nets 等值面多边形抽取 |
+| **水密皮肤网格抽取与四边面流重拓扑** | `src/anatomy/surfaceNets.ts` | `src/anatomy/skinTopologyFit.ts`, `src/anatomy/skinTopologyTemplateData.ts`, `src/anatomy/meshClosestPoint.ts`, `src/anatomy/skinMesh.ts` | Surface Nets 等值面抽取 + 参考模板骨架对齐 LBS / SDF 牛顿拟合重拓扑 |
 | **蒙皮 5 分区权重与体素绑定** | `src/anatomy/skinMeshVertexBindings.ts` | `src/anatomy/skinZoneRules.ts` | 躯干/双臂/双腿隔离绑定、48 轮扩散与 C0 软阈值 |
 | **真皮膜拉伸与脂肪耦合** | `src/anatomy/skinStretchCoupling.ts` | `src/anatomy/skinDeformation.ts` | 2 环活跃邻域 Gauss-Seidel PBD 约束与应变牵引 |
 | **自碰撞代理与臀沟贴合** | `src/anatomy/selfCollision.ts` | `src/anatomy/gluteThighContact.ts` | 胶囊体碰撞、脂肪凹陷与姿态驱动臀沟/大腿根内侧贴合开合 |
@@ -36,7 +36,7 @@
 | **视口 3D 场景与光照材质** | `src/scene/viewportSceneSetup.ts` | `src/scene/index.ts` | Three.js WebGLRenderer、舞台、阴影与关节软骨材质 |
 | **视口零堆分配单帧步进** | `src/scene/viewportFrameStep.ts` | `src/scene/index.ts` | 帧率监控、步态/跳跃踢腿动画、肌肉发力、XPBD 求解与网格刷新 |
 | **NeDO 可选软体求解器与实时调参** | `src/scene/viewportNedoStep.ts`, `src/anatomy/nedoPhysics.ts` | `src/hooks/useNedoRuntime.ts`, `src/anatomy/fatTetCage.ts`, `src/scene/nedoFatBackend.ts`, `src/components/ControlDockPreview.tsx` | XPBD 默认；`solver=nedo` 且硬件 WebGPU 可用时，脂肪笼（同骨 tet + 锚点弹簧）离屏 GPU 推进，非阻塞回读并做骨骼旋转输运后写回 `skinDisp`；`NedoPhysicsSettings` 6 项参数经 `backend.setPhysics` 实时更新材质/弹簧（不重建），持久化于 `soma.nedoPhysics`；软件适配器禁用，trip 自动 fallback XPBD |
-| **相机操作与射线拾取** | `src/scene/blenderControls.ts`, `src/scene/orbitPivot.ts` | `src/scene/viewportPointerController.ts` | Blender 风格操作、动态轨道旋转枢轴（模型命中点/身体中心）、手柄拖拽与笔刷交互 |
+| **相机操作与射线拾取** | `src/scene/blenderControls.ts`, `src/scene/orbitPivot.ts` | `src/scene/viewportPointerController.ts` | Blender 风格操作、Shift+右键单击手动设置轨道旋转枢轴（模型命中点/空白重置身体中心）并短暂显示绿色指示球、手柄拖拽与笔刷交互 |
 | **骨架骨骼解剖 3D 网格** | `src/scene/armatureGeometry.ts` | `src/scene/osteologyBuilders.ts` | 股骨髁、胫骨平台、髌骨、半月板与关节软骨网格 |
 | **主编辑器状态与防抖重建** | `src/hooks/useAnatomyEditorState.ts` | `src/AppCore.tsx` | 体型切换原子状态、防抖异步重建、动画切换与静态姿势检查；NeDO 调参状态与 `localStorage['soma.nedoPhysics']` 持久化 |
 | **CLI 自动化状态检视工具** | `tools/inspect-sim.mjs` | `docs/simulation-api.md` | 单命令指定体型/动画/多相位/姿势/图层/透明度/部位截图并输出 JSON |
@@ -126,9 +126,9 @@
 | `src/scene/armatureGeometry.ts` | 544 | 🟡 临界 | 骨架骨骼解剖 3D 网格生成（含内外侧髁、胫骨平台、髌骨、半月板与软骨帽） |
 | `src/scene/osteologyBuilders.ts` | 298 | 🟢 合规 | 骨科专用辅助网格构建器（髌骨盾、关节腔软骨层） |
 | `src/scene/syncArmatureRuntime.ts` | 128 | 🟢 合规 | 骨骼姿态变换矩阵写回 Three.js 骨架运行时网格 |
-| `src/scene/blenderControls.ts` | 430 | 🟢 合规 | Blender 风格轨道平移/旋转/缩放相机控制器，旋转开始时更新动态枢轴 |
-| `src/scene/RunnerViewportControls.ts` | 410 | 🟢 合规 | 奔跑场景跟随相机控制器，平滑跟踪奔跑角色中心并支持动态枢轴 |
-| `src/scene/orbitPivot.ts` | 119 | 🟢 合规 | 轨道旋转动态枢轴解析：射线拾取可见模型表面，空白回退当前体型身体中心 |
+| `src/scene/blenderControls.ts` | 459 | 🟢 合规 | Blender 风格轨道平移/旋转/缩放相机控制器；普通旋转围绕当前枢轴，Shift+右键单击手动设置枢轴 |
+| `src/scene/RunnerViewportControls.ts` | 439 | 🟢 合规 | 奔跑场景跟随相机控制器，平滑跟踪奔跑角色中心；Shift+右键单击手动设置枢轴 |
+| `src/scene/orbitPivot.ts` | 117 | 🟢 合规 | 手动轨道枢轴解析：射线拾取可见模型表面，空白回退当前体型身体中心 |
 | `src/scene/touchNavigation.ts` | 258 | 🟢 合规 | 移动端多指触控手势导航（双指缩放/平移） |
 | `src/scene/viewportGizmos.ts` | 155 | 🟢 合规 | 坐标轴 gizmo、网格底座与姿态调试辅助线 |
 | `src/scene/textures.ts` | 167 | 🟢 合规 | 程序化皮肤微法线贴图与阴影纹理生成器 |
@@ -167,8 +167,11 @@
 | `src/anatomy/skinMorphTargets.ts` | 348 | 🟢 合规 | `[0%, 10%, 100%, 150%, 200%]` 多节点皮肤笼形变（center / 4 向 radii / 8 向 diagDelta + 100% 协同） |
 | `src/anatomy/skinEnvelopeMounds.ts` | 289 | 🟢 合规 | 多节点胸大肌、臀部与腹壁包络隆起及褶皱参数曲线 |
 | `src/anatomy/skinTorsoSlice.ts` | 209 | 🟢 合规 | 躯干单调切片表、8 向 `diagRadii` SDF 求值与泪滴形颊部隆起 SDF |
-| `src/anatomy/skinEnvelope.ts` | 1225 | 🟡 临界 | 连续外皮包络、肌肉表面+体脂皮下脂肪壳（厚度不随肌肉量改变，保留肌肉轮廓与沟槽）、乳房/胸下皱襞分离、双臀/腿根防粘连、腹部下垂脂垫 |
-| `src/anatomy/surfaceNets.ts` | 450 | 🟢 合规 | 双线性 Surface Nets 算法，从 3D 标量场抽取平滑等值面网格 |
+| `src/anatomy/skinEnvelope.ts` | 1253 | 🟡 临界 | 连续外皮包络、肌肉表面+体脂皮下脂肪壳（厚度不随肌肉量改变，保留肌肉轮廓与沟槽）、乳房/胸下皱襞分离、双臀/腿根防粘连、腹部下垂脂垫；Surface Nets 抽取后接参考四边面流模板重拓扑 |
+| `src/anatomy/surfaceNets.ts` | 457 | 🟢 合规 | 双线性 Surface Nets 算法，从 3D 标量场抽取平滑等值面网格并返回采样场供模板拟合复用 |
+| `src/anatomy/skinTopologyFit.ts` | 557 | 🟡 临界 | 参考四边面流模板拟合：四态体型混合、骨架对齐 LBS、缓存覆盖拉取 + SDF 网格牛顿投影、切向松弛去褶皱 |
+| `src/anatomy/skinTopologyTemplateData.ts` | 21（生成） | 🟢 合规 | 生成资产：4 态参考模板位置/索引/骨段权重 base64（4,970 顶点 / 9,936 三角面 / 94% valence-4） |
+| `src/anatomy/meshClosestPoint.ts` | 88 | 🟢 合规 | 均匀网格最近顶点查询（模板拟合覆盖拉取加速） |
 | `src/anatomy/skinMesh.ts` | 97 | 🟢 合规 | 最终水密人体外皮网格装配与法线平滑 |
 | `src/anatomy/skinMeshVertexBindings.ts` | 558 | 🟡 临界 | 5 区隔严格隔离的骨骼蒙皮权重绑定，48 轮区隔内 Laplacian 扩散 |
 | `src/anatomy/skinZoneRules.ts` | 302 | 🟢 合规 | 5 个独立解剖区隔规则（躯干/双臂/双腿）、关节环带与腋下衰减 |
@@ -258,7 +261,7 @@
 依据工程规范（**单文件建议 500 行以内，硬上限 1200 行**），对接近或超出上限的文件特别标注：
 
 - 🟡 **超出软上限（建议注意职责隔离）**：
-  - `src/anatomy/skinEnvelope.ts` (1225 行)
+  - `src/anatomy/skinEnvelope.ts` (1253 行)
   - `src/anatomy/skinStretchCoupling.ts` (1114 行)
   - `src/anatomy/selfCollision.ts` (1101 行)
   - `src/anatomy/simWasmKernels.ts` (1069 行)
