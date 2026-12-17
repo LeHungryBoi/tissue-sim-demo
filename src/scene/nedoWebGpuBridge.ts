@@ -49,7 +49,7 @@ class BridgeSoftBody implements NedoSoftBodyHandle {
     private readonly body: NedoSoftBody,
   ) {
     // ringSize=2：本帧 schedule，下帧 consume，形成稳定的 1 帧延迟
-    this.stream = body.createReadbackStream({ ringSize: 2 });
+    this.stream = body.createReadbackStream({ ringSize: 2, includeVelocities: true });
   }
 
   get vertexCount(): number {
@@ -65,8 +65,8 @@ class BridgeSoftBody implements NedoSoftBodyHandle {
     return this.stream.scheduleReadback();
   }
 
-  consumePositions(out: Float32Array): boolean {
-    return this.stream.consumeLatest(out);
+  consumePositions(out: Float32Array, outVelocities?: Float32Array): boolean {
+    return this.stream.consumeLatest(out, outVelocities);
   }
 
   setPinTargets(indices: Uint32Array, targets: Float32Array): void {

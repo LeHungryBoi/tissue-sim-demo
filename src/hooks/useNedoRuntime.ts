@@ -17,7 +17,7 @@ import {
   type NedoViewportBridge,
 } from '../scene';
 
-/** Fixed step matching the XPBD solver cadence; 2 substeps caps the frame budget. */
+/** Fixed step matching the XPBD solver cadence; 2 substeps covers a clamped 1/60s frame. */
 const NEDO_WORLD_OPTIONS = {
   fixedDt: 1 / 120,
   maxSubsteps: 2,

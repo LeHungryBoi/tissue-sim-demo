@@ -6,12 +6,16 @@
  * 注意：本文件不渲染、不重建 Three.js 几何；皮肤仍由 CPU `deformSkinMesh` 消费 `skinDisp`。
  */
 import {
+  applySkinPullForces,
   computeFatAnchorStage,
+  computeNedoAnchorForces,
   createNedoSoftLayer,
+  DEFAULT_SKIN_PULL_LIMIT_N,
   disposeNedoSoftLayer,
   resolveFatSwingTuning,
   syncNedoPins,
   writeNedoVoxelDisp,
+  type ActivePokeInput,
   type FatSimBuffers,
   type NedoBackend,
   type NedoSoftLayer,
@@ -26,6 +30,10 @@ export interface NedoSoftStageContext {
   props: Viewport3DProps;
   dt: number;
   simActive: boolean;
+  /** 本帧是否处于奔跑/主动模拟（用于牵引阻尼档位）。 */
+  running?: boolean;
+  /** 本帧戳击输入（可选，用于软体凹陷）。 */
+  poke?: ActivePokeInput | null;
 }
 
 /** 无新回读时返回一个大于 settle 阈值的值，避免切换后立即停帧。 */
@@ -92,6 +100,7 @@ function ensureLayer(
       backend,
       sim: sr.simBuffers,
       voxels: props.voxels,
+      fatPhysics: props.fatPhysics,
     });
     sr.nedoLayer = layer;
     sr.nedoLayerError = null;
@@ -134,14 +143,21 @@ export function stepNedoSoftStage(ctx: NedoSoftStageContext): number {
   const started = nowMs();
 
   // 1) Shared bone → muscle → fat anchor stage (identical to the XPBD JS path).
-  //    Run it before layer creation so a new NeDO body starts in the current pose.
+  //    Run it before layer creation so a new NeDO body starts in the current pose,
+  //    and force a zero velocity history whenever a fresh layer will be created.
+  const willCreateLayer = !(
+    sr.nedoLayer &&
+    sr.nedoLayerBackend === backend &&
+    sr.nedoLayerSimGeneration === sr.simGeneration &&
+    sr.nedoLayerVoxelCount === props.voxels.length
+  );
   computeFatAnchorStage(
     sim,
     props.voxels,
     pose.boneSkinMatrices,
     sr.muscleSimBuffers,
     dt,
-    !simActive || !sim.hasPrevFrame,
+    !simActive || !sim.hasPrevFrame || willCreateLayer,
     resolveFatSwingTuning(props.fatPhysics),
   );
 
@@ -161,6 +177,15 @@ export function stepNedoSoftStage(ctx: NedoSoftStageContext): number {
   // 3) Pins must target pure anchors, not the previous NeDO world positions.
   sim.voxelWorldPos.set(sim.anchorWorldPos);
   syncNedoPins(layer, sim);
+
+  // 3b) P1-6: tether every free cage vertex to its anchor + clamped skin traction.
+  const forceOptions = {
+    fatPhysics: props.fatPhysics,
+    running: ctx.running,
+    poke: ctx.poke,
+  };
+  computeNedoAnchorForces(layer, sim, forceOptions);
+  applySkinPullForces(layer, sim, DEFAULT_SKIN_PULL_LIMIT_N, forceOptions);
 
   // 4) One batched advance + one readback in flight for the next frame.
   backend.advance(dt);

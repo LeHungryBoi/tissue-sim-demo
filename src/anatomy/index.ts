@@ -64,14 +64,18 @@ export {
 } from './tetCage';
 export {
   buildNedoSoftCage,
+  applySkinPullForces,
+  computeNedoAnchorForces,
   createNedoSoftLayer,
   DEFAULT_MAX_DISPLACEMENT_M,
   DEFAULT_NEDO_FAT_MATERIAL,
+  DEFAULT_SKIN_PULL_LIMIT_N,
   disposeNedoSoftLayer,
   inferVoxelPitch,
   syncNedoPins,
   writeNedoVoxelDisp,
   type CreateNedoSoftLayerOptions,
+  type NedoForceOptions,
   type NedoSoftCage,
   type NedoSoftCageOptions,
   type NedoSoftCageStats,

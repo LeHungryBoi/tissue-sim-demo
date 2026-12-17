@@ -137,7 +137,7 @@ export async function stepAnatomyViewportFrame({
   // P1-5: `nedo` replaces only the fat-solver branch. When the backend is not
   // ready/supported (or the guard tripped), the XPBD path below runs as shadow.
 
-  let simDt = isSoftwareGl ? 0.032 : Math.min(Math.max(dt, 0.001), 0.05);
+  let simDt = isSoftwareGl ? 0.032 : Math.min(Math.max(dt, 0.001), 1 / 60);
   const poseCheckActive = p.mode === 'poseCheck';
   const animationId = p.runSettings.animationId ?? 'run';
   const animMeta = getAnimationMeta(animationId);
@@ -409,6 +409,8 @@ export async function stepAnatomyViewportFrame({
       props: p,
       dt: simDt,
       simActive,
+      running: simulationRunning,
+      poke: activePoke,
     });
   } else if (p.fatSolver === 'legacy' && sr.legacySimBuffers) {
     maxDisp = stepLegacyFatSimulation(

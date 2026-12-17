@@ -49,8 +49,8 @@ export interface NedoSoftBodyHandle {
   readonly tetCount: number;
   /** 每帧最多接受一次；已有 in-flight 时返回 false */
   scheduleReadback(): boolean;
-  /** 消费**上一帧**完成的快照；返回 false 表示本帧没有新数据（1 帧延迟设计） */
-  consumePositions(out: Float32Array): boolean;
+  /** 消费**上一帧**完成的快照；可选同时写入速度；返回 false 表示本帧没有新数据（1 帧延迟设计） */
+  consumePositions(out: Float32Array, outVelocities?: Float32Array): boolean;
   setPinTargets(indices: Uint32Array, targets: Float32Array): void;
   setVertexForces(indices: Uint32Array, forces: Float32Array): void;
   /** 异步诊断（NaN / 翻面 / 最大速度 / 编码耗时） */

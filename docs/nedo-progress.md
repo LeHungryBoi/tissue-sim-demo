@@ -38,14 +38,18 @@
 4. **状态遥测不刷新**：`useNedoRuntime` 的 `avgFrameMs` 只在首帧渲染时计算一次；已补充节流（250 ms）的 `lastStepMs`、`readbackReady`、`maxDispM`、`invertedTetCount`、`maxSpeed`、`nanDetected` 到 `NedoUiStatus`，并同步刷新 `avgFrameMs`；异步诊断刷新从 2 s 改为立即 + 1 s。
 5. **奔跑/骨骼运动仍会失稳（未解决）**：修复重力与初始姿态后，静态画面 `invertedTetCount=0`，但开启 `run` 动画后：
    - `maxDispM` 持续顶到 80 mm 限幅；
-   - `maxSpeed` 达到 14.9–41.7 m/s，触发守卫 `顶点速度 ... 超过 8 m/s` 降级 `shadow`；
-   - 根因：当前只有深层 10% 锚点被 pin，其余自由节点只靠内部弹性连接，整体位移/四肢摆动时自由节点跟不上锚点（且 80 mm 限幅掩盖了真实偏差）。
-   - 下一步应在 `P1-6` 用 `setVertexForces` 为全部笼顶点施加到各自锚点的弹簧-阻尼牵引（回读 `includeVelocities: true`），并把 `sim.skinPullForce` 通过 `applySkinPullForces(layer, sim, limitN)` 接入逐顶点限幅；之后再重新评估 80 mm 位移上限是否必要/合理。
+   - `maxSpeed` 达到 14.9–41.7 m/s（后续加入显式外力后可达数百 m/s），触发守卫 `顶点速度 ... 超过 8 m/s` 降级 `shadow`，用户选择仍保持 `nedo`、皮肤回退 XPBD；
+   - 已尝试：
+     - pin-only（深层 10%）：快速骨骼/低速渲染帧下 pin 目标逐帧位移过大（实测 0.1–0.3 m/帧），软体被拉扯失稳；
+     - 全顶点锚点弹簧-阻尼外力（force-driven，已落地 `computeNedoAnchorForces` + `applySkinPullForces`，读取 `includeVelocities: true` 回读速度）：在 headless 7 FPS（`simDt` 被钳制到 1/60）下回读延迟多帧，显式弹簧存在相位滞后与超调，仍会触发慢/NaN 守卫；
+     - 每帧 `body.reset()` 做移动坐标系 rebase：可稳定跟随时钟，但单次 reset 开销 4–14 ms（超过 6 ms 预算），已放弃；
+   - 当前决定：保留 force-driven 实现与 80 mm 安全限幅，慢/NaN 守卫继续降级到 XPBD shadow；`simDt` 上限从 0.05 收紧为 1/60，保证 NeDO 120 Hz × 2 子步覆盖一帧。
+   - 下一步：需要在真实 60 FPS 下重测（排除 headless 7 FPS 的多帧回读延迟），并继续校准牵引力/阻尼或引入更低开销的锚点相对坐标系方案；之后再重新评估 80 mm 位移上限是否保留/收紧。
 
 ## 3. 后续计划（按任务顺序）
 
-1. **P1-5 收尾**：补全锚点牵引力，解决奔跑失稳；验证皮肤确实由 NeDO 位移驱动（`readbackReady=true`、`maxDispM > 0` 且受控）、切回 XPBD 正常、无 console error；静态/动态都稳定。
-2. **P1-6**：`applySkinPullForces` + 逐顶点力限幅；决定 80 mm 皮肤位移 clamp 是否保留/收紧（当前实测会饱和，需在稳定后用 A/B 决定）。
+1. **P1-5 收尾**：解决奔跑失稳（重点排查真实 60 FPS 下的回读延迟/牵引力标定，或低开销锚点相对坐标系）；验证皮肤确实由 NeDO 位移驱动（`readbackReady=true`、`maxDispM > 0` 且受控）、切回 XPBD 正常、无 console error；静态/动态都稳定。
+2. **P1-6**：`applySkinPullForces` + 逐顶点力限幅（`DEFAULT_SKIN_PULL_LIMIT_N = 1.5 N`）已接入；待稳定后决定 80 mm 皮肤位移 clamp 是否保留/收紧（当前实测会饱和，需在稳定后用 A/B 决定）。
 3. **P1-8**：同机 A/B（NeDO vs XPBD）：静态 RMS ≤ 1 mm、奔跑偏差 ≤ 10%、p95 帧时间 ≤ 6 ms；输出 `invertedTetCount`、`maxSpeed`、`avgFrameMs`。
 4. **P1-9**：更新 `NOTICE`（Apache-2.0 归属），核对 `nedo-web-sim` 版本锁定与构建产物许可声明，权重不重复打包。
 5. **P2**：将 tet cage 接入 `stepFatSimulation`（或 NeDO 路径共享拓扑），追加 `FAT_STATE_STRIDE` / 预留 1.25× arena，加入 per-family `stiffFactor`，用 A/B 决定 4× 体积上限。

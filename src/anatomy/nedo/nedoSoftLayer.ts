@@ -6,9 +6,12 @@
  * 视口帧循环由渲染侧接入（P1-5）；本文件不步进世界、不写 Three.js 网格。
  */
 import { planAnchorSpawn } from '../anchorSpawn';
+import { clamp } from '../math';
+import { computeFatDampingRatio, DEFAULT_FAT_PHYSICS, type ActivePokeInput } from '../pokeProbe';
+import { resolveFatSwingTuning } from '../skinSwingHeatmap';
 import { buildTetCage, TET_FAMILY, type TetCage } from '../tetCage';
 import type { FatSimBuffers } from '../softBody';
-import type { FatVoxel } from '../types';
+import type { FatPhysicsSettings, FatVoxel } from '../types';
 import type { NedoBackend, NedoSoftBodyHandle, NedoSoftMaterial } from './nedoBackend';
 
 /** 脂肪组织默认材料：接近不可压缩的软弹性体。 */
@@ -23,6 +26,9 @@ export const DEFAULT_NEDO_FAT_MATERIAL: Required<NedoSoftMaterial> = {
 
 /** 视觉安全上限：单帧位移超过该值时截断，避免 readback 抖动拉飞皮肤。 */
 export const DEFAULT_MAX_DISPLACEMENT_M = 0.08;
+
+/** P1-6 真皮膜牵引逐顶点力上限（N）：覆盖典型 ~1.4 N 峰值并阻断正反馈。 */
+export const DEFAULT_SKIN_PULL_LIMIT_N = 1.5;
 
 export interface NedoSoftCageStats {
   sourceVoxels: number;
@@ -164,6 +170,15 @@ export interface NedoSoftLayer {
   anchorAtSubmit: Float32Array;
   /** 回读快照（3 * vertexCount） */
   readbackPositions: Float32Array;
+  /** 回读速度（3 * vertexCount，m/s） */
+  readbackVelocities: Float32Array;
+
+  /** 真实笼顶点索引（0..cage.voxelCount-1） */
+  realIndices: Uint32Array;
+  /** 每真实笼顶点质量（kg） */
+  vertexMass: Float32Array;
+  /** 每真实笼顶点外力（3 * cage.voxelCount，N） */
+  forces: Float32Array;
   maxDisplacementM: number;
   disposed: boolean;
 }
@@ -177,6 +192,46 @@ export interface CreateNedoSoftLayerOptions {
   cageOptions?: NedoSoftCageOptions;
   material?: NedoSoftMaterial;
   maxDisplacementM?: number;
+  /** 由 UI/体型参数推导材料与牵引刚度；缺省用 DEFAULT_FAT_PHYSICS */
+  fatPhysics?: FatPhysicsSettings;
+}
+
+function materialFromPhysics(s: FatPhysicsSettings): Required<NedoSoftMaterial> {
+  const soft = clamp(s.softness, 0.15, 4);
+  const damping = clamp(s.damping, 0.05, 1.6);
+  return {
+    density: 916,
+    youngModulus: clamp(30000 / soft, 4000, 250000),
+    poissonRatio: 0.445,
+    friction: 0.48,
+    strainDamping: 0.0006 + damping * 0.0012,
+    dampingRate: 0.12 + damping * 0.22,
+  };
+}
+
+function computeVertexMass(softCage: NedoSoftCage, density: number): Float32Array {
+  const { cage } = softCage;
+  const n = cage.voxelCount;
+  const mass = new Float32Array(n);
+  const pos = cage.positions;
+  const tets = cage.tets;
+  for (let t = 0; t < cage.stats.tetCount; t++) {
+    const o = t * 4;
+    const a = tets[o] * 3, b = tets[o + 1] * 3, c = tets[o + 2] * 3, d = tets[o + 3] * 3;
+    const ax = pos[b] - pos[a], ay = pos[b + 1] - pos[a + 1], az = pos[b + 2] - pos[a + 2];
+    const bx = pos[c] - pos[a], by = pos[c + 1] - pos[a + 1], bz = pos[c + 2] - pos[a + 2];
+    const cx = pos[d] - pos[a], cy = pos[d + 1] - pos[a + 1], cz = pos[d + 2] - pos[a + 2];
+    const vol = Math.abs(
+      ax * (by * cz - bz * cy) + ay * (bz * cx - bx * cz) + az * (bx * cy - by * cx),
+    ) / 6;
+    const m = vol * density * 0.25;
+    for (let k = 0; k < 4; k++) {
+      const vi = tets[o + k];
+      if (vi < n) mass[vi] += m;
+    }
+  }
+  for (let k = 0; k < n; k++) if (!(mass[k] > 1e-8)) mass[k] = 1e-5;
+  return mass;
 }
 
 /**
@@ -229,25 +284,40 @@ export function createNedoSoftLayer(options: CreateNedoSoftLayerOptions): NedoSo
   // Rest shape matches the current bone pose. Hyperelasticity is rotation
   // invariant, so intra-bone tets stay stress-free while the animation moves.
   const initialPositions = buildInitialPose(softCage, options.sim);
+  const baseMaterial = materialFromPhysics(options.fatPhysics ?? DEFAULT_FAT_PHYSICS);
+  const material: Required<NedoSoftMaterial> = { ...baseMaterial, ...options.material };
+  // Force-driven mode (design §3.4b): no hard pins. Every real vertex is tethered to
+  // its anchor by external spring-damper forces; pins teleported with fast skeleton
+  // motion inject shock velocities that NeDO cannot dissipate.
   const body = options.backend.addSoftBody({
     positions: initialPositions,
     initialPositions,
     tetrahedra: cage.tets,
-    pinnedVertices: softCage.pins,
-    material: { ...DEFAULT_NEDO_FAT_MATERIAL, ...options.material },
+    material,
     selfContact: false,
     renderExport: false,
     fixInvertedRestTets: true,
   });
+  const vertexCount = cage.positions.length / 3;
+  const realVertexCount = cage.voxelCount;
+  const readbackPositions = new Float32Array(vertexCount * 3);
+  readbackPositions.set(initialPositions);
+  const anchorAtSubmit = new Float32Array(realVertexCount * 3);
+  anchorAtSubmit.set(initialPositions.subarray(0, realVertexCount * 3));
+  const vm = computeVertexMass(softCage, material.density);
   return {
     cage: softCage.cage,
-    pins: softCage.pins,
+    pins: new Uint32Array(0),
     body,
-    pinVoxels: softCage.pinVoxels,
-    stats: softCage.stats,
-    pinTargets: new Float32Array(softCage.pins.length * 3),
-    anchorAtSubmit: new Float32Array(softCage.cage.voxelCount * 3),
-    readbackPositions: new Float32Array((softCage.cage.positions.length / 3) * 3),
+    pinVoxels: new Int32Array(0),
+    stats: { ...softCage.stats, pinCount: 0 },
+    pinTargets: new Float32Array(0),
+    anchorAtSubmit,
+    readbackPositions,
+    readbackVelocities: new Float32Array(vertexCount * 3),
+    realIndices: Uint32Array.from({ length: realVertexCount }, (_, k) => k),
+    vertexMass: vm,
+    forces: new Float32Array(realVertexCount * 3),
     maxDisplacementM: options.maxDisplacementM ?? DEFAULT_MAX_DISPLACEMENT_M,
     disposed: false,
   };
@@ -287,7 +357,11 @@ export function writeNedoVoxelDisp(
   positions?: Float32Array,
 ): boolean {
   if (layer.disposed) return false;
-  const pos = positions ?? (layer.body.consumePositions(layer.readbackPositions) ? layer.readbackPositions : null);
+  const pos =
+    positions ??
+    (layer.body.consumePositions(layer.readbackPositions, layer.readbackVelocities)
+      ? layer.readbackPositions
+      : null);
   if (!pos) return false;
 
   const limit = layer.maxDisplacementM;
@@ -320,6 +394,153 @@ export function writeNedoVoxelDisp(
     voxelWorldPos[i3 + 2] = anchorAtSubmit[k * 3 + 2] + dz;
   }
   return true;
+}
+
+export interface NedoForceOptions {
+  fatPhysics?: FatPhysicsSettings;
+  running?: boolean;
+  poke?: ActivePokeInput | null;
+}
+
+/**
+ * Anchor tether forces for every real cage vertex: k·(anchor − x) − c·v, plus optional
+ * poke indentation. Pinned vertices are overwritten by the solver; free vertices need
+ * this tether to follow global/limb motion without lagging behind and saturating the
+ * displacement cap. Writes into layer.forces (not uploaded until applySkinPullForces).
+ */
+export function computeNedoAnchorForces(
+  layer: NedoSoftLayer,
+  sim: FatSimBuffers,
+  options: NedoForceOptions = {},
+): void {
+  if (layer.disposed) return;
+  const fp = options.fatPhysics ?? DEFAULT_FAT_PHYSICS;
+  const tuning = resolveFatSwingTuning(fp);
+  const soft = clamp(fp.softness, 0.15, 4);
+  const coupling = clamp(fp.coupling, 0, 1);
+  const fascia = clamp(fp.fasciaStiffness ?? DEFAULT_FAT_PHYSICS.fasciaStiffness, 0, 1.5);
+  const runDamp = options.running ? tuning.runDamping : 1;
+  const { stiffness, fasciaBias } = sim.soa;
+  const anchor = sim.anchorWorldPos;
+  const anchorVel = sim.prevAnchorVel;
+  const { cage, vertexMass, readbackPositions, readbackVelocities, forces } = layer;
+
+  const poke = options.poke ?? null;
+  const pokeActive = Boolean(poke && poke.active && poke.depth > 0.0005);
+  const rad = pokeActive ? Math.max(0.02, poke!.radius) : 0;
+  const radSq = rad * rad;
+  const [pdx, pdy, pdz] = poke ? poke.dir : [0, 0, 0];
+  const [ppx, ppy, ppz] = poke ? poke.worldPos : [0, 0, 0];
+  const depth = pokeActive ? Math.max(0, poke!.depth) : 0;
+
+  for (let k = 0; k < cage.voxelCount; k++) {
+    const v = cage.vertexVoxel[k];
+    if (v < 0 || v >= sim.voxelCount) continue;
+    const k3 = k * 3;
+    const i3 = v * 3;
+    const m = vertexMass[k];
+    const st = clamp(stiffness[v] + fasciaBias[v] * fascia, 0, 0.96);
+    // External forces are constant across the frame's substeps, so explicit stability
+    // requires w·dt and 2ζw·dt < 2; cap at 40 rad/s with ζ≤0.6 for the 1/60 s budget.
+    const w = Math.min(40, ((28 + st * 48) / Math.sqrt(Math.max(0.25, soft))) * (1 + 0.14 * coupling));
+    const w2 = w * w;
+    const kSpring = m * w2;
+    const zeta = Math.min(0.6, computeFatDampingRatio(fp.damping, st) * runDamp);
+    const cDamp = 2 * zeta * w * m;
+    const dx = anchor[i3] - readbackPositions[k3];
+    const dy = anchor[i3 + 1] - readbackPositions[k3 + 1];
+    const dz = anchor[i3 + 2] - readbackPositions[k3 + 2];
+    const rvx = readbackVelocities[k3] - anchorVel[i3];
+    const rvy = readbackVelocities[k3 + 1] - anchorVel[i3 + 1];
+    const rvz = readbackVelocities[k3 + 2] - anchorVel[i3 + 2];
+    // Spring-damper tether to the animated anchor (implicit inertia is provided by NeDO).
+    let fx = kSpring * dx - cDamp * rvx;
+    let fy = kSpring * dy - cDamp * rvy;
+    let fz = kSpring * dz - cDamp * rvz;
+
+    if (depth > 0 && radSq > 1e-8) {
+      const x = anchor[i3] - ppx;
+      const y = anchor[i3 + 1] - ppy;
+      const z = anchor[i3 + 2] - ppz;
+      const d2 = x * x + y * y + z * z;
+      if (d2 < radSq) {
+        const t = Math.sqrt(d2 / radSq);
+        const fall = 0.5 * (1 + Math.cos(Math.PI * t));
+        const target = depth * fall * (1 - st * 0.72);
+        const ox = readbackPositions[k3] - anchor[i3];
+        const oy = readbackPositions[k3 + 1] - anchor[i3 + 1];
+        const oz = readbackPositions[k3 + 2] - anchor[i3 + 2];
+        const gap = target - (ox * pdx + oy * pdy + oz * pdz);
+        if (gap > 0) {
+          const pf = kSpring * gap * 0.8;
+          fx += pdx * pf;
+          fy += pdy * pf;
+          fz += pdz * pf;
+        }
+      }
+    }
+
+    const maxF = m * 300;
+    const f2 = fx * fx + fy * fy + fz * fz;
+    if (f2 > maxF * maxF) {
+      const s = maxF / Math.sqrt(f2);
+      fx *= s;
+      fy *= s;
+      fz *= s;
+    }
+    forces[k3] = fx;
+    forces[k3 + 1] = fy;
+    forces[k3 + 2] = fz;
+  }
+}
+
+/**
+ * P1-6: add dermal membrane pull (sim.skinPullForce) onto the tether forces, clamp
+ * each voxel's traction to limitN (Newtons), then upload all real-vertex forces.
+ * Must be called after computeNedoAnchorForces and before backend.advance.
+ */
+export function applySkinPullForces(
+  layer: NedoSoftLayer,
+  sim: FatSimBuffers,
+  limitN: number,
+  options: NedoForceOptions = {},
+): void {
+  if (layer.disposed) return;
+  const fp = options.fatPhysics ?? DEFAULT_FAT_PHYSICS;
+  const tuning = resolveFatSwingTuning(fp);
+  const soft = clamp(fp.softness, 0.15, 4);
+  const coupling = clamp(fp.coupling, 0, 1);
+  const fascia = clamp(fp.fasciaStiffness ?? DEFAULT_FAT_PHYSICS.fasciaStiffness, 0, 1.5);
+  const pullBase = (0.35 + 0.4 * coupling) * tuning.skinPullScale;
+  const { stiffness, fasciaBias } = sim.soa;
+  const skinPull = sim.skinPullForce;
+  const { cage, vertexMass, forces } = layer;
+  const limit = Math.max(0, limitN);
+  const limitSq = limit * limit;
+
+  for (let k = 0; k < cage.voxelCount; k++) {
+    const v = cage.vertexVoxel[k];
+    if (v < 0 || v >= sim.voxelCount) continue;
+    const k3 = k * 3;
+    const i3 = v * 3;
+    const st = clamp(stiffness[v] + fasciaBias[v] * fascia, 0, 0.96);
+    const w = Math.min(40, ((28 + st * 48) / Math.sqrt(Math.max(0.25, soft))) * (1 + 0.14 * coupling));
+    const gain = w * w * pullBase * (1 - st * 0.68) * vertexMass[k];
+    let px = skinPull[i3] * gain;
+    let py = skinPull[i3 + 1] * gain;
+    let pz = skinPull[i3 + 2] * gain;
+    const p2 = px * px + py * py + pz * pz;
+    if (p2 > limitSq && p2 > 1e-12) {
+      const s = limit / Math.sqrt(p2);
+      px *= s;
+      py *= s;
+      pz *= s;
+    }
+    forces[k3] += px;
+    forces[k3 + 1] += py;
+    forces[k3 + 2] += pz;
+  }
+  layer.body.setVertexForces(layer.realIndices, forces);
 }
 
 export function disposeNedoSoftLayer(layer: NedoSoftLayer): void {
