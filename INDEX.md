@@ -25,7 +25,7 @@
 | **骨骼拓扑与比例混合曲线** | `src/anatomy/skeleton.ts` | `src/anatomy/math.ts` | 20 关节/19 骨骼、C1 平滑 `evalProgressBlend` 曲线 |
 | **骨科 SDF 与内脏空腔排空** | `src/anatomy/osteologySdf.ts` | `src/scene/osteologyBuilders.ts` | 胸廓、骨盆、肩胛骨、股骨髁/胫骨平台骨科 SDF |
 | **外皮截面环与多段变形预设** | `src/anatomy/skinPresets.ts` | `src/anatomy/skinMorphTargets.ts` | 各体型外皮截面预设与 `[0%, 10%, 100%, 150%, 200%]` 截面环多节点偏移变形 |
-| **外皮生成式包络与脂肪堆积** | `src/anatomy/skinEnvelope.ts` | `skinEnvelopeMounds.ts`, `skinTorsoSlice.ts` | 连续外皮包络、8 向躯干切片插值、乳房/胸下皱襞与下垂脂垫（pannus） |
+| **外皮生成式包络与脂肪堆积** | `src/anatomy/skinEnvelope.ts` | `skinEnvelopeMounds.ts`, `skinTorsoSlice.ts` | 连续外皮包络、基于肌肉表面外扩的皮下脂肪壳（厚度仅随体脂变化）、8 向躯干切片插值、乳房/胸下皱襞与下垂脂垫（pannus） |
 | **水密皮肤网格抽取** | `src/anatomy/surfaceNets.ts` | `src/anatomy/skinMesh.ts` | 双线性 Surface Nets 等值面多边形抽取 |
 | **蒙皮 5 分区权重与体素绑定** | `src/anatomy/skinMeshVertexBindings.ts` | `src/anatomy/skinZoneRules.ts` | 躯干/双臂/双腿隔离绑定、48 轮扩散与 C0 软阈值 |
 | **真皮膜拉伸与脂肪耦合** | `src/anatomy/skinStretchCoupling.ts` | `src/anatomy/skinDeformation.ts` | 2 环活跃邻域 Gauss-Seidel PBD 约束与应变牵引 |
@@ -167,7 +167,7 @@
 | `src/anatomy/skinMorphTargets.ts` | 348 | 🟢 合规 | `[0%, 10%, 100%, 150%, 200%]` 多节点皮肤笼形变（center / 4 向 radii / 8 向 diagDelta + 100% 协同） |
 | `src/anatomy/skinEnvelopeMounds.ts` | 289 | 🟢 合规 | 多节点胸大肌、臀部与腹壁包络隆起及褶皱参数曲线 |
 | `src/anatomy/skinTorsoSlice.ts` | 209 | 🟢 合规 | 躯干单调切片表、8 向 `diagRadii` SDF 求值与泪滴形颊部隆起 SDF |
-| `src/anatomy/skinEnvelope.ts` | 1184 | 🟡 临界 | 连续外皮包络、平滑肌肉间隙融合、乳房/胸下皱襞分离、双臀/腿根防粘连、腹部下垂脂垫 |
+| `src/anatomy/skinEnvelope.ts` | 1225 | 🟡 临界 | 连续外皮包络、肌肉表面+体脂皮下脂肪壳（厚度不随肌肉量改变，保留肌肉轮廓与沟槽）、乳房/胸下皱襞分离、双臀/腿根防粘连、腹部下垂脂垫 |
 | `src/anatomy/surfaceNets.ts` | 450 | 🟢 合规 | 双线性 Surface Nets 算法，从 3D 标量场抽取平滑等值面网格 |
 | `src/anatomy/skinMesh.ts` | 97 | 🟢 合规 | 最终水密人体外皮网格装配与法线平滑 |
 | `src/anatomy/skinMeshVertexBindings.ts` | 558 | 🟡 临界 | 5 区隔严格隔离的骨骼蒙皮权重绑定，48 轮区隔内 Laplacian 扩散 |
@@ -258,7 +258,7 @@
 依据工程规范（**单文件建议 500 行以内，硬上限 1200 行**），对接近或超出上限的文件特别标注：
 
 - 🟡 **超出软上限（建议注意职责隔离）**：
-  - `src/anatomy/skinEnvelope.ts` (1119 行)
+  - `src/anatomy/skinEnvelope.ts` (1225 行)
   - `src/anatomy/skinStretchCoupling.ts` (1114 行)
   - `src/anatomy/selfCollision.ts` (1101 行)
   - `src/anatomy/simWasmKernels.ts` (1069 行)

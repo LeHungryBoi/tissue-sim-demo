@@ -10,7 +10,7 @@ import {
   evalAdhesionCreaseDepth,
   type BodyCompartment,
 } from './fatDistribution';
-import { clamp, smoothMin } from './math';
+import { clamp, evalProgressBlend, smoothMin } from './math';
 import { buildSkinSculptField } from './skinAnatomySculpt';
 import { evalEnvelopeShapeParams } from './skinEnvelopeMounds';
 import {
@@ -541,6 +541,34 @@ export function buildEnvelopedSkinSurface(
 
   const jMap = getJointMap(joints);
   const sf = inferSkeletonFrameFromJoints(joints);
+  const rSc = sf.boneRadiusScale;
+
+  // Subcutaneous fat shell thickness (m). Purely a function of bodyFat (times skeleton
+  // scale) so the fat layer grows outward on top of the muscle surface regardless of
+  // muscle size: high fat + high muscle keeps a slight outline, high fat + low muscle
+  // smooths it away, low fat + high muscle leaves the muscle sharply visible.
+  const fatShellLimb =
+    evalProgressBlend(bodyFat, [
+      [0.0, 0.004],
+      [0.10, 0.012],
+      [1.0, 0.032],
+      [1.5, 0.041],
+      [2.0, 0.050],
+    ]) * rSc;
+  const fatShellTorso =
+    evalProgressBlend(bodyFat, [
+      [0.0, 0.005],
+      [0.10, 0.013],
+      [1.0, 0.035],
+      [1.5, 0.045],
+      [2.0, 0.055],
+    ]) * rSc;
+  // Muscle-union and outer blend radii soften inter-muscle grooves as fat/rounding rises.
+  const muscleShellKLimb = clamp(0.007 + fatExtra * 0.003 + roundWeight * 0.008, 0.005, 0.026);
+  const muscleShellKTorso = clamp(0.009 + fatExtra * 0.004 + roundWeight * 0.010, 0.007, 0.030);
+  const outerShellKLimb = clamp(muscleShellKLimb * 1.15, 0.008, 0.034);
+  const outerShellKTorso = clamp(muscleShellKTorso * 1.15, 0.010, 0.040);
+  const useMuscleShell = options.includeMuscleRelief !== false;
   const bones = options.bones ?? createDefaultSkeleton(bodyFat, muscleMass, 1.0).bones;
   const osteoProxies = createOsteologyProxies(joints);
   const fatField = compileFatField(joints, bodyFat);
@@ -633,7 +661,6 @@ export function buildEnvelopedSkinSurface(
 
   const neckA: Vec3 = [neckBase[0], neckBase[1] - 0.018, neckBase[2] + 0.002];
   const neckB: Vec3 = [neckCut[0], neckCut[1] + 0.015, neckCut[2]];
-  const rSc = sf.boneRadiusScale;
   const neckR = 0.028 * rSc + 0.008 * f + Math.min(fatExtra, 2.0) * 0.005;
 
   const makeDir = (from: Vec3, to: Vec3): Vec3 => {
@@ -649,17 +676,6 @@ export function buildEnvelopedSkinSurface(
   const thighDirR = makeDir(hipR, kneeR);
   const shinDirL = makeDir(kneeL, ankleL);
   const shinDirR = makeDir(kneeR, ankleR);
-
-  // Muscle relief fades smoothly as subcutaneous body fat rises and fatRounding increases
-  const baseReliefFade = clamp(1.0 - Math.max(0, bodyFat - 0.15) * 0.28, 0.45, 1.0);
-  const reliefStrength =
-    options.includeMuscleRelief === false
-      ? 0
-      : clamp(baseReliefFade * (1.0 - roundWeight * 1.15), 0, 1.0);
-  const kFasciaTorso = clamp(0.024 + fatExtra * 0.014 + roundWeight * 0.014, 0.020, 0.060);
-  const kFasciaLimb = clamp(0.018 + fatExtra * 0.011 + roundWeight * 0.010, 0.015, 0.046);
-  const baseDermisTorso = minClearance + 0.002 + Math.max(0, f - 0.62) * 0.005;
-  const baseDermisLimb = minClearance + 0.0015 + Math.max(0, f - 0.62) * 0.0035;
 
   const shX = Math.abs(shoulderL[0]);
   const hipY = hipL[1];
@@ -723,11 +739,11 @@ export function buildEnvelopedSkinSurface(
       dEnv = smoothMin(dEnv, dDeltCap, 0.028);
     }
 
-    const mBlended = evalBlendedMuscleGridFast(p, grid, kFasciaLimb, GRID_PAD);
+    const mBlended = evalBlendedMuscleGridFast(p, grid, muscleShellKLimb, GRID_PAD);
     const mExact = _mExact;
     let d = dEnv;
-    if (reliefStrength > 0.01 && mBlended < Infinity) {
-      d = smoothMin(dEnv + 0.0065 * reliefStrength, mBlended - baseDermisLimb, kFasciaLimb);
+    if (useMuscleShell && mBlended < Infinity) {
+      d = smoothMin(dEnv, mBlended - fatShellLimb, outerShellKLimb);
     }
     if (mExact < Infinity) d = smoothMin(d, mExact - minClearance, 0.006);
     d = sculpt.arm(p, d);
@@ -755,11 +771,11 @@ export function buildEnvelopedSkinSurface(
       ? evalSingleBranchSDF(p, proxy)
       : smoothMin(capsuleSDF(p, hip, knee, thighR), capsuleSDF(p, knee, ankle, shinR), 0.028);
 
-    const mBlended = evalBlendedMuscleGridFast(p, grid, kFasciaLimb, GRID_PAD);
+    const mBlended = evalBlendedMuscleGridFast(p, grid, muscleShellKLimb, GRID_PAD);
     const mExact = _mExact;
     let d = dEnv;
-    if (reliefStrength > 0.01 && mBlended < Infinity) {
-      d = smoothMin(dEnv + 0.007 * reliefStrength, mBlended - baseDermisLimb, kFasciaLimb);
+    if (useMuscleShell && mBlended < Infinity) {
+      d = smoothMin(dEnv, mBlended - fatShellLimb, outerShellKLimb);
     }
     if (mExact < Infinity) d = smoothMin(d, mExact - minClearance, 0.006);
     d = sculpt.leg(p, d);
@@ -884,18 +900,16 @@ export function buildEnvelopedSkinSurface(
       const dVisc = evaluateVisceralCoreSDF(p, osteoProxies) - 0.012;
       dEnv = smoothMin(smoothMin(dOsteo, dVisc, 0.032), capsuleSDF(p, neckA, neckB, neckR), 0.032);
     }
-    const mBlended = evalBlendedMuscleGridFast(p, muscleGrids.torso, kFasciaTorso, GRID_PAD);
+    const mBlended = evalBlendedMuscleGridFast(p, muscleGrids.torso, muscleShellKTorso, GRID_PAD);
     const mExact = _mExact;
     _torsoExactMuscle = mExact;
     let d = dEnv;
-    const musReliefScale = clamp(muscleMass / 0.35, 0, 1);
-    const torsoEnvInset = (0.0040 + 0.0045 * musReliefScale) * reliefStrength;
     // Let the cervical cage + sculpted neck landmarks define the neck column: if hypertrophied
     // upper trapezius/shoulder muscles drive the envelope SDF they swallow the neck at 100% muscle.
     const neckMusFade = 1 - smoothstep01(neckBase[1] - 0.036, neckBase[1] - 0.004, py);
     const neckMusPush = (1 - neckMusFade) * 0.09;
-    if (reliefStrength > 0.01 && mBlended < Infinity && neckMusFade > 0.001) {
-      d = smoothMin(dEnv + torsoEnvInset, mBlended - baseDermisTorso + neckMusPush, kFasciaTorso);
+    if (useMuscleShell && mBlended < Infinity && neckMusFade > 0.001) {
+      d = smoothMin(dEnv, mBlended - fatShellTorso + neckMusPush, outerShellKTorso);
     }
 
     // Surface-tracking anterior midline sternal valley + smooth infrapectoral under-fold
@@ -1052,14 +1066,16 @@ export function buildEnvelopedSkinSurface(
     if (v[2] + margin > bMax[2]) bMax[2] = v[2] + margin;
   };
   for (let i = 0; i < joints.length; i++) expand(joints[i].position, 0.09 + fatExtra * 0.035);
+  const muscleBoxPad =
+    0.035 + Math.max(0, Math.max(fatShellLimb, fatShellTorso) - 0.030);
   for (let i = 0; i < muscleProxies.length; i++) {
     const pr = muscleProxies[i];
-    if (pr.min[0] - 0.035 < bMin[0]) bMin[0] = pr.min[0] - 0.035;
-    if (pr.min[1] - 0.035 < bMin[1]) bMin[1] = pr.min[1] - 0.035;
-    if (pr.min[2] - 0.035 < bMin[2]) bMin[2] = pr.min[2] - 0.035;
-    if (pr.max[0] + 0.035 > bMax[0]) bMax[0] = pr.max[0] + 0.035;
-    if (pr.max[1] + 0.035 > bMax[1]) bMax[1] = pr.max[1] + 0.035;
-    if (pr.max[2] + 0.035 > bMax[2]) bMax[2] = pr.max[2] + 0.035;
+    if (pr.min[0] - muscleBoxPad < bMin[0]) bMin[0] = pr.min[0] - muscleBoxPad;
+    if (pr.min[1] - muscleBoxPad < bMin[1]) bMin[1] = pr.min[1] - muscleBoxPad;
+    if (pr.min[2] - muscleBoxPad < bMin[2]) bMin[2] = pr.min[2] - muscleBoxPad;
+    if (pr.max[0] + muscleBoxPad > bMax[0]) bMax[0] = pr.max[0] + muscleBoxPad;
+    if (pr.max[1] + muscleBoxPad > bMax[1]) bMax[1] = pr.max[1] + muscleBoxPad;
+    if (pr.max[2] + muscleBoxPad > bMax[2]) bMax[2] = pr.max[2] + muscleBoxPad;
   }
   for (let i = 0; i < skinBranches.length; i++) {
     const rings = skinBranches[i].rings;
