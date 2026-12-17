@@ -3,15 +3,14 @@
  * Inputs: RunRigCache, phase (radians), active flag.
  * Outputs: SHOULDER_FLEX_META, evaluateShoulderFlexPose, and per-muscle recruitment signals.
  */
-import { add3, clamp, normalize3, scale3 } from '../math';
+import { clamp } from '../math';
 import type { MuscleDef, Vec3 } from '../types';
+import { solveCoronalFlexArm } from './armSolver';
 import {
   buildArticulatedTorsoAndShoulders,
   evalPeriodicCatmull,
   evaluateRestPose,
   finalizeBoneMatrices,
-  rotateX,
-  rotateY,
   solveArticulatedLeg,
   wrap01,
 } from './mathHelpers';
@@ -136,78 +135,6 @@ export function writeShoulderFlexMuscleActivations(
   for (let i = 0; i < count; i++) {
     out[i] = getShoulderFlexMuscleActivation(muscles[i].id, phase);
   }
-}
-
-function rotateAroundAxis(v: Vec3, axis: Vec3, angle: number): Vec3 {
-  const c = Math.cos(angle);
-  const s = Math.sin(angle);
-  const dot = v[0] * axis[0] + v[1] * axis[1] + v[2] * axis[2];
-  const cross: Vec3 = [
-    axis[1] * v[2] - axis[2] * v[1],
-    axis[2] * v[0] - axis[0] * v[2],
-    axis[0] * v[1] - axis[1] * v[0],
-  ];
-  return normalize3([
-    v[0] * c + cross[0] * s + axis[0] * dot * (1 - c),
-    v[1] * c + cross[1] * s + axis[1] * dot * (1 - c),
-    v[2] * c + cross[2] * s + axis[2] * dot * (1 - c),
-  ]);
-}
-
-function solveCoronalFlexArm(
-  cache: RunRigCache,
-  outJoints: Map<string, Vec3>,
-  armFrontHints: Map<string, Vec3>,
-  side: 'L' | 'R',
-  abductDeg: number,
-  elbowFlexDeg: number,
-  thoraxYaw: number,
-): void {
-  const sign = side === 'L' ? 1 : -1;
-  const shoulder = outJoints.get(`shoulder${side}`)!;
-  const abductRad = clamp(abductDeg, 0, 178) * DEG;
-  const elbowRad = clamp(elbowFlexDeg, 0, 130) * DEG;
-
-  // Slight natural forward plane (~12 deg at flex, ~6 deg at hang/overhead)
-  const flexBlend = clamp((abductDeg - 25) / 65, 0, 1) * (1 - clamp((abductDeg - 115) / 50, 0, 1));
-  const fwdPlaneRad = (5 + 9 * flexBlend) * DEG;
-
-  // Upper arm direction: 0 deg = straight down [0, -1, 0], 90 deg = horizontal [±1, 0, 0], 180 deg = up [0, 1, 0]
-  const upperDirBase: Vec3 = [sign * Math.sin(abductRad), -Math.cos(abductRad), 0];
-  const upperDirLocal = normalize3(rotateX(upperDirBase, -fwdPlaneRad));
-  const upperDir = normalize3(rotateY(upperDirLocal, thoraxYaw));
-  const elbow = add3(shoulder, scale3(upperDir, cache.upperArmLen));
-
-  // Forearm bends upward/inward in the coronal plane (bicep curl) + slight forward tilt
-  // At abduct=90, elbow=90 -> forearm points up (+Y) and slightly inward toward head
-  const foreAngleFromDown = abductRad + elbowRad;
-  const foreFwdTilt = fwdPlaneRad + 0.14 * (elbowRad / (Math.PI * 0.5));
-  const foreDirBase: Vec3 = [sign * Math.sin(foreAngleFromDown), -Math.cos(foreAngleFromDown), 0];
-  const foreDirLocal = normalize3(rotateX(foreDirBase, -foreFwdTilt));
-  const foreDir = normalize3(rotateY(foreDirLocal, thoraxYaw));
-  const wrist = add3(elbow, scale3(foreDir, cache.forearmLen));
-
-  // Keep the anterior muscle surface facing forward while applying true axial roll
-  // around each limb's own long axis (the previous global-Z rotation barely changed it).
-  const overheadRoll = sign * 0.32 * smoothUnit((abductDeg - 105) / 65);
-  const curlRoll = sign * 0.10 * smoothUnit((elbowFlexDeg - 35) / 75);
-  const frontUpperLocal = rotateAroundAxis(
-    rotateX([0, 0, 1], -fwdPlaneRad),
-    upperDirLocal,
-    overheadRoll + curlRoll,
-  );
-  const frontForeLocal = rotateAroundAxis(
-    rotateX([0, 0, 1], -foreFwdTilt),
-    foreDirLocal,
-    overheadRoll + curlRoll * 0.55,
-  );
-  const frontUpper = normalize3(rotateY(frontUpperLocal, thoraxYaw));
-  const frontFore = normalize3(rotateY(frontForeLocal, thoraxYaw));
-
-  armFrontHints.set(`b_upperArm${side}`, frontUpper);
-  armFrontHints.set(`b_forearm${side}`, frontFore);
-  outJoints.set(`elbow${side}`, elbow);
-  outJoints.set(`wristCut${side}`, wrist);
 }
 
 export function evaluateShoulderFlexPose(

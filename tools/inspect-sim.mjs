@@ -271,7 +271,7 @@ Options:
   --arm-forward-r <deg>   Manual right shoulder flexion (negative back, positive forward)
   --elbow-flex-l <deg>    Manual left elbow bend (0 straight)
   --elbow-flex-r <deg>    Manual right elbow bend (0 straight)
-  --animation <id>        static|run|walk|shoulderFlex|tripleSpinKick|aerialSplitJump|airSplitDescent
+  --animation <id>        static|run|walk|shoulderFlex|armFlex|tripleSpinKick|aerialSplitJump|airSplitDescent
   --speed <0..2.5>        Animation speed multiplier (0 freezes frame cleanly at --phase)
   --arm-deg <0..180>      Single arm elevation angle (armSweep)
   --arm-angles <list>     Comma-separated sweep angles, e.g. 0,45,90,135,180

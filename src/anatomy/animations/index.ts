@@ -6,6 +6,7 @@
  */
 import { AIR_SPLIT_DESCENT_META, evaluateAirSplitDescentPose } from './airSplitDescent';
 import { AERIAL_SPLIT_JUMP_META, evaluateAerialSplitJumpPose } from './aerialSplitJump';
+import { ARM_FLEX_META, evaluateArmFlexPose } from './armFlex';
 import { RUN_ANIMATION_META, evaluateRunPose } from './run';
 import { evaluateShoulderFlexPose, SHOULDER_FLEX_META } from './shoulderFlex';
 import { evaluateStaticAnimationPose, STATIC_POSE_ANIMATION_META } from './static';
@@ -29,6 +30,7 @@ export { evaluateRunPose, RUN_ANIMATION_META } from './run';
 export { evaluateWalkPose, WALK_ANIMATION_META } from './walk';
 export { evaluateShoulderFlexPose, SHOULDER_FLEX_META } from './shoulderFlex';
 export { getShoulderFlexMuscleActivation, writeShoulderFlexMuscleActivations } from './shoulderFlex';
+export { evaluateArmFlexPose, evaluateArmFlexAngles, ARM_FLEX_META } from './armFlex';
 export { evaluateTripleSpinKickPose, TRIPLE_SPIN_KICK_META } from './tripleSpinKick';
 export { evaluateAerialSplitJumpPose, AERIAL_SPLIT_JUMP_META } from './aerialSplitJump';
 export { evaluateAirSplitDescentPose, AIR_SPLIT_DESCENT_META } from './airSplitDescent';
@@ -37,6 +39,7 @@ export const ANIMATION_PRESETS: readonly AnimationMeta[] = [
   RUN_ANIMATION_META,
   WALK_ANIMATION_META,
   SHOULDER_FLEX_META,
+  ARM_FLEX_META,
   TRIPLE_SPIN_KICK_META,
   AERIAL_SPLIT_JUMP_META,
   AIR_SPLIT_DESCENT_META,
@@ -54,6 +57,7 @@ const ANIMATION_EVALUATORS: Record<
   run: { meta: RUN_ANIMATION_META, evaluate: evaluateRunPose },
   walk: { meta: WALK_ANIMATION_META, evaluate: evaluateWalkPose },
   shoulderFlex: { meta: SHOULDER_FLEX_META, evaluate: evaluateShoulderFlexPose },
+  armFlex: { meta: ARM_FLEX_META, evaluate: evaluateArmFlexPose },
   tripleSpinKick: { meta: TRIPLE_SPIN_KICK_META, evaluate: evaluateTripleSpinKickPose },
   aerialSplitJump: { meta: AERIAL_SPLIT_JUMP_META, evaluate: evaluateAerialSplitJumpPose },
   airSplitDescent: { meta: AIR_SPLIT_DESCENT_META, evaluate: evaluateAirSplitDescentPose },

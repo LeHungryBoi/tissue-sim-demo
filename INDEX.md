@@ -30,7 +30,7 @@
 | **蒙皮 5 分区权重与体素绑定** | `src/anatomy/skinMeshVertexBindings.ts` | `src/anatomy/skinZoneRules.ts` | 躯干/双臂/双腿隔离绑定、48 轮扩散与 C0 软阈值 |
 | **真皮膜拉伸与脂肪耦合** | `src/anatomy/skinStretchCoupling.ts` | `src/anatomy/skinDeformation.ts` | 2 环活跃邻域 Gauss-Seidel PBD 约束与应变牵引 |
 | **自碰撞代理与臀沟贴合** | `src/anatomy/selfCollision.ts` | `src/anatomy/gluteThighContact.ts` | 胶囊体碰撞、脂肪凹陷与姿态驱动臀沟/大腿根内侧贴合开合 |
-| **动画注册与姿态序列（独立单文件）** | `src/anatomy/animations/` | `src/anatomy/index.ts` | 含 `armSolver.ts`（胸廓坐标系肩带与矢状面手臂链求解）、`shoulderFlex.ts`（GIF 参考肩臂动作与 activation map）、`static.ts`、`run.ts`、`walk.ts`、跳跃/踢腿动作及公共数学助手 |
+| **动画注册与姿态序列（独立单文件）** | `src/anatomy/animations/` | `src/anatomy/index.ts` | 含 `armSolver.ts`（胸廓坐标系肩带、矢状面手臂链与冠状面屈臂求解）、`shoulderFlex.ts`（GIF 参考肩臂动作与 activation map）、`armFlex.ts`（双臂对称垂放→侧举→屈肘收紧→回落测试循环）、`static.ts`、`run.ts`、`walk.ts`、跳跃/踢腿动作及公共数学助手 |
 | **静态姿势与手动肩臂 posing** | `src/anatomy/staticPoses.ts` | `src/components/ControlDockPoseCheck.tsx`, `src/components/ManualArmPoseControls.tsx` | 左右手臂独立侧举、前后伸与肘屈曲；肩胛／锁骨依照实际 3D 上臂抬升角更新 |
 | **肩臂动作参考 GIF** | `research/animations/arm/`, `research/ImageReference/側面手臂合成數據/` | `research/animations/arm/README.md` | 原始逐帧全身/肩部裁切动作与侧面抬臂/屈臂（矢状面肘铰链）参考动画 |
 | **视口 3D 场景与光照材质** | `src/scene/viewportSceneSetup.ts` | `src/scene/index.ts` | Three.js WebGLRenderer、舞台、阴影与关节软骨材质 |
@@ -193,10 +193,11 @@
 | `src/anatomy/gluteThighContact.ts` | 232 | 🟢 合规 | 姿态驱动臀沟/大腿根内侧贴合、会阴底上托与抬腿外展开合修正（与 WGSL 等价） |
 | `src/anatomy/pokeProbe.ts` | 136 | 🟢 合规 | 交互式按压探针物理模型与脂肪凹陷驱动 |
 | `src/anatomy/animations/index.ts` | ~60 | 🟢 合规 | **动画模块总控与注册表**：`ANIMATION_PRESETS` 与 `evaluateAnimationPose` 分发器 |
-| `src/anatomy/animations/shoulderFlex.ts` | 272 | 🟢 合规 | GIF 参考肩膀/手臂相位姿势、肌肉 activation recruitment 与轴向旋转提示 |
+| `src/anatomy/animations/shoulderFlex.ts` | 199 | 🟢 合规 | GIF 参考肩膀/手臂相位姿势、肌肉 activation recruitment 与轴向旋转提示（复用 `armSolver.solveCoronalFlexArm`） |
+| `src/anatomy/animations/armFlex.ts` | 106 | 🟢 合规 | 手臂屈曲测试循环（`armFlex`）：双臂对称垂放 → 侧平举 → 屈肘肱二头肌收紧 → 回落 |
 | `src/anatomy/animations/types.ts` | ~45 | 🟢 合规 | 动画标识 `AnimationId`、元数据 `AnimationMeta` 与骨骼缓存接口 |
 | `src/anatomy/animations/mathHelpers.ts` | 529 | 🟡 临界 | 刚体矩阵、正交基底构建、脊柱/肩带及关节肢体解析辅助函数 |
-| `src/anatomy/animations/armSolver.ts` | 161 | 🟢 合规 | 共用肩带（锁骨/肩胛随胸廓俯仰偏航旋转）与矢状面手臂链求解器（肩屈/外展、上臂局部肘铰链、前沿提示无扭转） |
+| `src/anatomy/animations/armSolver.ts` | 226 | 🟢 合规 | 共用肩带（锁骨/肩胛随胸廓俯仰偏航旋转）、矢状面手臂链求解器（肩屈/外展、上臂局部肘铰链）与冠状面屈臂求解器（`solveCoronalFlexArm`） |
 | `src/anatomy/animations/static.ts` | ~25 | 🟢 合规 | 静态休止姿态（`static`，标准 A-pose，无步态运动） |
 | `src/anatomy/animations/run.ts` | 234 | 🟢 合规 | 奔跑周期步态动画（`run`，含腾空浮空期、高抬膝驱动、深后折叠与胸廓相对摆臂；后摆时肘伸直整臂成直线） |
 | `src/anatomy/animations/walk.ts` | 156 | 🟢 合规 | 行走周期步态动画（`walk`，含双支撑过渡与直立躯干自然摆臂，复用 `armSolver.ts`） |

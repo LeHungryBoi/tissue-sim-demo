@@ -11,6 +11,7 @@ export type AnimationId =
   | 'run'
   | 'walk'
   | 'shoulderFlex'
+  | 'armFlex'
   | 'tripleSpinKick'
   | 'aerialSplitJump'
   | 'airSplitDescent';
