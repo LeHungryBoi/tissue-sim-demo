@@ -213,15 +213,15 @@ cd tools/visual-inspector && npm install && npx playwright install chromium
 npm run render        # 期望：22 张 PNG，report.json status=success，browserErrors=[]
 ```
 
-颗粒化检视（需全局 `playwright-cli`，当前仓库未声明该依赖）：
+颗粒化检视（现已改为进程内驱动 Playwright，无需全局 `playwright-cli`；`--real-gpu` 启动本机 Chrome/Edge headed 以使用硬件 WebGPU）：
 
 ```bash
 node tools/inspect-sim.mjs --boot --boot-port 4174 --mode poseCheck \
-  --fat 1.5 --muscle 1.8 --skin-opacity 0.9 --hide fat,muscles \
+  --fat 1 --muscle 1 --skin-opacity 0.9 --hide fat,muscles \
   --region chestFront --name baseline-chest
 ```
 
-注意：该脚本写盘后不会正常退出，建议外层 `timeout -s KILL 90`；并发运行会因共享浏览器配置报 `Browser is already in use`。
+注意：早期 `playwright-cli` 版本的挂起/共享配置冲突问题已随重写消除。
 
 ### 4.3 布料功能合并前的必跑项
 
@@ -236,8 +236,8 @@ node tools/inspect-sim.mjs --boot --boot-port 4174 --mode poseCheck \
 
 1. Bun 未预装，需 `npm i -g bun`（8 s）；CI 通过 `oven-sh/setup-bun@v2` 规避，本地/Agent 环境应预置。
 2. `package.json` 的 `esbuild@^0.25.0` 与 vite 8 的 peer 冲突，导致文档承诺的 npm 回退路径开箱即挂，建议升级该 devDependency 或写入 README（本次未改）。
-3. `inspect-sim.mjs` 写盘后挂起 5 min，需外层 timeout；其依赖的 `playwright-cli` 未在任何 package.json 中声明，全新环境无法直接运行。
+3. `inspect-sim.mjs` 写盘后挂起 5 min，需外层 timeout；其依赖的 `playwright-cli` 未在任何 package.json 中声明，全新环境无法直接运行。（已修复：改为进程内 Playwright，复用 `tools/visual-inspector` 依赖。）
 4. `inspect-sim.mjs --hide-ui` 选择器与真实 HUD 不匹配，截图仍带 UI，直接影响确定性对比；`errors` 字段会把 console 日志路径误判为错误。
 5. `visual-inspector/render.mjs` 硬编码 `bun run dev`，npm 回退环境无法执行。
-6. `playwright-cli` 使用单一浏览器配置目录，并发会话直接失败；调试期间出现过 daemon 5000 ms 连接超时，需重试或清理 `/tmp/playwright-cli/<hash>`。
+6. `playwright-cli` 使用单一浏览器配置目录，并发会话直接失败；调试期间出现过 daemon 5000 ms 连接超时，需重试或清理 `/tmp/playwright-cli/<hash>`。（已修复：`inspect-sim.mjs` 不再依赖 `playwright-cli`。）
 7. `visual.html` 4 s 静置后仍有 33% 像素差，现有截屏流程缺少"重建完成/帧冻结"等待条件，视觉基线不可重复。

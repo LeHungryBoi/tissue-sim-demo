@@ -10,7 +10,6 @@ import { createMuscleSimBuffers } from '../anatomy/musclePhysics';
 import { createRunRigCache } from '../anatomy/runCycle';
 import { createOsteologyProxies } from '../anatomy/skeleton';
 import { createFatSimBuffers, createSelfCollisionContext } from '../anatomy/softBody';
-import { disposeNedoSoftLayer } from '../anatomy/nedo/nedoSoftLayer';
 import { createLegacyFatSimBuffers } from '../anatomy/legacySoftBody';
 import type { SkeletonBone } from '../anatomy/types';
 import {
@@ -426,11 +425,6 @@ export function createAnatomyViewportScene({
     simBuffers,
     legacySimBuffers: initialFatSolver === 'legacy' ? createLegacyFatSimBuffers(voxels) : null,
     nedoLayer: null,
-    nedoLayerBackend: null,
-    nedoLayerSimGeneration: -1,
-    nedoLayerVoxelCount: -1,
-    nedoLayerError: null,
-    nedoLastStepMs: 0,
     voxelStiffnessDirty: false,
     activeFatSolver: initialFatSolver,
     simGeneration: 0,
@@ -458,11 +452,6 @@ export function createAnatomyViewportScene({
     renderer.domElement.removeEventListener('webglcontextlost', handleContextLost);
     renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
     controls.dispose();
-    if (runtime.nedoLayer) {
-      disposeNedoSoftLayer(runtime.nedoLayer);
-      runtime.nedoLayer = null;
-      runtime.nedoLayerBackend = null;
-    }
     renderer.dispose();
     envTex.dispose();
     contactShadowTex.dispose();

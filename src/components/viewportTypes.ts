@@ -4,7 +4,7 @@ import type {
   PropsWithoutRef,
   RefAttributes,
 } from 'react';
-import type { NedoBudgetGuard, NedoViewportBridge } from '../scene';
+import type { NedoFatBackend } from '../scene';
 import type {
   ActiveSelection,
   BrushSettings,
@@ -30,6 +30,14 @@ import type {
   Vec3,
   WheelTarget,
 } from '../anatomy';
+
+/** Per-frame telemetry reported by the NeDO fat-cage stage (CPU encode cost, not GPU time). */
+export interface NedoFrameTelemetry {
+  cpuMs: number;
+  substeps: number;
+  readbackReady: boolean;
+  maxDispM: number;
+}
 
 export interface ViewportHandle {
   setCameraPreset: (preset: CameraPreset) => void;
@@ -80,23 +88,12 @@ export interface Viewport3DProps {
   staticPose?: StaticPoseSettings;
   fatPhysics: FatPhysicsSettings;
   fatSolver: FatSolverMode;
-  /** NeDO runtime status; P1 only reports it, the XPBD path still drives the skin. */
+  /** NeDO runtime status (capability gating, lifecycle and diagnostics). */
   nedoStatus?: NedoUiStatus;
-  /** Ready NeDO bridge for the P1-5 frame step (null while off/creating/failed). */
-  nedoBackend?: NedoViewportBridge | null;
-  /** Budget guard for the P1-5 step (snapshot for diagnostics). */
-  nedoGuard?: NedoBudgetGuard | null;
-  /** Report the measured NeDO step cost (ms) and any fresh diagnostics. */
-  onNedoFrame?: (
-    frameMs: number,
-    diagnostics?: {
-      nanDetected?: boolean;
-      maxSpeed?: number;
-      invertedTetCount?: number;
-      readbackReady?: boolean;
-      maxDispM?: number;
-    },
-  ) => void;
+  /** Live NeDO WebGPU backend, null while off/starting/fallback. */
+  nedoBackend?: NedoFatBackend | null;
+  /** Per-frame telemetry sink for the NeDO stage. */
+  onNedoFrame?: (metrics: NedoFrameTelemetry) => void;
   legacyBulge: number;
   poke: PokeSettings;
   selectedMuscleId: string;

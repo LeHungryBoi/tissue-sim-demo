@@ -284,32 +284,42 @@ export type PokePreset = 'none' | 'belly' | 'chest' | 'glute' | 'thigh';
 export type FatSolverMode = 'xpbd' | 'legacy' | 'nedo';
 
 /**
- * Runtime status of the optional NeDO solver.
- * `mode` describes the solve path only; the user's persisted selection lives in FatSolverMode.
+ * Runtime status of the optional NeDO WebGPU fat-cage solver.
+ * `mode` describes the live solve path; the user's persisted selection lives in FatSolverMode.
  */
 export interface NedoUiStatus {
-  /** `off` = NeDO not running, `shadow` = world alive but skin still driven by XPBD, `active` = NeDO drives the skin. */
-  mode: 'off' | 'shadow' | 'active';
-  /** WebGPU capability of the current runtime (false disables the option in the UI). */
+  /** off = not selected; starting = loading WebGPU runtime/weights; active = NeDO drives the fat cage; fallback = XPBD drives the skin after a failure. */
+  mode: 'off' | 'starting' | 'active' | 'fallback';
+  /** WebGPU hardware capability of the current runtime (false disables the NeDO option). */
   supported: boolean;
-  /** Machine-readable reason when `supported` is false: no-navigator-gpu | no-adapter | probe-failed. */
+  /** Machine-readable gating reason when unsupported: no-navigator-gpu | no-adapter | software-adapter | probe-failed. */
   reason?: string;
-  /** Last runtime failure (world creation or protection trip); never rewrites the user's selection. */
+  /** Human-readable adapter identity (vendor / architecture) used for WebGPU. */
+  adapterLabel?: string;
+  /** Effective GNN precision chosen by the solver. */
+  precision?: 'fp32' | 'f16';
+  /** Last runtime failure or fallback reason (never rewrites the user's selection). */
   lastError?: string;
-  /** Cold-start cost of createWorld() in ms. */
+  /** Cold-start cost of the WebGPU world + fat cage body in ms. */
   createMs?: number;
-  /** Rolling per-frame solver cost in ms once NeDO drives the skin. */
+  /** Rolling per-frame NeDO stage CPU cost in ms while active. */
   avgFrameMs?: number;
-  /** Last NeDO stage cost in ms (throttled snapshot). */
+  /** Last NeDO stage CPU cost in ms. */
   lastStepMs?: number;
-  /** True once a NeDO position readback has been consumed. */
+  /** Substeps executed in the last rendered frame. */
+  substeps?: number;
+  /** True once at least one GPU position readback snapshot has been applied. */
   readbackReady?: boolean;
-  /** Last consumed NeDO displacement magnitude in meters. */
+  /** Max |voxel displacement| written to the CPU skin/fat buffers last frame (meters). */
   maxDispM?: number;
-  /** Latest async solver diagnostics (throttled). */
+  /** Latest diagnostics (throttled). */
   nanDetected?: boolean;
   invertedTetCount?: number;
   maxSpeed?: number;
+  /** Static cage topology summary for diagnostics. */
+  cageVertices?: number;
+  cageTets?: number;
+  pinnedVertices?: number;
 }
 
 export interface FatPhysicsSettings {

@@ -126,16 +126,12 @@ export async function stepAnatomyViewportFrame({
     resetFatSimBuffers(sr.simBuffers);
     if (sr.legacySimBuffers) resetLegacyFatSimBuffers(sr.legacySimBuffers);
     rebuildSimulationsForRuntime(sr, p.voxels, p.fatSolver);
-    // Let the first NeDO frames render while the world/readback warms up.
     if (p.fatSolver === 'nedo') sr.tissueSettling = true;
   }
 
   if (p.fatSolver === 'legacy' && !sr.legacySimBuffers) {
     sr.legacySimBuffers = createLegacyFatSimBuffers(p.voxels);
   }
-
-  // P1-5: `nedo` replaces only the fat-solver branch. When the backend is not
-  // ready/supported (or the guard tripped), the XPBD path below runs as shadow.
 
   let simDt = isSoftwareGl ? 0.032 : Math.min(Math.max(dt, 0.001), 1 / 60);
   const poseCheckActive = p.mode === 'poseCheck';
@@ -394,21 +390,12 @@ export async function stepAnatomyViewportFrame({
   );
 
   if (nedoActive) {
-    // P1-5/P1-6: NeDO owns anchors → pins → GPU advance → next-frame readback.
-    // XPBD stays untouched and resumes immediately if the guard trips or the
-    // user switches solvers. Skin pull forces are shared with the XPBD path.
-    computeSkinToFatCoupling(
-      p.unifiedSkin,
-      pose.boneSkinMatrices,
-      sr.simBuffers,
-      simActive,
-    );
     maxDisp = stepNedoSoftStage({
       sr,
       pose: { boneSkinMatrices: pose.boneSkinMatrices },
       props: p,
       dt: simDt,
-      simActive,
+      running: simulationRunning,
     });
   } else if (p.fatSolver === 'legacy' && sr.legacySimBuffers) {
     maxDisp = stepLegacyFatSimulation(
@@ -446,6 +433,21 @@ export async function stepAnatomyViewportFrame({
       sr.muscleSimBuffers,
       sr.selfCollisionContext,
     );
+  }
+
+  if (import.meta.env.DEV) {
+    const w = window as unknown as { __fatDebug?: unknown; __fatDebugLog?: unknown[] };
+    const rec = {
+      t: Math.round(performance.now()),
+      solver: nedoActive ? 'nedo' : p.fatSolver,
+      maxDisp: +maxDisp.toFixed(4),
+      phase: +sr.runPhase.toFixed(3),
+      simDt: +simDt.toFixed(4),
+    };
+    w.__fatDebug = rec;
+    const log = (w.__fatDebugLog ??= []);
+    log.push(rec);
+    if (log.length > 1800) log.shift();
   }
 
   if (wantSkin && sr.skinPosBuffer && sr.skinNormBuffer) {
@@ -514,7 +516,9 @@ export async function stepAnatomyViewportFrame({
     sr.manualScrubStepPending = hasRemainingScrubTime;
     if (!hasRemainingScrubTime) sr.manualScrubPhaseDelta = 0;
     sr.poseCheckSettleFrames = 0;
-    sr.tissueSettling = hasRemainingScrubTime;
+    sr.tissueSettling =
+      hasRemainingScrubTime ||
+      (nedoActive && (!sr.nedoLayer?.readbackReady || maxDisp > 0.0005));
     if (hasRemainingScrubTime) sr.requestRender();
   }
 
@@ -543,11 +547,18 @@ export async function stepAnatomyViewportFrame({
 
   if (sr.poseCheckSettleFrames > 0) sr.poseCheckSettleFrames -= 1;
   if (!manualScrubStep) {
-    sr.tissueSettling = poseCheckActive
-      ? sr.poseCheckSettleFrames > 0 || (maxDisp > 0.0005 && sr.tissueSettling)
-      : holdAnimFrame
-        ? false
-        : maxDisp > 0.0005 && (cyclePokeActive || manualPokeActive || sr.tissueSettling || runActive);
+    if (nedoActive) {
+      // Keep rendering until the first readback has landed and the cage has settled. A routine
+      // in-flight readback does not by itself require another frame, otherwise a static pose
+      // would never idle because each step schedules the next snapshot.
+      sr.tissueSettling = !sr.nedoLayer?.readbackReady || maxDisp > 0.0005;
+    } else {
+      sr.tissueSettling = poseCheckActive
+        ? sr.poseCheckSettleFrames > 0 || (maxDisp > 0.0005 && sr.tissueSettling)
+        : holdAnimFrame
+          ? false
+          : maxDisp > 0.0005 && (cyclePokeActive || manualPokeActive || sr.tissueSettling || runActive);
+    }
   }
 
   if (p.layers.skeleton || transitioningToRest) {

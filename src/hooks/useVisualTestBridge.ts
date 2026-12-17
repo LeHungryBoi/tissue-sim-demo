@@ -231,13 +231,20 @@ export function useVisualTestBridge(params: {
 }) {
   const latestRef = useRef(params);
   latestRef.current = params;
-  // The visual page always runs XPBD; report NeDO capability so one CLI read covers both pages.
+  // The visual page always runs XPBD; report NeDO hardware capability so one CLI read covers both pages.
   const nedoRef = useRef<NedoUiStatus>({ mode: 'off', supported: false });
 
   useEffect(() => {
     let cancelled = false;
     probeNedoCapability().then((cap) => {
-      if (!cancelled) nedoRef.current = { mode: 'off', supported: cap.supported, reason: cap.reason };
+      if (!cancelled) {
+        nedoRef.current = {
+          mode: 'off',
+          supported: cap.supported,
+          reason: cap.reason,
+          adapterLabel: cap.adapterLabel,
+        };
+      }
     });
     return () => {
       cancelled = true;

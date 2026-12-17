@@ -11,6 +11,7 @@ import {
   type BodyCompartment,
 } from './fatDistribution';
 import { clamp, smoothMin } from './math';
+import { buildSkinSculptField } from './skinAnatomySculpt';
 import { evalEnvelopeShapeParams } from './skinEnvelopeMounds';
 import {
   buildTorsoSliceTable,
@@ -547,8 +548,15 @@ export function buildEnvelopedSkinSurface(
   const proxyById = new Map<string, SkinBranchSDFProxy>();
   for (const sp of skinProxies) proxyById.set(sp.id, sp);
   const torsoBranch = skinBranches.find((b) => b.id === 'skin_torso');
-  const torsoCapH = 0.026 * sf.pelvisScaleX + Math.min(fatExtra, 2.2) * 0.0045;
+  const torsoCapH = 0.019 * sf.pelvisScaleX + Math.min(fatExtra, 2.2) * 0.0045;
   const torsoSlices = torsoBranch ? buildTorsoSliceTable(torsoBranch, torsoCapH, 64) : null;
+  const sculpt = buildSkinSculptField({
+    torsoSlices,
+    joints,
+    bodyFat,
+    muscleMass,
+    fatRounding,
+  });
   const proxyTorso = proxyById.get('skin_torso');
   const proxyArmL = proxyById.get('skin_arm_L');
   const proxyArmR = proxyById.get('skin_arm_R');
@@ -567,6 +575,10 @@ export function buildEnvelopedSkinSurface(
     legR: [],
   };
   for (let i = 0; i < muscleProxies.length; i++) {
+    // Neck muscles (platysma, SCM, straps...) are thin sheets seated on the cervical cage; if they
+    // drive the envelope SDF their tapered ends stamp a horizontal collar ledge on the throat.
+    // The neck surface is shaped by the cage rings + sculpted SCM/jugular landmarks instead.
+    if (muscleProxies[i].region === 'neck') continue;
     compLists[classifyMuscleCompartment(muscleProxies[i])].push(muscleProxies[i]);
   }
 
@@ -622,7 +634,7 @@ export function buildEnvelopedSkinSurface(
   const neckA: Vec3 = [neckBase[0], neckBase[1] - 0.018, neckBase[2] + 0.002];
   const neckB: Vec3 = [neckCut[0], neckCut[1] + 0.015, neckCut[2]];
   const rSc = sf.boneRadiusScale;
-  const neckR = 0.036 * rSc + 0.012 * f + fatExtra * 0.007;
+  const neckR = 0.028 * rSc + 0.008 * f + Math.min(fatExtra, 2.0) * 0.005;
 
   const makeDir = (from: Vec3, to: Vec3): Vec3 => {
     const dx = to[0] - from[0], dy = to[1] - from[1], dz = to[2] - from[2];
@@ -718,6 +730,7 @@ export function buildEnvelopedSkinSurface(
       d = smoothMin(dEnv + 0.0065 * reliefStrength, mBlended - baseDermisLimb, kFasciaLimb);
     }
     if (mExact < Infinity) d = smoothMin(d, mExact - minClearance, 0.006);
+    d = sculpt.arm(p, d);
 
     const dWristPlane =
       (px - wr[0]) * wrDir[0] + (py - wr[1]) * wrDir[1] + (pz - wr[2]) * wrDir[2];
@@ -738,7 +751,7 @@ export function buildEnvelopedSkinSurface(
     legSign: 1 | -1,
   ): number => {
     const px = p[0], py = p[1], pz = p[2];
-    const dEnv = proxy
+    let dEnv = proxy
       ? evalSingleBranchSDF(p, proxy)
       : smoothMin(capsuleSDF(p, hip, knee, thighR), capsuleSDF(p, knee, ankle, shinR), 0.028);
 
@@ -749,10 +762,11 @@ export function buildEnvelopedSkinSurface(
       d = smoothMin(dEnv + 0.007 * reliefStrength, mBlended - baseDermisLimb, kFasciaLimb);
     }
     if (mExact < Infinity) d = smoothMin(d, mExact - minClearance, 0.006);
+    d = sculpt.leg(p, d);
 
     // Keep left and right thigh meshes strictly separated below the perineum arch in static setup (no mesh merge)
-    if (py < hipY - 0.052) {
-      const clipT = smoothstep01(hipY - 0.052, hipY - 0.084, py);
+    if (py < hipY - 0.036) {
+      const clipT = smoothstep01(hipY - 0.036, hipY - 0.070, py);
       const dMid = legSign > 0 ? 0.009 - px : px + 0.009;
       if (dMid > d - 0.02) {
         const clipped = smoothMax(d, dMid, 0.004);
@@ -766,9 +780,9 @@ export function buildEnvelopedSkinSurface(
   };
 
   // Smooth neutral pelvic floor / mons pubis -> perineum arch (no organ/slit, no hard Y cutoff)
-  const monsPubis: Vec3 = [0, hipY - 0.026, 0.036 + 0.016 * f + fatExtra * 0.021];
-  const perineumMid: Vec3 = [0, hipY - 0.038, 0.002 + fatExtra * 0.004];
-  const perineumR = 0.028 * sf.pelvisScaleX + Math.min(fatExtra, 2.4) * 0.005;
+  const monsPubis: Vec3 = [0, hipY - 0.020, 0.034 + 0.014 * f + fatExtra * 0.018];
+  const perineumMid: Vec3 = [0, hipY - 0.054, 0.002 + fatExtra * 0.004];
+  const perineumR = 0.019 * sf.pelvisScaleX + Math.min(fatExtra, 2.4) * 0.005;
 
   const {
     gluteX,
@@ -815,7 +829,7 @@ export function buildEnvelopedSkinSurface(
   );
 
   const trapNeckX = 0.032 * sf.ribScaleX;
-  const trapNeckY = neckBase[1] + 0.018 + musShift * 0.005;
+  const trapNeckY = neckBase[1] + 0.004 + musShift * 0.002;
   const trapNeckZ = neckBase[2] - 0.010;
   const trapAcromX = Math.max(trapNeckX + 0.06, shX + 0.002);
   const trapAcromY = shoulderL[1] + 0.014;
@@ -824,8 +838,8 @@ export function buildEnvelopedSkinSurface(
   const trapEndL: Vec3 = [trapAcromX, trapAcromY, trapAcromZ];
   const trapStartR: Vec3 = [-trapNeckX, trapNeckY, trapNeckZ];
   const trapEndR: Vec3 = [-trapAcromX, trapAcromY, trapAcromZ];
-  const trapNeckR = 0.020 + 0.003 * f + Math.min(fatExtra, 2.0) * 0.004 + musShift * 0.006;
-  const trapAcromR = 0.024 + 0.003 * f + Math.min(fatExtra, 2.0) * 0.004 + musShift * 0.006;
+  const trapNeckR = 0.014 + 0.002 * f + Math.min(fatExtra, 2.0) * 0.002 + musShift * 0.004;
+  const trapAcromR = 0.018 + 0.002 * f + Math.min(fatExtra, 2.0) * 0.002 + musShift * 0.004;
 
   let _torsoExactMuscle = Infinity;
   const evalTorso = (p: Vec3): number => {
@@ -842,7 +856,7 @@ export function buildEnvelopedSkinSurface(
       if (py > 1.28 && py < neckCut[1] - 0.002) {
         const dTrapL = taperedCapsuleSDF(p, trapStartL, trapEndL, trapNeckR, trapAcromR);
         const dTrapR = taperedCapsuleSDF(p, trapStartR, trapEndR, trapNeckR, trapAcromR);
-        dEnv = smoothMin(dEnv, Math.min(dTrapL, dTrapR), 0.044);
+        dEnv = smoothMin(dEnv, Math.min(dTrapL, dTrapR), 0.036);
       }
       // Smooth neutral mons pubis -> perineum bridge blended unconditionally (zero horizontal seam)
       const dPerineum = capsuleSDF(p, monsPubis, perineumMid, perineumR);
@@ -870,15 +884,18 @@ export function buildEnvelopedSkinSurface(
       const dVisc = evaluateVisceralCoreSDF(p, osteoProxies) - 0.012;
       dEnv = smoothMin(smoothMin(dOsteo, dVisc, 0.032), capsuleSDF(p, neckA, neckB, neckR), 0.032);
     }
-
     const mBlended = evalBlendedMuscleGridFast(p, muscleGrids.torso, kFasciaTorso, GRID_PAD);
     const mExact = _mExact;
     _torsoExactMuscle = mExact;
     let d = dEnv;
     const musReliefScale = clamp(muscleMass / 0.35, 0, 1);
     const torsoEnvInset = (0.0040 + 0.0045 * musReliefScale) * reliefStrength;
-    if (reliefStrength > 0.01 && mBlended < Infinity) {
-      d = smoothMin(dEnv + torsoEnvInset, mBlended - baseDermisTorso, kFasciaTorso);
+    // Let the cervical cage + sculpted neck landmarks define the neck column: if hypertrophied
+    // upper trapezius/shoulder muscles drive the envelope SDF they swallow the neck at 100% muscle.
+    const neckMusFade = 1 - smoothstep01(neckBase[1] - 0.036, neckBase[1] - 0.004, py);
+    const neckMusPush = (1 - neckMusFade) * 0.09;
+    if (reliefStrength > 0.01 && mBlended < Infinity && neckMusFade > 0.001) {
+      d = smoothMin(dEnv + torsoEnvInset, mBlended - baseDermisTorso + neckMusPush, kFasciaTorso);
     }
 
     // Surface-tracking anterior midline sternal valley + smooth infrapectoral under-fold
@@ -945,7 +962,12 @@ export function buildEnvelopedSkinSurface(
       d += crease * 0.50 * (1.0 - roundWeight * 0.88);
     }
 
-    if (mExact < Infinity) d = smoothMin(d, mExact - minClearance, 0.008);
+    if (mExact < Infinity && neckMusFade > 0.001) {
+      d = smoothMin(d, mExact - minClearance + neckMusPush, 0.008);
+    }
+    // Anatomical landmark relief is carved on the final outer surface (after cage + muscle clamp)
+    // so muscle bulges can never fill grooves such as the linea alba or tendinous intersections.
+    d = sculpt.torso(p, d);
     return smoothMax(d, py - neckCut[1], 0.004);
   };
 

@@ -27,14 +27,14 @@ export function buildArmMuscleTemplates(): MuscleDef[] {
   // 1. Biceps Brachii - Long Head (existing primary ID `bicep`; anterolateral anterior arm)
   addPair('bicep', 'Biceps Brachii (Long Head)', 'arm', 'arm', 'b_upperArmL', 'b_upperArmR', [
     { center: [0.196, 1.324, -0.008], frontRef: [0, 0, 1], radii: [0.011, 0.010, 0.013, 0.012] },
-    { center: [0.220, 1.216, -0.003], frontRef: [0, 0, 1], radii: [0.021, 0.014, 0.017, 0.015] },
+    { center: [0.220, 1.216, -0.003], frontRef: [0, 0, 1], radii: [0.023, 0.016, 0.019, 0.017] },
     { center: [0.244, 1.096, -0.012], frontRef: [0, 0, 1], radii: [0.011, 0.009, 0.013, 0.011] },
   ], 'b_forearmL', 'b_forearmR');
 
   // 2. Biceps Brachii - Short Head (coracoid process -> anteromedial anterior arm -> radial tuberosity)
   addPair('bicepShort', 'Biceps Brachii (Short Head)', 'arm', 'arm', 'b_upperArmL', 'b_upperArmR', [
     { center: [0.178, 1.330, -0.006], frontRef: [0, 0, 1], radii: [0.009, 0.008, 0.010, 0.010] },
-    { center: [0.204, 1.222, -0.002], frontRef: [0, 0, 1], radii: [0.015, 0.012, 0.013, 0.012] },
+    { center: [0.204, 1.222, -0.002], frontRef: [0, 0, 1], radii: [0.018, 0.013, 0.015, 0.013] },
     { center: [0.238, 1.102, -0.012], frontRef: [0, 0, 1], radii: [0.009, 0.008, 0.011, 0.010] },
   ], 'b_forearmL', 'b_forearmR');
 
@@ -55,14 +55,14 @@ export function buildArmMuscleTemplates(): MuscleDef[] {
   // 5. Triceps Brachii - Long Head (existing ID `tricep`; infraglenoid posteromedial -> olecranon)
   addPair('tricep', 'Triceps Brachii (Long Head)', 'arm', 'arm', 'b_upperArmL', 'b_upperArmR', [
     { center: [0.180, 1.344, -0.042], frontRef: [0, 0, 1], radii: [0.011, 0.016, 0.015, 0.014] },
-    { center: [0.210, 1.224, -0.050], frontRef: [0, 0, 1], radii: [0.013, 0.021, 0.017, 0.015] },
+    { center: [0.210, 1.224, -0.050], frontRef: [0, 0, 1], radii: [0.014, 0.023, 0.018, 0.016] },
     { center: [0.244, 1.102, -0.046], frontRef: [0, 0, 1], radii: [0.010, 0.014, 0.013, 0.012] },
   ], 'b_forearmL', 'b_forearmR');
 
   // 6. Triceps Brachii - Lateral Head (posterolateral humerus -> olecranon tendon)
   addPair('tricepLat', 'Triceps Brachii (Lateral Head)', 'arm', 'arm', 'b_upperArmL', 'b_upperArmR', [
     { center: [0.208, 1.318, -0.036], frontRef: [0, 0, 1], radii: [0.013, 0.017, 0.017, 0.014] },
-    { center: [0.232, 1.222, -0.040], frontRef: [0, 0, 1], radii: [0.015, 0.021, 0.019, 0.016] },
+    { center: [0.232, 1.222, -0.040], frontRef: [0, 0, 1], radii: [0.015, 0.023, 0.019, 0.016] },
     { center: [0.252, 1.112, -0.042], frontRef: [0, 0, 1], radii: [0.010, 0.014, 0.014, 0.012] },
   ], 'b_forearmL', 'b_forearmR');
 

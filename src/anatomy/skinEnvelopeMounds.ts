@@ -61,10 +61,10 @@ export function evalEnvelopeShapeParams(
 
   // Glute lobes: compact anatomical height ending crisply at the subgluteal fold (~0.81m),
   // protruding behind the 100% hips ring (-0.156m) to ~ -0.166m with smooth lumbar transition.
-  const gluteX = 0.068 + (sf.pelvisScaleX - 1.0) * 0.028 + Math.min(fatExtra, 2.2) * 0.016;
+  const gluteX = 0.062 + (sf.pelvisScaleX - 1.0) * 0.028 + Math.min(fatExtra, 2.2) * 0.014;
   const gluteY =
     hipY +
-    0.036 -
+    0.022 -
     Math.min(fatExtra, 2.4) * 0.003 +
     evalProgressBlend(bodyFat, [
       [0.10, 0],
@@ -77,10 +77,10 @@ export function evalEnvelopeShapeParams(
       [1.50, 0],
     ]);
   const gluteRx =
-    0.066 +
+    0.060 +
     (sf.pelvisScaleX - 1.0) * 0.024 +
-    0.010 * f +
-    fatExtra * 0.016 +
+    0.008 * f +
+    fatExtra * 0.014 +
     musShift * 0.010 +
     evalProgressBlend(muscleMass, [
       [0.10, 0],
@@ -88,7 +88,7 @@ export function evalEnvelopeShapeParams(
       [1.50, 0],
     ]);
   const gluteRy =
-    0.098 +
+    0.090 +
     0.006 * f +
     fatExtra * 0.005 +
     musShift * 0.004 +
@@ -103,20 +103,20 @@ export function evalEnvelopeShapeParams(
       [1.50, 0.006],
     ]);
   const gluteRz =
-    0.052 +
+    0.066 +
     0.008 * f +
-    fatExtra * 0.012 +
+    fatExtra * 0.010 +
     musShift * 0.009 +
     evalProgressBlend(bodyFat, [
       [0.10, 0],
-      [1.0, -0.005],
+      [1.0, -0.004],
       [1.50, 0],
     ]);
   const gluteCenterZ =
     getSliceCenterZ(gluteY) -
-    (0.028 +
-      0.008 * f +
-      fatExtra * 0.010 +
+    (0.044 +
+      0.006 * f +
+      fatExtra * 0.008 +
       musShift * 0.006 +
       evalProgressBlend(bodyFat, [
         [0.10, 0],
@@ -124,8 +124,8 @@ export function evalEnvelopeShapeParams(
         [1.50, 0],
       ]));
   const kGluteTorso =
-    0.038 +
-    Math.min(fatExtra, 2.2) * 0.016 +
+    0.058 +
+    Math.min(fatExtra, 2.2) * 0.014 +
     evalProgressBlend(Math.max(bodyFat, muscleMass), [
       [0.10, 0],
       [1.0, 0.016],
@@ -139,7 +139,7 @@ export function evalEnvelopeShapeParams(
   const infraGluteY = gluteY - gluteRy * 0.86;
   const infraGluteHalfH = 0.018 + Math.min(fatExtra, 2.2) * 0.005;
   const infraGluteDepth =
-    0.0028 +
+    0.0040 +
     Math.min(fatExtra, 2.2) * 0.0022 +
     evalProgressBlend(bodyFat, [
       [0.10, 0],
@@ -164,7 +164,7 @@ export function evalEnvelopeShapeParams(
     [2.0, 1.24],
   ]);
   const chestX =
-    0.068 * sf.ribScaleX +
+    0.070 * sf.ribScaleX +
     evalProgressBlend(bodyFat, [
       [0.0, 0.0],
       [0.10, 0.003],
@@ -174,7 +174,7 @@ export function evalEnvelopeShapeParams(
     ]) +
     musShift * 0.008;
   const chestY =
-    1.242 -
+    1.248 -
     evalProgressBlend(bodyFat, [
       [0.0, 0.0],
       [0.10, 0.0],
@@ -187,12 +187,12 @@ export function evalEnvelopeShapeParams(
       [1.0, 0.002],
       [1.50, 0],
     ]);
-  const chestRx = 0.044 * sf.ribScaleX + chestFatWeight * 0.020 + chestMusWeight * 0.015;
-  const chestRy = 0.044 + chestFatWeight * 0.020 + chestMusWeight * 0.013;
+  const chestRx = 0.056 * sf.ribScaleX + chestFatWeight * 0.018 + chestMusWeight * 0.014;
+  const chestRy = 0.045 + chestFatWeight * 0.016 + chestMusWeight * 0.012;
   const chestRz =
-    0.028 +
-    chestFatWeight * 0.028 +
-    chestMusWeight * 0.018 +
+    0.046 +
+    chestFatWeight * 0.018 +
+    chestMusWeight * 0.017 +
     evalProgressBlend(bodyFat, [
       [0.10, 0],
       [1.0, 0.005],
@@ -201,8 +201,8 @@ export function evalEnvelopeShapeParams(
     syn * 0.003;
   const chestCenterZ =
     getSliceCenterZ(chestY) +
-    0.040 * sf.ribScaleZ +
-    chestFatWeight * 0.017 +
+    0.070 * sf.ribScaleZ +
+    chestFatWeight * 0.009 +
     chestMusWeight * 0.014 +
     evalProgressBlend(bodyFat, [
       [0.10, 0],
@@ -217,11 +217,11 @@ export function evalEnvelopeShapeParams(
     evalProgressBlend(bodyFat, [
       [0.0, 0.002],
       [0.10, 0.004],
-      [1.0, 0.0075],
-      [1.50, 0.008],
+      [1.0, 0.0060],
+      [1.50, 0.0075],
       [2.0, 0.007],
     ]) +
-    chestMusWeight * 0.0045;
+    chestMusWeight * 0.0030;
   const infraPecY = chestY - chestRy * 0.78;
   const infraPecHalfH = 0.026 + Math.min(fatExtra, 2.2) * 0.010;
   const infraPecDepth =

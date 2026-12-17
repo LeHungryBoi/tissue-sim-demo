@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { ChevronDown, ChevronLeft, ChevronRight, ZoomIn, ZoomOut } from 'lucide-react';
 import { ControlDockPreview } from './ControlDockPreview';
-import { ControlDockNedo } from './ControlDockNedo';
+import { ControlDockSolver } from './ControlDockSolver';
 import { ControlDockSwing } from './ControlDockSwing';
 import { ControlDockArmature } from './ControlDockArmature';
 import { ControlDockMuscle } from './ControlDockMuscle';
@@ -52,7 +52,6 @@ export interface ControlDockProps {
   onResetFatPhysics: () => void;
   fatSolver: FatSolverMode;
   onChangeFatSolver: (solver: FatSolverMode) => void;
-  /** NeDO runtime status for the explicit solver switch (P0: shadow only, no skin write-back). */
   nedoStatus: NedoUiStatus;
   onRetryNedo: () => void;
   legacyBulge: number;
@@ -473,7 +472,7 @@ export function ControlDock(props: ControlDockProps) {
               >
                 {section.id === 'preview' && (
                   <div className="space-y-2.5">
-                    <ControlDockNedo
+                    <ControlDockSolver
                       solver={props.fatSolver}
                       status={props.nedoStatus}
                       onChange={props.onChangeFatSolver}

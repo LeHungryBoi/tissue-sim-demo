@@ -13,46 +13,46 @@ export function ControlDockPreview({ ...props }: Pick<ControlDockProps,
             {/* Viscoelastic Fat Tissue Physics Row */}
             <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-white/8">
               <div className="flex flex-wrap items-center gap-4">
-                <label className="flex items-center gap-2 text-slate-200 whitespace-nowrap">
-                  <span>Softness</span>
-                  <input
-                    type="range"
-                    aria-label="Softness"
-                    min={0}
-                    max={3.0}
-                    step={0.05}
-                    value={fatPhysics.softness}
-                    onChange={(e) =>
-                      onUpdateFatPhysics({ softness: parseFloat(e.target.value) })
-                    }
-                    className="studio-slider w-16"
-                  />
-                  <span className="font-mono-num text-slate-400 w-9 text-right">
-                    {fatPhysics.softness.toFixed(2)}x
-                  </span>
-                </label>
-
-                <label className="flex items-center gap-2 text-slate-200 whitespace-nowrap">
-                  <span>Damping</span>
-                  <input
-                    type="range"
-                    aria-label="Damping"
-                    min={0.05}
-                    max={1.5}
-                    step={0.05}
-                    value={fatPhysics.damping}
-                    onChange={(e) =>
-                      onUpdateFatPhysics({ damping: parseFloat(e.target.value) })
-                    }
-                    className="studio-slider w-16"
-                  />
-                  <span className="font-mono-num text-slate-400 w-8 text-right">
-                    {fatPhysics.damping.toFixed(2)}
-                  </span>
-                </label>
-
-                {fatSolver !== 'legacy' && (
+                {fatSolver === 'xpbd' && (
                   <>
+                    <label className="flex items-center gap-2 text-slate-200 whitespace-nowrap">
+                      <span>Softness</span>
+                      <input
+                        type="range"
+                        aria-label="Softness"
+                        min={0}
+                        max={3.0}
+                        step={0.05}
+                        value={fatPhysics.softness}
+                        onChange={(e) =>
+                          onUpdateFatPhysics({ softness: parseFloat(e.target.value) })
+                        }
+                        className="studio-slider w-16"
+                      />
+                      <span className="font-mono-num text-slate-400 w-9 text-right">
+                        {fatPhysics.softness.toFixed(2)}x
+                      </span>
+                    </label>
+
+                    <label className="flex items-center gap-2 text-slate-200 whitespace-nowrap">
+                      <span>Damping</span>
+                      <input
+                        type="range"
+                        aria-label="Damping"
+                        min={0.05}
+                        max={1.5}
+                        step={0.05}
+                        value={fatPhysics.damping}
+                        onChange={(e) =>
+                          onUpdateFatPhysics({ damping: parseFloat(e.target.value) })
+                        }
+                        className="studio-slider w-16"
+                      />
+                      <span className="font-mono-num text-slate-400 w-8 text-right">
+                        {fatPhysics.damping.toFixed(2)}
+                      </span>
+                    </label>
+
                     <label className="flex items-center gap-2 text-slate-200 whitespace-nowrap">
                       <span>Tissue Coupling</span>
                       <input
@@ -95,6 +95,12 @@ export function ControlDockPreview({ ...props }: Pick<ControlDockProps,
                   </>
                 )}
 
+                {fatSolver === 'nedo' && (
+                  <span className="text-[10px] leading-relaxed text-slate-400">
+                    NeDO fat cage uses calibrated adipose Neo-Hookean elasticity + anchor springs.
+                  </span>
+                )}
+
                 {fatSolver === 'legacy' && (
                   <label className="flex items-center gap-2 text-slate-200 whitespace-nowrap">
                     <span>Bulge</span>
@@ -112,9 +118,6 @@ export function ControlDockPreview({ ...props }: Pick<ControlDockProps,
                     </span>
                   </label>
                 )}
-
-
-
               </div>
 
               <span className="text-slate-400 whitespace-nowrap hidden xl:inline">

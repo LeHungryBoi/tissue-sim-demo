@@ -1,13 +1,21 @@
 #!/usr/bin/env node
 /**
- * Granular CLI simulation & pose inspection tool driven via playwright-cli.
+ * Granular CLI simulation & pose inspection tool driven directly by Playwright.
  * Allows inspecting any body proportion, layer opacity/visibility, camera region/orbit,
  * static pose, or multi-angle arm sweep (e.g. 0,45,90,135,180) in a single command.
+ * Use --real-gpu (or SOMA_REAL_GPU=1) to launch installed Chrome/Edge headed with hardware
+ * WebGPU/WebGL for NeDO solver checks; otherwise runs headless Chromium with SwiftShader WebGL.
  */
-import { execFileSync, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+
+// Playwright is installed under tools/visual-inspector (package.json devDependency).
+const requireFromInspector = createRequire(new URL('./visual-inspector/package.json', import.meta.url));
+const { chromium } = requireFromInspector('playwright');
 
 function parseArgs(argv) {
   const opts = {
@@ -58,6 +66,7 @@ function parseArgs(argv) {
     inspectBone: null,
     solver: null,
     nedoStatus: false,
+    realGpu: false,
     help: false,
   };
 
@@ -233,6 +242,9 @@ function parseArgs(argv) {
       case '--nedo-status':
         opts.nedoStatus = true;
         break;
+      case '--real-gpu':
+        opts.realGpu = true;
+        break;
       default:
         throw new Error(`Unknown flag: ${a}`);
     }
@@ -250,7 +262,8 @@ Options:
   --mode <mode>           preview|poseCheck|armature|muscle|skin|paint|inspect
   --inspect-bone <id>     Bone id for inspect heatmap (e.g. b_upperArmL, b_clavL)
   --solver <mode>         Tissue solver: xpbd|legacy|nedo (default: persisted choice)
-  --nedo-status           Print NeDO capability/runtime status JSON for the current page
+  --nedo-status           Print solver + NeDO capability/runtime status JSON (waits for cold start)
+  --real-gpu              Use installed Chrome/Edge headed with hardware GPU (required for NeDO WebGPU)
   --pose <poseId>         armUpBack|legsDown|armSweep|manualArms|strideLeft|strideRight|armReachBack|legLiftAbduct|customPhase
   --arm-raise-l <deg>     Manual left-arm lateral raise (0 down, 90 horizontal, 180 overhead)
   --arm-raise-r <deg>     Manual right-arm lateral raise (0 down, 90 horizontal, 180 overhead)
@@ -288,22 +301,31 @@ Options:
 `);
 }
 
-function runPw(session, args) {
-  return execFileSync('playwright-cli', [`-s=${session}`, ...args], {
-    encoding: 'utf8',
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-}
-
-function parseEvalResult(raw) {
-  const m = raw.match(/### Result\s*\n([\s\S]*?)(?:\n### |\n*$)/);
-  if (!m) return raw.trim();
-  const body = m[1].trim();
-  try {
-    return JSON.parse(body);
-  } catch {
-    return body;
+async function launchBrowser(realGpu) {
+  const chromeCandidates = [
+    process.env.CHROME_PATH,
+    'C:/Program Files/Google/Chrome/Application/chrome.exe',
+    'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
+  ].filter(Boolean);
+  let executablePath = chromium.executablePath();
+  if (realGpu || !existsSync(executablePath)) {
+    const found = chromeCandidates.find((p) => existsSync(p));
+    if (found) executablePath = found;
   }
+  return chromium.launch({
+    headless: !realGpu,
+    executablePath,
+    args: realGpu
+      ? ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist', '--no-sandbox']
+      : [
+          '--enable-webgl',
+          '--ignore-gpu-blocklist',
+          '--use-gl=angle',
+          '--use-angle=swiftshader',
+          '--enable-unsafe-swiftshader',
+          '--disable-dev-shm-usage',
+        ],
+  });
 }
 
 async function isReachable(url) {
@@ -403,62 +425,58 @@ async function main() {
     errors: [],
   };
 
-  let opened = false;
+  let browser = null;
   try {
-    runPw(opts.session, ['open', initialUrl]);
-    opened = true;
-    runPw(opts.session, ['resize', String(opts.width), String(opts.height)]);
+    const realGpu = opts.realGpu || process.env.SOMA_REAL_GPU === '1';
+    browser = await launchBrowser(realGpu);
+    const page = await browser.newPage({
+      viewport: { width: opts.width, height: opts.height },
+      deviceScaleFactor: 1,
+    });
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(`PAGE: ${e.stack || e.message}`));
+    page.on('console', (m) => {
+      if (m.type() === 'error') errors.push(`CONSOLE: ${m.text()}`);
+    });
+    const evalJs = (expr) => page.evaluate(`(${expr})()`);
+
+    await page.goto(initialUrl, { waitUntil: 'domcontentloaded', timeout: 90_000 });
+    await page.waitForSelector('canvas', { timeout: 90_000 });
 
     // Wait for bridge + canvas render readiness
     const bridgeName = opts.page === 'visual' ? '__somaVisual' : '__somaEditor';
-    const readyDeadline = Date.now() + 25_000;
-    while (Date.now() < readyDeadline) {
-      const ready = parseEvalResult(
-        runPw(opts.session, [
-          'eval',
-          `() => { const c = document.querySelector('canvas'); return Boolean(window['${bridgeName}'] && c && c.width > 0); }`,
-        ]),
-      );
-      if (ready === true) break;
-      await delay(250);
-    }
+    await page.waitForFunction(
+      (name) => Boolean(window[name] && document.querySelector('canvas')?.width > 0),
+      bridgeName,
+      { timeout: 90_000 },
+    );
 
     if (opts.page === 'main' && opts.show?.length) {
       const patch = Object.fromEntries(opts.show.map((k) => [k, true]));
-      runPw(opts.session, [
-        'eval',
-        `() => window.__somaEditor.setParams({ layers: ${JSON.stringify(patch)} })`,
-      ]);
+      await evalJs(`() => window.__somaEditor.setParams({ layers: ${JSON.stringify(patch)} })`);
     }
     if (opts.page === 'main' && opts.inspectBone) {
-      runPw(opts.session, [
-        'eval',
+      await evalJs(
         `() => window.__somaEditor.setParams({ inspectBoneId: ${JSON.stringify(opts.inspectBone)} })`,
-      ]);
+      );
     }
 
     if (opts.hideUi && opts.page === 'main') {
-      runPw(opts.session, [
-        'eval',
-        `() => {
+      await evalJs(`() => {
           document.querySelectorAll('header, [aria-label="Anatomy editor controls"]').forEach(el => {
             el.style.display = 'none';
           });
           return true;
-        }`,
-      ]);
+        }`);
     }
 
     const captureStep = async (suffix, waitMs) => {
       await delay(waitMs);
-      const state = parseEvalResult(
-        runPw(opts.session, [
-          'eval',
-          `() => window['${bridgeName}'].${opts.page === 'visual' ? 'getStats' : 'getState'}()`,
-        ]),
+      const state = await evalJs(
+        `() => window['${bridgeName}'].${opts.page === 'visual' ? 'getStats' : 'getState'}()`,
       );
       const file = path.join(outDir, `${opts.name}${suffix}.png`);
-      runPw(opts.session, ['screenshot', `--filename=${file}`]);
+      await page.screenshot({ path: file });
       report.screenshots.push(file);
       report.samples.push({ suffix: suffix || 'default', state, screenshot: file });
     };
@@ -467,10 +485,9 @@ async function main() {
       for (let idx = 0; idx < opts.armAngles.length; idx++) {
         const deg = opts.armAngles[idx];
         if (idx > 0) {
-          runPw(opts.session, [
-            'eval',
+          await evalJs(
             `() => window.__somaEditor.setParams({ mode: 'poseCheck', poseId: 'armSweep', armDeg: ${deg} })`,
-          ]);
+          );
         }
         await captureStep(`-arm${deg}`, idx === 0 ? opts.settleMs : Math.min(opts.settleMs, 600));
       }
@@ -478,10 +495,9 @@ async function main() {
       for (let idx = 0; idx < opts.phases.length; idx++) {
         const ph = opts.phases[idx];
         if (idx > 0) {
-          runPw(opts.session, [
-            'eval',
+          await evalJs(
             `() => window.__somaEditor.setParams({ phase: ${ph}, running: true, speed: ${opts.speed ?? 0} })`,
-          ]);
+          );
         }
         await captureStep(`-ph${ph.toFixed(2)}`, idx === 0 ? opts.settleMs : Math.min(opts.settleMs, 500));
       }
@@ -491,46 +507,32 @@ async function main() {
 
     if (opts.nedoStatus) {
       const readNedo = () =>
-        parseEvalResult(
-          runPw(opts.session, [
-            'eval',
-            `() => { const s = window['${bridgeName}'].${opts.page === 'visual' ? 'getStats' : 'getState'}(); return { solver: s.solver, nedo: s.nedo }; }`,
-          ]),
+        evalJs(
+          `() => { const s = window['${bridgeName}'].${opts.page === 'visual' ? 'getStats' : 'getState'}(); return { solver: s.solver, nedo: s.nedo }; }`,
         );
-      let nedoState = readNedo();
-      // NeDO cold start compiles WebGPU pipelines; give the world a bounded window to report.
+      let nedoState = await readNedo();
+      // NeDO cold start compiles WebGPU pipelines; give the runtime a bounded window to report.
       if (opts.page === 'main' && opts.solver === 'nedo') {
-        const deadline = Date.now() + 15_000;
+        const deadline = Date.now() + 20_000;
         while (Date.now() < deadline) {
           const nedo = nedoState?.nedo;
-          if (!nedo || nedo.createMs !== undefined || nedo.lastError || !nedo.supported) break;
+          if (!nedo) break;
+          if (!nedo.supported || nedo.mode === 'active' || nedo.mode === 'fallback') break;
           await delay(500);
-          nedoState = readNedo();
+          nedoState = await readNedo();
         }
       }
       report.nedo = nedoState;
     }
 
-    const consoleOut = runPw(opts.session, ['console', 'error']).trim();
-    const errorLines = consoleOut
-      .split('\n')
-      .map((l) => l.trim())
-      .filter(
-        (l) =>
-          l &&
-          !l.startsWith('###') &&
-          !l.startsWith('No console') &&
-          !l.startsWith('Total messages:') &&
-          !l.startsWith('Returning '),
-      );
-    report.errors = errorLines;
+    report.errors = errors;
 
     await writeFile(path.join(outDir, `${opts.name}-report.json`), JSON.stringify(report, null, 2));
     console.log(JSON.stringify(report, null, 2));
   } finally {
-    if (opened) {
+    if (browser) {
       try {
-        runPw(opts.session, ['close']);
+        await browser.close();
       } catch {
         // ignore close failure on cleanup
       }

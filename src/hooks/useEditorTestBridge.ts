@@ -201,6 +201,7 @@ export interface EditorBridgeApi {
     greySkin?: boolean;
     skinWireframe?: boolean;
     skinOpacity?: number;
+    solver?: FatSolverMode;
     layers?: Partial<LayerVisibility>;
     camera?: CameraPreset;
     region?: string;
@@ -272,6 +273,7 @@ export function useEditorTestBridge(params: {
     nedo: NedoUiStatus;
   };
   handlers: {
+    onSetSolver?: (solver: FatSolverMode) => void;
     onChangeBodyFat: (v: number) => void;
     onChangeFatRounding: (v: number) => void;
     onChangeMuscleMass: (v: number) => void;
@@ -375,6 +377,7 @@ export function useEditorTestBridge(params: {
           });
         }
         if (opts.running !== undefined) cur.handlers.onSetRunning(opts.running);
+        if (opts.solver !== undefined) cur.handlers.onSetSolver?.(opts.solver);
         if (opts.greySkin !== undefined) cur.handlers.onSetGreySkin(opts.greySkin);
         if (opts.skinWireframe !== undefined) cur.handlers.onSetSkinWireframe(opts.skinWireframe);
         if (opts.skinOpacity !== undefined) cur.handlers.onSetSkinOpacity(opts.skinOpacity);

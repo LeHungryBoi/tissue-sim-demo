@@ -46,6 +46,7 @@ export default function AppCore({ Viewport }: { Viewport: ViewportComponent }) {
       nedo: nedo.status,
     },
     handlers: {
+      onSetSolver: s.setFatSolver,
       onChangeBodyFat: s.handleChangeBodyFat,
       onChangeFatRounding: s.handleChangeFatRounding,
       onChangeMuscleMass: s.handleChangeMuscleMass,
@@ -127,7 +128,6 @@ export default function AppCore({ Viewport }: { Viewport: ViewportComponent }) {
         fatSolver={s.fatSolver}
         nedoStatus={nedo.status}
         nedoBackend={nedo.backend}
-        nedoGuard={nedo.guard}
         onNedoFrame={nedo.reportFrame}
         legacyBulge={s.legacyBulge}
         poke={s.poke}

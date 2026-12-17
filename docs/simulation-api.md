@@ -5,6 +5,8 @@
 - **解剖与软组织引擎门面**：`src/anatomy`（`src/anatomy/index.ts`）
 - **Three.js 视口引擎门面**：`src/scene`（`src/scene/index.ts`）
 
+默认软体求解路径是 CPU/WASM XPBD；`nedo` 是可选 WebGPU 脂肪笼求解器（按需动态 `import('nedo-web-sim')`，失败或软件适配器时自动回退 XPBD）。Three.js WebGL 仍负责全部渲染。
+
 ---
 
 ## 一、解剖与物理引擎接口（`import { ... } from '../anatomy'`）
@@ -42,20 +44,19 @@
 
 ### 4. 求解器默认参数与运行时缓冲控制
 - 常量：`DEFAULT_FAT_PHYSICS`（XPBD 默认 `{ softness: 1.4, damping: 0.9, coupling: 0.80 }`）、`DEFAULT_LEGACY_FAT_PHYSICS`（Legacy 默认 `{ bulge }`）。
-- 缓冲重置与 CPU 求解器：`resetFatSimBuffers(sim)`、`resetMuscleSimBuffers(sim)`、`createSelfCollisionContext()`、`updateSelfCollisionContext(...)`、`createLegacyFatSimBuffers(voxels)`。脂肪、肌肉、皮膚與筋膜的物理計算和網格形變統一在 CPU/WASM 路徑執行；GPU 僅用於 Three.js WebGL 渲染。
+- 缓冲重置与 CPU 求解器：`resetFatSimBuffers(sim)`、`resetMuscleSimBuffers(sim)`、`syncFatVoxelStiffness(sim, voxels)`、`computeFatAnchorStage(...)`（Bone→Muscle→Fat 共享锚点阶段，XPBD 与 NeDO 共用）、`createSelfCollisionContext()`、`updateSelfCollisionContext(...)`、`createLegacyFatSimBuffers(voxels)`。脂肪、肌肉、皮膚與筋膜的物理計算和網格形變默认在 CPU/WASM 路径执行；`nedo` 模式仅把脂肪笼的积分/约束交给离屏 WebGPU，皮肤/筋膜/肌肉/自碰撞形变与渲染仍在 CPU/WebGL。
 - 数学工具：`clamp(value, min, max)`（底层比例插值另由引擎内部 `evalProgressBlend` 分段曲线支持）。
 - 动画系统与静态极值姿势检查：`ANIMATION_PRESETS`、`getAnimationMeta(animationId)`、`evaluateAnimationPose(cache, animationId, phase, active)`（支持 `static`、`run`、`walk`、`tripleSpinKick`、`aerialSplitJump`、`airSplitDescent`）及 `evaluateStaticPose(cache, settings)` / `STATIC_POSE_PRESETS`。`manualArms` 姿势可通过 `armRaiseLDeg` / `armRaiseRDeg`（0°垂放、90°水平、180°过顶）、`armForwardLDeg` / `armForwardRDeg`（负值后伸、正值前伸）及 `elbowFlexLDeg` / `elbowFlexRDeg` 独立控制左右手臂。
-- 领域类型：完整类型均从 `../anatomy` 导出（含 `EditMode`、`AnimationId`、`AnimationMeta`、`StaticPoseId`、`StaticPoseSettings`、`BodyWeightBreakdown`、`LayerVisibility`、`RunSettings`、`FatPhysicsSettings`、`PokeSettings`、`BrushSettings`、`CameraPreset`、`SkinInspectMode`、`MuscleDef`、`SkinBranch`、`UnifiedSkinMeshData`、`FasciaMeshData`、`FatVoxel`、`VoxelStats`、`SelfCollisionContext` 等）。
+- 领域类型：完整类型均从 `../anatomy` 导出（含 `EditMode`、`AnimationId`、`AnimationMeta`、`StaticPoseId`、`StaticPoseSettings`、`BodyWeightBreakdown`、`LayerVisibility`、`RunSettings`、`FatPhysicsSettings`、`PokeSettings`、`BrushSettings`、`CameraPreset`、`SkinInspectMode`、`MuscleDef`、`SkinBranch`、`UnifiedSkinMeshData`、`FasciaMeshData`、`FatVoxel`、`VoxelStats`、`SelfCollisionContext`、`FatSolverMode = 'xpbd' | 'legacy' | 'nedo'`、`NedoUiStatus` 等）。
 
-### 5. NeDO 软体（可选 WebGPU 求解器，P1 核心）
-- `buildTetCage(voxels, options): TetCage`：P1-2 双层壳四面体化，保证每个保留体素至少属于一个四面体（`unreferenced = 0`），ghost 顶点追加在锚点之后（`vertexVoxel = -1`）。离线校验：`bun tools/validate-tet-cage.ts`。
-- `planAnchorSpawn(voxels, options): AnchorSpawn` / `verifyAnchorSpawn(spawn)`：P1-1 锚点集合与 `remap`，`keep` 严格升序、与 `remap` 互逆。
-- `buildNedoSoftCage(voxels, options?): NedoSoftCage`：串起 P1-1（剔除孤立体素）+ P1-2（补壳层/ghost），并按刚度阈值选钉扎；默认体型刚度均匀时按最深层补到 10% 锚点（`stats.pinFallback`）。
-- `createNedoSoftLayer({ backend, sim, voxels, cage?, material?, maxDisplacementM? }): NedoSoftLayer`：创建 NeDO 软体，持有 `pins`、`pinTargets`、`anchorAtSubmit`、`readbackPositions`（全部预分配）。
-- `syncNedoPins(layer, sim)`：在锚点阶段之后调用，把 `sim.voxelWorldPos` 同步为钉扎目标并快照整笼锚点。
-- `writeNedoVoxelDisp(layer, sim, positions?)`：消费 1 帧延迟的 NeDO 位置，写回 `voxelDisp` / `skinDisp`（叠加 `muscleOffset`）/ `voxelWorldPos`，单帧位移按 `maxDisplacementM`（默认 80 mm）截断；无新快照时返回 `false`。
-- `disposeNedoSoftLayer(layer)`。
-- 平台窄接口：`NedoBackend`、`NedoSoftBodyHandle`、`NedoSoftBodyDescriptor`、`NedoSoftMaterial`、`NedoBodyDiagnostics`（领域侧不出现 GPU 类型）。
+### 5. NeDO 脂肪四面体笼耦合（纯数据，无 GPU 依赖）
+- `buildFatTetCage(voxels, bones, options): FatTetCage`
+  - `options`: `{ pitch, stride?, pinFraction?, pinMask? }`；默认 `stride = voxels.length > 4200 ? 2 : 1`，`pinFraction = 0`（所有笼顶点由锚点弹簧牵引）。
+  - 将脂肪体素归并到粗格点，逐格贪心四面体化；**四面体只连接同一主导骨骼的格点**，因此骨骼运动对每个 tet 都是刚体运动、不会折叠或翻转。自动剔除未被任何 tet 引用的格点（NeDO 拒绝零质量顶点），输出 `positions / tetrahedra / tetVolumes / vertexVolumes / cageRepBone / voxelCageIndices / voxelCageWeights / pinVertices / stats`。体素→笼的 8 角三线性权重按体素归一化；无笼角可用的体素对同骨骼最近笼顶点回退。`FAT_CAGE_INVALID_INDEX = 0xffffffff`、`FAT_CAGE_DEFAULT_STRIDE`、`FAT_CAGE_DEFAULT_PIN_FRACTION` 一并导出。
+- `computeFatCageAnchors(cage, boneSkinMatrices, out): Float32Array`
+  按每个笼顶点的主导骨骼刚体变换其 bind 格子位置，得到当前姿势的世界锚点（仅依赖骨架，不依赖软组织/肌肉状态）。
+- `applyFatCageDisplacement(cage, cageDisp, sim): number`
+  将笼顶点相对位移三线性混合到每个脂肪体素，写入 `voxelDisp`、`skinDisp = voxelDisp + muscleOffset`、`voxelWorldPos = anchorWorldPos + voxelDisp`，返回最大体素位移（m）。
 
 ---
 
@@ -66,7 +67,7 @@
 - `createAnatomyViewportScene({ variant: 'editor' | 'runner', container, initialProps, isSoftwareGl, requestRender, onContextLost, onContextRestored })`
   返回 `{ runtime, dispose }`；初始化渲染器、灯光、舞台（底座或奔跑地面网格）、材质（含关节透明软骨材质 `cartilageMat`）、gizmo、骨科骨架（含股骨髁、胫骨平台、髌骨、半月板与软骨）、初始模拟与相机控制器。
 - `createFrameStepScratch()` 与 `stepAnatomyViewportFrame({ sr, getProps, isDisposed, interactivePoke, dt, isSoftwareGl, scratch })`
-  单帧执行奔跑轨迹、步态姿态或 `poseCheck` 静态极值姿势（支持组织稳定步进），统一通过 CPU/WASM 执行肌肉动力学、真皮膜耦合、软体求解、自碰撞及外皮/筋膜/肌肉网格形变，再就地更新 Three.js 可见网格缓冲；GPU 只负责 WebGL 绘制。
+  单帧执行奔跑轨迹、步态姿态或 `poseCheck` 静态极值姿势（支持组织稳定步进），统一通过 CPU/WASM 执行肌肉动力学、真皮膜耦合、软体求解、自碰撞及外皮/筋膜/肌肉网格形变，再就地更新 Three.js 可见网格缓冲；当 `isNedoSoftStepActive(props)` 时脂肪分支改为调用 `stepNedoSoftStage`（CPU 肌肉/自碰撞/肤色形变不变）。GPU 仍由 WebGL 绘制；只有 NeDO 脂肪笼使用独立离屏 WebGPU 设备。
 - `attachViewportPointerController(runtime, callbacks)`
   绑定射线拾取、画笔喷涂、控制手柄拖拽与移动端触控点击检视，返回清理函数。
 - 图层与手柄同步：
@@ -74,13 +75,28 @@
   - `syncArmatureRuntime(sr, joints, bones, poseActive, castShadow)`
   - `rebuildMuscleMeshesForRuntime(sr, props)`、`rebuildSkinMeshForRuntime(sr, props)`、`rebuildFasciaMeshForRuntime(sr, props)`、`rebuildSkinCageLinesForRuntime(sr, props)`、`rebuildFatVoxelsForRuntime(sr, props)`
   - `rebuildHandleMeshesForRuntime(sr, props)`、`updateBrushGizmoForRuntime(sr, mode, brush, hit)`
-- NeDO（可选 WebGPU 求解器）能力与懒加载：
-  - `probeNedoCapability(): Promise<NedoCapability>`：只请求 `GPUAdapter`，不创建设备；返回 `{ supported, reason?, adapter?, features, f16, limits, probedAtMs }`，`reason` 取 `no-navigator-gpu` / `no-adapter` / `probe-failed`。
-  - `getCachedNedoCapability()` / `clearNedoCapabilityCache()`：读取或清空同一份探测缓存。
-  - `loadNedoCore()` / `loadNedoWeights(kind?: 'fp32' | 'fp16')` / `loadNedoWeightsModule()`：动态 `import()`，NeDO 主包不会进入首屏 chunk；`getNedoLoadTimings()` 返回首次加载耗时。
-  - `createNedoViewportBridge({ fixedDt, maxSubsteps, solverIterations, preload }): Promise<NedoViewportBridge>`：离屏世界 + 软体句柄；`addSoftBody` / `advance` / `diagnostics` 实现领域 `NedoBackend`，另暴露 `createMs`、`backend`、`precision`、`lastEncodeMs`、`onTrip`（`nan` / `device-lost` / `contact-overflow`）与 `dispose()`。
-  - 软体句柄的 `scheduleReadback()` / `consumePositions(out)` 组成 **1 帧延迟** 回读环（`ringSize = 2`，in-flight 时不再排队），供 `writeNedoVoxelDisp` 使用。
-  - `NedoBudgetGuard`：`reportFrame(ms)` / `reportDiagnostics({ nanDetected, maxSpeed })` / `reportTrip(kind, detail)` / `consumeTrip()` / `snapshot()` / `reset()`；连续超预算（默认 6 ms × 8 帧）、NaN、最大速度（默认 8 m/s）、设备丢失与接触溢出均只产出一次降级原因，不改 `fatSolver` 选择。
+
+### NeDO 可选 WebGPU 求解器（按需懒加载）
+- 能力探测（不创建设备、不加载主包）：
+  - `probeNedoCapability(): Promise<NedoCapability>`：请求 `GPUAdapter`，返回 `{ supported, reason?, adapterLabel, vendor, architecture, device, description, isSoftwareAdapter, shaderF16, maxStorageBuffersPerShaderStage, maxComputeWorkgroupStorageSize, maxBufferSize, probedAtMs }`。SwiftShader / llvmpipe / fallback 软件适配器会被判为 `supported: false, reason: 'software-adapter'`；其余原因：`no-navigator-gpu` / `no-adapter` / `probe-failed`。
+  - `getCachedNedoCapability()` / `clearNedoCapabilityCache()` / `describeNedoUnsupportedReason(reason)`。
+  - `loadNedoCore()` / `getNedoLoadTimings()`：动态 `import('nedo-web-sim')`（内嵌权重 chunk 随之按需加载，不进入首屏 chunk）。
+- 后端（`nedoFatBackend.ts` / `nedoFatSnapshot.ts` / `nedoFatMonitor.ts`）：
+  - `createNedoFatBackend(core, options?): Promise<NedoFatBackend>`：请求硬件适配器与 `GPUDevice`，创建 `precision: 'auto'`（有 `shader-f16` 用 f16，否则 fp32）的离屏 `World`（零重力、固定步长 1/180、最多 3 子步、4 次迭代、仅预热 `tet` 管线、关闭软体自接触）。
+  - `backend.configureBody(cage, initialAnchors)`：用当前姿势锚点作为 rest/initial 位置创建唯一软体体（`renderExport: false`）；若极端姿势下建体失败，回退为 bind 笼 rest 位置。为未钉扎顶点逐个创建锚点弹簧（`stiffness = m·ω²`, `damping = 2ζmω`, `maxForce = m·accelLimit`；默认 `ω = 120 rad/s, ζ = 0, accelLimit = 1200 m/s²`），并创建 `ringSize = 3` 非阻塞回读流。再次调用会 `removeBody` 旧体并重建（不重建 World/Device）。
+  - `backend.step(cageAnchors, frameDt, boneSkinMatrices?)`：先消费在途回读（`NedoFatSnapshot.applyReadback`，`disp = R_cur · R_submitᵀ · (p_readback - anchor_submit)`，按 0.1m 截断；提交时快照锚点与骨骼旋转，把一帧以上延迟的回读旋转输运到当前骨骼坐标系），再把当前锚点推给 pins/springs，`world.advance(frameDt)`，必要时调度下一次回读并快照提交姿态；返回 `{ substeps, appliedReadback, maxCageDispM, cpuMs, reinitialized }`。任意时刻最多一个在途回读，不会重复应用或丢帧。
+  - `NedoFatMonitor`：监听 `nanDetected` / `deviceLost` / `contactOverflow` / `device.lost`，节流调用 `world.readDiagnostics()`，超过 `maxSpeedLimit`（默认 60 m/s）或 `invertedTetLimit`（默认 `max(16, 1.5% × tets)`）或 NaN 时一次性触发 `onTrip`；`getDiagnostics()` 返回 `{ nanDetected, invertedTetCount, maxSpeed, activeVtPairs, activeEePairs }`。
+  - `backend.dispose()`：销毁回读流、移除软体、释放 World 与 GPUDevice。
+- 视口桥（`viewportNedoStep.ts`）：
+  - `stepNedoSoftStage({ sr, pose, props, dt, running })`：执行共享 `computeFatAnchorStage` → 检测 voxel/pose/simGeneration 变化并重建笼/体 → `backend.step` → `applyFatCageDisplacement`。笼/体仅在体素集、支配骨骼、simGeneration 或模拟历史重置（`!sim.hasPrevFrame`，如动画/姿势重置）时重建。返回体素最大位移（m）。静止姿势在首次回读落地且位移收敛后停止请求渲染（`tissueSettling` 不因常规在途回读常驻）；暂停/手动 scrub 在 NeDO 下仍会等到首帧回读与笼稳定。
+  - `isNedoSoftStepActive(props)`：仅当 `fatSolver === 'nedo'`、能力 `supported`、backend 存活且未 trip 时才接管脂肪求解；否则帧循环自动走 XPBD（包括 `starting` / `fallback`）。
+  - `releaseNedoSoftLayer(sr)`：清空视口层引用（backend 生命周期由 `useNedoRuntime` 管理）。
+- 运行时生命周期（`useNedoRuntime.ts`）：`NedoUiStatus.mode` 为 `'off' | 'starting' | 'active' | 'fallback'`；`status` 还包含 `supported / reason / adapterLabel / precision / createMs / avgFrameMs / lastStepMs / substeps / readbackReady / maxDispM / cageVertices / cageTets / pinnedVertices / nanDetected / invertedTetCount / maxSpeed / lastError`。求解器选择持久化在 `localStorage['soma.fatSolver']`；trip/创建失败只把状态置为 `fallback` 并释放 backend，不改写用户选择，UI 提供 Retry NeDO / Switch to XPBD。
+- 开发期调试（`import.meta.env.DEV`）：
+  - `window.__nedoOverrides`：在创建 backend 前设置可覆盖后端参数（如 `{ stride, pinFraction, maxSpeedLimit, springOmega, diagnosticsIntervalMs }`），用于调参与安全触发 trip。
+  - `window.__nedoDebug = { cage, anchors, disp, maxCageDisp, maxVoxelDisp, skinPos, skinDisp, backend, phase }`；`window.__nedoDebugLog`（每帧 `{ t, phase, substeps, applied, maxAnchorStep, maxDisp, maxVoxDisp, maxDispDelta, nonFiniteDisp, rebuildCause, tripped, pending }`，保留最近 1200 条）；`window.__nedoStats`（帧数、回读应用次数与间隔）。
+  - `window.__fatDebugLog`（XPBD/Legacy/NeDO 通用每帧 `{ t, solver, maxDisp, phase, simDt }`，便于 A/B 对比）。
+- **NeDO 模式当前边界**：脂肪笼使用固定标定 Neo-Hookean 材料与锚点弹簧；`fatPhysics` 晃动参数、`jiggleScale`、`activePoke`、皮肤→脂肪应变牵引（`computeSkinToFatCoupling`）与脂肪体素的自碰撞/肌肉壁接触仅在 XPBD/Legacy 路径生效；皮肤折痕/臀沟贴合与胶囊体自碰撞仍由 CPU `deformSkinMesh` 执行。
 
 ---
 
@@ -88,10 +104,11 @@
 
 - **视觉诊断页（`visual.html` / `useVisualTestBridge.ts`）**：
   - URL 参数：`fat`、`muscle`、`fatRounding`、`skeletonScale`/`skelScale`、`view`（`skin`/`cage`/`muscles`/`anatomy`/`fascia`/`skeleton`/`combined`）、`camera`、`region`（含 `chestFront`、`kneeLeft` 等 15 组区域镜头）、`target`、`radius`、`polar`、`azimuth`、`pose`、`phase`、`frame`、`opacity`、`fatOpacity`、`fatVoxels`、`grey`、`wireframe`、`quality`、`relief`、`smoothing`、`bump`。
-  - 全局 API：`window.__somaVisual = { setParams, setCamera, setCameraView, setRegionView, setFrame, listMuscles, getStats }`（`getStats()` 额外返回 `solver: 'xpbd'` 与 `nedo` 能力状态，该页始终运行 XPBD）。
+  - 全局 API：`window.__somaVisual = { setParams, setCamera, setCameraView, setRegionView, setFrame, listMuscles, getStats }`（`getStats()` 额外返回 `solver: 'xpbd'` 与 NeDO 硬件能力状态 `nedo`，该页始终运行 XPBD）。
 - **主编辑器（`index.html` / `useEditorTestBridge.ts`）**：
-  - URL 参数：`fat`、`muscle`、`fatRounding`、`skeletonScale`/`skelScale`、`fatOpacity`、`skinOpacity`、`mode`（含 `poseCheck`）、`animation`（`static`/`run`/`walk`/`tripleSpinKick`/`aerialSplitJump`/`airSplitDescent`）、`speed`、`pose`（`armUpBack`/`legsDown`/`armSweep`/`strideLeft`/`strideRight`/`armReachBack`/`legLiftAbduct`/`customPhase`）、`armDeg`（`0..180`）、`phase`、`camera`、`region`、`target`、`radius`、`polar`、`azimuth`、`hide`（逗号分隔隐藏图层）、`running`、`grey`、`wireframe`、`solver`（`xpbd`/`legacy`/`nedo`，缺省时读取 localStorage `soma.fatSolver`，再缺省为 `xpbd`）。
-  - 全局 API：`window.__somaEditor = { setParams, selectSkinRing, updateSkinRadius, rebuild, getState }`（`getState()` 返回含 `bodyWeight`、`staticPose`、`runSettings`、图层显隐、分支统计、`solver` 与 `nedo: NedoUiStatus` 在内的实时快照）。
-- **求解器选择语义**：`fatSolver` 为用户显式选择并持久化；NeDO 在无 WebGPU 时禁用并展示原因；运行期失败只把 `nedo.mode` 降为 `shadow`/`off` 并提示，不改写用户选择；切换求解器会重置脂肪物理历史。
+  - URL 参数：`fat`、`muscle`、`fatRounding`、`skeletonScale`/`skelScale`、`fatOpacity`、`skinOpacity`、`mode`（含 `poseCheck`）、`animation`（`static`/`run`/`walk`/`tripleSpinKick`/`aerialSplitJump`/`airSplitDescent`）、`speed`、`pose`（`armUpBack`/`legsDown`/`armSweep`/`strideLeft`/`strideRight`/`armReachBack`/`legLiftAbduct`/`customPhase`）、`armDeg`（`0..180`）、`armRaiseL`/`armRaiseR`/`armForwardL`/`armForwardR`/`elbowFlexL`/`elbowFlexR`、`phase`、`camera`、`region`、`target`、`radius`、`polar`、`azimuth`、`hide`（逗号分隔隐藏图层）、`running`、`grey`、`wireframe`、`solver`（`xpbd`/`legacy`/`nedo`，缺省时读取 localStorage `soma.fatSolver`，再缺省为 `xpbd`）。
+  - 全局 API：`window.__somaEditor = { setParams, setCameraView, setRegionView, selectSkinRing, updateSkinRadius, rebuild, getState }`。`setParams({ solver: 'nedo', ... })` 可运行时切换求解器；`getState()` 返回 `bodyWeight`、`staticPose`、`runSettings`、图层显隐、分支统计、`solver` 与完整的 `nedo: NedoUiStatus`。
+  - 示例：`/?fat=1&muscle=1&solver=nedo`（100/100 体型 + NeDO，运行周期默认开启）；`/?fat=0&muscle=0&solver=nedo`；`/?fat=2&muscle=2&solver=nedo`。
 - **CLI 视觉检查工具（`tools/inspect-sim.mjs`）**：
-  - 单条命令支持 `--mode`、`--animation`、`--speed`、`--phases p1,p2,...`、`--pose`、`--arm-deg`、`--arm-angles 0,45,90,135,180`、`--fat`、`--muscle`、`--skin-opacity`、`--fat-opacity`、`--hide`/`--show`、`--region` 或 `--target/--radius/--polar/--azimuth`、`--solver xpbd|legacy|nedo`、`--nedo-status`（输出 `{ solver, nedo }` 状态 JSON，`nedo` 冷启动最多等待 15 s），自动输出截图与完整状态 JSON。
+  - 单条命令支持 `--mode`、`--animation`、`--speed`、`--phases p1,p2,...`、`--pose`、`--arm-deg`、`--arm-angles 0,45,90,135,180`、`--fat`、`--muscle`、`--skin-opacity`、`--fat-opacity`、`--hide`/`--show`、`--region` 或 `--target/--radius/--polar/--azimuth`、`--solver xpbd|legacy|nedo`、`--nedo-status`（输出 `{ solver, nedo }` 状态 JSON；`--solver nedo` 时最多等待 20s 冷启动到 `active` 或 `fallback`），自动输出截图与完整状态 JSON。
+  - 在进程内直接驱动 Playwright（复用 `tools/visual-inspector` 的 `playwright` 依赖，无需 PATH 中的 `playwright-cli`）；默认无头 SwiftShader WebGL，加 `--real-gpu`（或 `SOMA_REAL_GPU=1`）启动本机 Chrome/Edge headed 以启用硬件 WebGPU 验证 NeDO。

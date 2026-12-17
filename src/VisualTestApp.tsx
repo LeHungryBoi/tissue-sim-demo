@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   buildAnatomySnapshot,
   buildProportionalAnatomy,
@@ -212,7 +212,13 @@ export default function VisualTestApp() {
     fat: showFatVoxels,
     showAllLattices: false,
   }), [view, isCageView, effectiveOpacity, showFatVoxels]);
-  const runSettings = useMemo<RunSettings>(() => ({ playing: pose, speed: 0, jiggleScale: 1.05 }), [pose]);
+  const runSettings = useMemo<RunSettings>(
+    () => ({ playing: pose, speed: 0, jiggleScale: 1.05, animationId: pose ? 'run' : 'static' }),
+    [pose],
+  );
+  useEffect(() => {
+    if (pose) viewport.current?.setRunPhase?.(phase);
+  }, [pose, phase]);
   const poke = useMemo<PokeSettings>(() => ({ preset: 'none', force: 0.058 }), []);
   const brush = useMemo<BrushSettings>(() => ({
     depthMeters: 0.016, radiusMeters: 0.065, falloff: 0.6, targetStiffness: 0.9,

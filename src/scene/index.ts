@@ -9,34 +9,35 @@ export type { BlenderViewportControls } from './blenderControls';
 export { FrameRateTracker } from './frameRateTracker';
 export {
   clearNedoCapabilityCache,
+  describeNedoUnsupportedReason,
   getCachedNedoCapability,
   probeNedoCapability,
-  type NedoAdapterInfo,
   type NedoCapability,
   type NedoUnsupportedReason,
 } from './nedoCapability';
 export {
   getNedoLoadTimings,
   loadNedoCore,
-  loadNedoWeights,
-  loadNedoWeightsModule,
   type NedoCoreModule,
   type NedoLoadTimings,
-  type NedoWeightsModule,
 } from './nedoLoader';
 export {
-  createNedoViewportBridge,
-  type NedoBridgeTrip,
-  type NedoViewportBridge,
-  type NedoViewportBridgeOptions,
-} from './nedoWebGpuBridge';
+  createNedoFatBackend,
+  NedoFatBackend,
+  type NedoFatBackendInfo,
+  type NedoFatBackendOptions,
+  type NedoFatDiagnostics,
+  type NedoFatFrameResult,
+  type NedoFatTrip,
+  type NedoFatTripKind,
+} from './nedoFatBackend';
 export {
-  NedoBudgetGuard,
-  type NedoBudgetGuardOptions,
-  type NedoBudgetSnapshot,
-  type NedoGuardTrip,
-  type NedoGuardTripKind,
-} from './nedoBudgetGuard';
+  isNedoSoftStepActive,
+  releaseNedoSoftLayer,
+  stepNedoSoftStage,
+  type NedoViewportLayer,
+  type StepNedoSoftStageOptions,
+} from './viewportNedoStep';
 export type { RunnerViewportControls } from './RunnerViewportControls';
 export { syncArmatureRuntime } from './syncArmatureRuntime';
 export { createFrameStepScratch, stepAnatomyViewportFrame } from './viewportFrameStep';

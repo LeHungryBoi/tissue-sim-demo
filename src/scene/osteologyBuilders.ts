@@ -140,22 +140,34 @@ export function createRibcageOsteologyGeometry(
     parts.push(transverse);
   }
 
+  // Sternum: single extruded plate with a wide manubrium, jugular notch, narrower body
+  // and pointed xiphoid (was three floating boxes that read as a tie hanging off the ribs).
   const sternW = Math.sqrt(ribScaleX);
-  const manubrium = new THREE.BoxGeometry(0.048 * sternW, 0.042, 0.015 * tubeScale);
-  manubrium.rotateX(-0.30);
-  manubrium.translate(0, 1.384, sz(0.056));
-  parts.push(manubrium);
-
-  const sternum = new THREE.BoxGeometry(0.030 * sternW, 0.132, 0.013 * tubeScale);
-  sternum.rotateX(-0.22);
-  sternum.translate(0, 1.304, sz(0.078));
-  parts.push(sternum);
-
-  const xiphoid = new THREE.ConeGeometry(0.010 * sternW, 0.028, 6);
-  xiphoid.scale(1.1, 1.0, 0.45);
-  xiphoid.rotateX(Math.PI - 0.15);
-  xiphoid.translate(0, 1.228, sz(0.088));
-  parts.push(xiphoid);
+  const sternH = 0.010 * tubeScale;
+  const sternShape = new THREE.Shape();
+  sternShape.moveTo(-0.026 * sternW, 0.050);
+  sternShape.quadraticCurveTo(-0.006 * sternW, 0.040, 0, 0.041);
+  sternShape.quadraticCurveTo(0.006 * sternW, 0.040, 0.026 * sternW, 0.050);
+  sternShape.lineTo(0.024 * sternW, 0.036);
+  sternShape.lineTo(0.017 * sternW, 0.010);
+  sternShape.lineTo(0.016 * sternW, -0.086);
+  sternShape.quadraticCurveTo(0.010 * sternW, -0.104, 0, -0.112);
+  sternShape.quadraticCurveTo(-0.010 * sternW, -0.104, -0.016 * sternW, -0.086);
+  sternShape.lineTo(-0.017 * sternW, 0.010);
+  sternShape.lineTo(-0.024 * sternW, 0.036);
+  sternShape.closePath();
+  const sternGeom = new THREE.ExtrudeGeometry(sternShape, {
+    depth: sternH,
+    bevelEnabled: true,
+    bevelThickness: 0.0035,
+    bevelSize: 0.0028,
+    bevelSegments: 2,
+    curveSegments: 6,
+  });
+  sternGeom.translate(0, 0, -sternH * 0.5);
+  sternGeom.rotateX(-0.20);
+  sternGeom.translate(0, 1.330, sz(0.072));
+  parts.push(sternGeom);
 
   return mergeOsteologyGeometries(parts);
 }
@@ -257,18 +269,32 @@ export function createPelvisOsteologyGeometry(
   coccyx.translate(0, 0.852, -0.070);
   parts.push(coccyx);
 
-  const symphysis = new THREE.BoxGeometry(0.024 * Math.sqrt(pelvisScaleX), 0.028, 0.014 * tubeScale);
-  symphysis.rotateX(-0.35);
-  symphysis.translate(0, 0.848, sz(0.046));
+  // Pubic symphysis: fibrocartilage disc between the two pubic bodies (was a tilted floating cube).
+  const symphysis = new THREE.CylinderGeometry(0.017 * tubeScale, 0.017 * tubeScale, 0.020, 12);
+  symphysis.rotateZ(Math.PI * 0.5);
+  symphysis.scale(1.0, 1.0, 0.55);
+  symphysis.translate(0, 0.850, sz(0.044));
   parts.push(symphysis);
 
   for (const sign of [1, -1]) {
-    const ilium = new THREE.SphereGeometry(0.068, 12, 10);
-    ilium.scale(0.32 * tubeScale, 0.96, 0.78 * pelvisScaleZ);
-    ilium.rotateZ(sign * -0.34);
-    ilium.rotateY(sign * 0.36);
-    ilium.translate(sign * 0.096 * pelvisScaleX, 0.945, sz(-0.014));
+    // Thin fan-shaped iliac blade: flattens the wing and lets the crest rim + anterior border
+    // define the silhouette instead of a solid egg-shaped lobe.
+    const ilium = new THREE.SphereGeometry(0.066, 14, 12);
+    ilium.scale(0.16 * tubeScale, 0.82, 0.64 * pelvisScaleZ);
+    ilium.rotateZ(sign * -0.30);
+    ilium.rotateY(sign * 0.34);
+    ilium.translate(sign * 0.100 * pelvisScaleX, 0.952, sz(-0.022));
     parts.push(ilium);
+
+    // Anterior border: ASIS -> AIIS -> acetabular rim (connects the wing to the hip socket).
+    const antBorder = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(sign * 0.094 * pelvisScaleX, 0.866, sz(0.022)),
+      new THREE.Vector3(sign * 0.104 * pelvisScaleX, 0.908, sz(0.040)),
+      new THREE.Vector3(sign * 0.112 * pelvisScaleX, 0.950, sz(0.046)),
+      new THREE.Vector3(sign * 0.116 * pelvisScaleX, 0.972, sz(0.030)),
+      new THREE.Vector3(sign * 0.118 * pelvisScaleX, 0.992, sz(-0.012)),
+    ]);
+    parts.push(new THREE.TubeGeometry(antBorder, 12, 0.0075 * tubeScale, 6, false));
 
     const crestCurve = new THREE.CatmullRomCurve3([
       new THREE.Vector3(sign * 0.040 * Math.sqrt(pelvisScaleX), 0.962, sz(-0.062)),

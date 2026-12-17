@@ -15,6 +15,15 @@ import {
 } from './math';
 import type { MuscleDef, Vec3 } from './types';
 
+/**
+ * Fusiform belly profile: full radius across the mid-belly, tapering toward a tendon-like
+ * insertion at both ends (was a blunt 0.65 radius cap that read as a pool noodle).
+ */
+function muscleEndTaper(t: number): number {
+  const s = Math.sin(t * Math.PI);
+  return 0.30 + 0.70 * Math.pow(s > 0 ? s : 0, 0.72);
+}
+
 export interface StationFrame {
   center: Vec3;
   tangent: Vec3;
@@ -107,7 +116,7 @@ export function buildMuscleLatticeLines(muscle: MuscleDef): {
     const tangent = sub3(tNext, tPrev);
     const { front, side } = buildOrthonormalFrame(tangent, frontRef);
     const r = evalCatmullRom4(radiiArr, t);
-    const endTaper = 0.65 + 0.35 * Math.sin(t * Math.PI);
+    const endTaper = muscleEndTaper(t);
 
     if (prevCenter) {
       spineVerts.push(prevCenter[0], prevCenter[1], prevCenter[2], center[0], center[1], center[2]);
@@ -187,7 +196,7 @@ export function buildMuscleMeshData(
     const tangent = sub3(tNext, tPrev);
     const { front, side } = buildOrthonormalFrame(tangent, frontRef);
 
-    const endTaper = 0.65 + 0.35 * Math.sin(t * Math.PI);
+    const endTaper = muscleEndTaper(t);
     const r = evalCatmullRom4(radiiArr, t);
 
     for (let j = 0; j <= radialSegments; j++) {

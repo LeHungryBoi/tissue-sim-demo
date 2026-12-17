@@ -28,10 +28,10 @@ export function buildLowerBodyMuscleTemplates(): MuscleDef[] {
   // ==================== ABDOMEN (6 pairs) ====================
   // 1. Rectus Abdominis (existing ID `abs`: pubic crest/lumbar [0] -> costal cartilages/thorax [3])
   addPair('abs', 'Rectus Abdominis', 'torso', 'abdomen', 'b_lumbar', 'b_lumbar', [
-    { center: [0.020, 0.902, 0.068], frontRef: [0, 0, 1], radii: [0.013, 0.011, 0.022, 0.019] },
-    { center: [0.028, 1.022, 0.086], frontRef: [0, 0, 1], radii: [0.015, 0.013, 0.028, 0.024] },
-    { center: [0.031, 1.132, 0.094], frontRef: [0, 0, 1], radii: [0.015, 0.013, 0.030, 0.026] },
-    { center: [0.032, 1.238, 0.092], frontRef: [0, 0, 1], radii: [0.014, 0.012, 0.030, 0.026] },
+    { center: [0.020, 0.902, 0.068], frontRef: [0, 0, 1], radii: [0.012, 0.010, 0.019, 0.016] },
+    { center: [0.028, 1.022, 0.086], frontRef: [0, 0, 1], radii: [0.012, 0.011, 0.022, 0.019] },
+    { center: [0.031, 1.132, 0.094], frontRef: [0, 0, 1], radii: [0.012, 0.011, 0.023, 0.020] },
+    { center: [0.032, 1.238, 0.092], frontRef: [0, 0, 1], radii: [0.012, 0.011, 0.023, 0.020] },
   ], 'b_thorax', 'b_thorax');
 
   // 2. Pyramidalis (small triangular lower-anterior midline muscle anterior to rectus insertion)
@@ -43,9 +43,9 @@ export function buildLowerBodyMuscleTemplates(): MuscleDef[] {
 
   // 3. External Abdominal Oblique (existing ID `oblique`: lower ribs 7-12 / thorax -> iliac crest / pelvis)
   addPair('oblique', 'External Oblique', 'torso', 'abdomen', 'b_thorax', 'b_thorax', [
-    { center: [0.116, 1.218, 0.012], frontRef: [0, 0, 1], radii: [0.020, 0.018, 0.012, 0.014] },
-    { center: [0.108, 1.084, 0.032], frontRef: [0, 0, 1], radii: [0.028, 0.025, 0.017, 0.015] },
-    { center: [0.104, 0.964, 0.030], frontRef: [0, 0, 1], radii: [0.024, 0.022, 0.014, 0.013] },
+    { center: [0.116, 1.218, 0.012], frontRef: [0, 0, 1], radii: [0.017, 0.015, 0.011, 0.013] },
+    { center: [0.108, 1.084, 0.032], frontRef: [0, 0, 1], radii: [0.023, 0.021, 0.015, 0.013] },
+    { center: [0.104, 0.964, 0.030], frontRef: [0, 0, 1], radii: [0.020, 0.018, 0.013, 0.012] },
   ], 'b_pelvisL', 'b_pelvisR');
 
   // 4. Internal Abdominal Oblique (middle flank sheet crossing superomedially: costal arch -> iliac crest)
@@ -80,9 +80,9 @@ export function buildLowerBodyMuscleTemplates(): MuscleDef[] {
 
   // 8. Gluteus Maximus (existing ID `glute`: sacrum/ilium -> gluteal tuberosity & IT tract)
   addPair('glute', 'Gluteus Maximus', 'leg', 'pelvis', 'b_pelvisL', 'b_pelvisR', [
-    { center: [0.058, 0.946, -0.080], frontRef: [0, 0, 1], radii: [0.020, 0.027, 0.052, 0.046] },
-    { center: [0.080, 0.866, -0.084], frontRef: [0, 0, 1], radii: [0.023, 0.032, 0.056, 0.050] },
-    { center: [0.086, 0.778, -0.056], frontRef: [0, 0, 1], radii: [0.018, 0.023, 0.044, 0.038] },
+    { center: [0.056, 0.948, -0.084], frontRef: [0, 0, 1], radii: [0.020, 0.031, 0.048, 0.042] },
+    { center: [0.078, 0.868, -0.090], frontRef: [0, 0, 1], radii: [0.022, 0.036, 0.054, 0.046] },
+    { center: [0.086, 0.780, -0.062], frontRef: [0, 0, 1], radii: [0.017, 0.025, 0.041, 0.036] },
   ], 'b_thighL', 'b_thighR');
 
   // 9. Gluteus Medius (existing ID `gluteMed`: outer iliac blade -> greater trochanter)
@@ -247,18 +247,18 @@ export function buildLowerBodyMuscleTemplates(): MuscleDef[] {
   // ==================== LOWER LEG / CALF (14 pairs) ====================
   // 31. Gastrocnemius - Medial Head (existing ID `calf`: Achilles [0] -> medial femoral condyle [3])
   addPair('calf', 'Gastrocnemius (Medial Head)', 'leg', 'calf', 'b_shinL', 'b_shinR', [
-    { center: [0.080, 0.214, -0.044], frontRef: [0, 0, 1], radii: [0.012, 0.017, 0.016, 0.015] },
-    { center: [0.072, 0.308, -0.056], frontRef: [0, 0, 1], radii: [0.017, 0.028, 0.023, 0.020] },
-    { center: [0.070, 0.386, -0.050], frontRef: [0, 0, 1], radii: [0.017, 0.026, 0.022, 0.019] },
-    { center: [0.074, 0.464, -0.028], frontRef: [0, 0, 1], radii: [0.013, 0.017, 0.016, 0.015] },
+    { center: [0.080, 0.214, -0.044], frontRef: [0, 0, 1], radii: [0.012, 0.018, 0.017, 0.015] },
+    { center: [0.072, 0.308, -0.056], frontRef: [0, 0, 1], radii: [0.017, 0.029, 0.023, 0.020] },
+    { center: [0.070, 0.386, -0.050], frontRef: [0, 0, 1], radii: [0.017, 0.027, 0.022, 0.019] },
+    { center: [0.074, 0.464, -0.028], frontRef: [0, 0, 1], radii: [0.013, 0.018, 0.016, 0.015] },
   ], 'b_thighL', 'b_thighR');
 
   // 32. Gastrocnemius - Lateral Head (Achilles [0] -> lateral femoral condyle [3])
   addPair('gastrocLat', 'Gastrocnemius (Lateral Head)', 'leg', 'calf', 'b_shinL', 'b_shinR', [
-    { center: [0.086, 0.228, -0.044], frontRef: [0, 0, 1], radii: [0.011, 0.015, 0.015, 0.014] },
-    { center: [0.096, 0.322, -0.054], frontRef: [0, 0, 1], radii: [0.016, 0.025, 0.021, 0.019] },
-    { center: [0.098, 0.394, -0.048], frontRef: [0, 0, 1], radii: [0.015, 0.023, 0.019, 0.017] },
-    { center: [0.096, 0.466, -0.028], frontRef: [0, 0, 1], radii: [0.012, 0.015, 0.015, 0.014] },
+    { center: [0.086, 0.228, -0.044], frontRef: [0, 0, 1], radii: [0.011, 0.016, 0.015, 0.014] },
+    { center: [0.096, 0.322, -0.054], frontRef: [0, 0, 1], radii: [0.016, 0.026, 0.022, 0.019] },
+    { center: [0.098, 0.394, -0.048], frontRef: [0, 0, 1], radii: [0.015, 0.024, 0.020, 0.017] },
+    { center: [0.096, 0.466, -0.028], frontRef: [0, 0, 1], radii: [0.012, 0.016, 0.015, 0.014] },
   ], 'b_thighL', 'b_thighR');
 
   // 33. Soleus (existing ID `soleus`: deep broad calf sheet beneath gastrocnemius)

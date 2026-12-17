@@ -387,8 +387,8 @@ export function resetFatSimBuffers(sim: FatSimBuffers): void {
  * Stage 1 shared by every fat solver path: Bone -> Muscle -> Fat anchors (DQS), rotated
  * muscle normals, muscle bulge offsets and inertial acceleration.
  * Writes `anchorWorldPos`, `muscleOffset`, `worldNormal`, `accel*` and the previous-anchor
- * history. It does not integrate or constrain the soft body, so NeDO can reuse the exact
- * anchor targets that XPBD would have produced.
+ * history. It does not integrate or constrain the soft body, so every fat solver can reuse
+ * the exact anchor targets that XPBD would have produced.
  */
 export function computeFatAnchorStage(
   sim: FatSimBuffers,

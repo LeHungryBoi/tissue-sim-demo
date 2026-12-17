@@ -1,6 +1,6 @@
 # SomaForge 3D 代码库全景索引 (Project Index)
 
-本项目使用 Three.js WebGL 进行 GPU 渲染，所有解剖与软组织物理计算统一运行于 CPU/WASM。本索引旨在为人类开发者与编码 Agent 提供快速导航索引、模块权责边界、文件规模监控及任务路由。
+本项目使用 Three.js WebGL 进行 GPU 渲染，默认解剖与软组织物理计算运行于 CPU/WASM；另提供可选的 NeDO（WebGPU 神经软体）脂肪笼求解器（默认关闭，按需懒加载，失败回退 XPBD）。本索引旨在为人类开发者与编码 Agent 提供快速导航索引、模块权责边界、文件规模监控及任务路由。
 
 ---
 
@@ -35,14 +35,14 @@
 | **肩臂动作参考 GIF** | `research/animations/arm/` | `research/animations/arm/README.md` | 原始逐帧全身动作与肩部裁切参考动画 |
 | **视口 3D 场景与光照材质** | `src/scene/viewportSceneSetup.ts` | `src/scene/index.ts` | Three.js WebGLRenderer、舞台、阴影与关节软骨材质 |
 | **视口零堆分配单帧步进** | `src/scene/viewportFrameStep.ts` | `src/scene/index.ts` | 帧率监控、步态/跳跃踢腿动画、肌肉发力、XPBD 求解与网格刷新 |
-| **NeDO 可选软体求解器** | `src/scene/viewportNedoStep.ts` | `src/hooks/useNedoRuntime.ts` | XPBD 默认；NeDO 接管锚点→钉扎→GPU 推进→1 帧回读→`skinDisp`，守卫 trip 自动回退 shadow |
+| **NeDO 可选软体求解器** | `src/scene/viewportNedoStep.ts` | `src/hooks/useNedoRuntime.ts`, `src/anatomy/fatTetCage.ts`, `src/scene/nedoFatBackend.ts` | XPBD 默认；`solver=nedo` 且硬件 WebGPU 可用时，脂肪笼（同骨 tet + 锚点弹簧）离屏 GPU 推进，非阻塞回读并做骨骼旋转输运后写回 `skinDisp`；软件适配器禁用，trip 自动 fallback XPBD |
 | **相机操作与射线拾取** | `src/scene/blenderControls.ts` | `src/scene/viewportPointerController.ts` | Blender 风格操作、手柄拖拽与笔刷交互 |
 | **骨架骨骼解剖 3D 网格** | `src/scene/armatureGeometry.ts` | `src/scene/osteologyBuilders.ts` | 股骨髁、胫骨平台、髌骨、半月板与关节软骨网格 |
 | **主编辑器状态与防抖重建** | `src/hooks/useAnatomyEditorState.ts` | `src/AppCore.tsx` | 体型切换原子状态、防抖异步重建、动画切换与静态姿势检查 |
 | **CLI 自动化状态检视工具** | `tools/inspect-sim.mjs` | `docs/simulation-api.md` | 单命令指定体型/动画/多相位/姿势/图层/透明度/部位截图并输出 JSON |
 | **CPU 性能阶段级剖析** | `tools/perf-benchmark.ts` | `package.json` (`npm run bench`) | 解剖构建与帧级模拟阶段耗时基准分析 |
 | **奔跑外皮顶点偏差对比工具** | `tools/compare-skin-run.ts` | `package.json` (`npm run compare-skin`) | 录制/对比奔跑动画外皮网格逐帧顶点位置偏差（默认 ≤10% 门限） |
-| **脂肪双层壳四面体笼离线校验** | `tools/validate-tet-cage.ts` | `docs/tet-cage-p1-2.md` | 三个体型下校验 `unreferenced=0 / inverted=0 / degenerate=0`，输出分层体积与标定建议 |
+| **NeDO 真机验证记录** | `docs/nedo-progress.md` | `.playwright-cli/nedo-verify/final/`（本地） | 硬件适配器、笼统计、运动连续性、XPBD A/B、切换/降级/重载验证 |
 
 ---
 
@@ -86,7 +86,8 @@
 | `src/components/TopBar.tsx` | 132 | 🟢 合规 | 顶部导航栏，展示标题、预设体型切换与全局状态 |
 | `src/components/ControlDock.tsx` | 486 | 🟢 合规 | 左右双侧控制面板：左侧体型/显示/相机，右侧 activation map 与 8 个工具分区；单滚动容器避免嵌套滚动 |
 | `src/components/ControlBottomBar.tsx` | 176 | 🟢 合规 | 底部常驻工作模式与动画播放控制，侧栏滚动或折叠时保持可见 |
-| `src/components/ControlDockPreview.tsx` | 141 | 🟢 合规 | 脂肪组织物理求解器控制；动画播放和帧相位定位已移至底部常驻栏 |
+| `src/components/ControlDockPreview.tsx` | 130 | 🟢 合规 | 脂肪组织物理求解器控制；动画播放和帧相位定位已移至底部常驻栏 |
+| `src/components/ControlDockSolver.tsx` | 148 | 🟢 合规 | 组织求解器选择（XPBD/Legacy/NeDO）、能力门控、NeDO 实时状态与 fallback 横幅 |
 | `src/components/ControlDockSwing.tsx` | 546 | 🟡 临界 | 脂肪晃动强度热力图（Swing mm / Cap Pressure %）、16 项实时调参与悬停说明面板 |
 | `src/components/ControlDockPoseCheck.tsx` | ~480 | 🟢 合规 | 静态极限姿势检查、组织稳定与图层显隐；将手动手臂控制委派给独立组件 |
 | `src/components/ManualArmPoseControls.tsx` | ~120 | 🟢 合规 | 左右手臂独立侧举、前后伸与肘屈曲滑杆 |
@@ -110,12 +111,15 @@
 
 | 路径 | 行数 | 状态 | 职责描述 |
 |---|---|---|---|
-| `src/scene/index.ts` | 26 | 🟢 合规 | **场景公共门面**：统一向外暴露场景构造、单帧步进、手柄与控制器 |
-| `src/scene/viewportSceneSetup.ts` | 477 | 🟢 合规 | Three.js 渲染器、主灯光、阴影、地台网格、透明软骨材质与初始场景 |
-| `src/scene/viewportFrameStep.ts` | 588 | 🟡 临界 | 单帧步进主循环：动画姿态与 activation、CPU/WASM 组织求解及网格写回；NeDO 激活时切换求解分支 |
-| `src/scene/viewportNedoStep.ts` | 206 | 🟢 合规 | NeDO 视口步进：锚点、钉扎、GPU 推进、1 帧回读、位移重基与预算上报 |
-| `src/scene/nedoWebGpuBridge.ts` | 221 | 🟢 合规 | 离屏 WebGPU 世界、软体句柄、ringSize=2 回读、诊断缓存与延迟销毁 |
-| `src/scene/nedoBudgetGuard.ts` | 130 | 🟢 合规 | NeDO 慢帧/NaN/超速/设备丢失的预算守卫与一次性降级 |
+| `src/scene/index.ts` | 57 | 🟢 合规 | **场景公共门面**：统一向外暴露场景构造、单帧步进、手柄、控制器与 NeDO API |
+| `src/scene/viewportSceneSetup.ts` | 471 | 🟢 合规 | Three.js 渲染器、主灯光、阴影、地台网格、透明软骨材质与初始场景 |
+| `src/scene/viewportFrameStep.ts` | 605 | 🟡 临界 | 单帧步进主循环：动画姿态与 activation、CPU/WASM 组织求解及网格写回；NeDO 激活时切换脂肪分支，DEV 记录 `__fatDebugLog` |
+| `src/scene/viewportNedoStep.ts` | 271 | 🟢 合规 | NeDO 视口步进：共享锚点、笼/体按需重建、回读消费与位移写回、DEV 连续性日志 |
+| `src/scene/nedoFatBackend.ts` | 440 | 🟢 合规 | 离屏 WebGPU World/软体/锚点弹簧/ringSize=3 回读流、重建与释放 |
+| `src/scene/nedoFatSnapshot.ts` | 195 | 🟢 合规 | 提交锚点/骨骼旋转快照、骨骼坐标系位移输运、0.1m 截断与 tet 朝向修正 |
+| `src/scene/nedoFatMonitor.ts` | 126 | 🟢 合规 | NaN/deviceLost/contactOverflow/maxSpeed/invertedTets 监控与节流诊断 |
+| `src/scene/nedoCapability.ts` | 149 | 🟢 合规 | WebGPU 硬件适配器探测与软件适配器拒绝（缓存） |
+| `src/scene/nedoLoader.ts` | 37 | 🟢 合规 | `nedo-web-sim` 动态 import 懒加载与耗时记录 |
 | `src/scene/viewportPointerController.ts` | 342 | 🟢 合规 | 指针拾取、射线投射、手柄拖拽与笔刷交互控制器 |
 | `src/scene/viewportHandles.ts` | 187 | 🟢 合规 | 关节、肌肉站位与截面环 3D 拖拽手柄及笔刷 gizmo 构建与同步 |
 | `src/scene/viewportLayerSync.ts` | 544 | 🟡 临界 | 骨架、肌肉、外皮、筋膜、体素网格的图层按需增量重建与材质同步 |
@@ -133,8 +137,10 @@
 
 | 路径 | 行数 | 状态 | 职责描述 |
 |---|---|---|---|
-| `src/anatomy/index.ts` | 144 | 🟢 合规 | **领域公共门面**：统一向外暴露解剖构建、CPU/WASM 求解器参数与常量 |
-| `src/anatomy/types.ts` | 328 | 🟢 合规 | 核心领域类型定义（关节、骨骼、肌肉、截面环、体素、设置接口） |
+| `src/anatomy/index.ts` | 146 | 🟢 合规 | **领域公共门面**：统一向外暴露解剖构建、CPU/WASM 求解器参数、NeDO 笼耦合 API 与常量 |
+| `src/anatomy/types.ts` | 377 | 🟢 合规 | 核心领域类型定义（关节、骨骼、肌肉、截面环、体素、求解器/NedoUiStatus 设置接口） |
+| `src/anatomy/fatTetCage.ts` | 550 | 🟡 临界 | NeDO 脂肪粗格四面体笼：体素归并、同骨 tet、体素三线性映射与同骨回退 |
+| `src/anatomy/fatCageCoupling.ts` | 103 | 🟢 合规 | 笼锚点（主导骨骼刚体变换）与笼位移→体素/皮肤写回 |
 | `src/anatomy/math.ts` | 349 | 🟢 合规 | 向量/四元数数学、`evalProgressBlend` C1 平滑多段插值曲线 |
 | `src/anatomy/anatomyBuilder.ts` | 259 | 🟢 合规 | 解剖装配管线：调度骨架、肌肉、外皮、体素与筋膜整体构建 |
 | `src/anatomy/bindPose.ts` | 273 | 🟢 合规 | 45° 上肢 / ~19° 下肢 A-pose 规范绑定姿态变换，统一静态生成坐标系 |
@@ -206,11 +212,11 @@
 | 路径 | 行数 | 状态 | 职责描述 |
 |---|---|---|---|
 | `tools/compare-skin-run.ts` | 947 | 🟡 临界 | 奔跑动画外皮顶点位置录制与基线偏差对比工具（`npm run compare-skin`，≤10% 判定） |
-| `tools/inspect-sim.mjs` | 471 | 🟢 合规 | 细粒度 CLI 仿真与姿态检视工具（支持体型、姿态、多角度扫掠、部位聚焦、单命令截图） |
+| `tools/inspect-sim.mjs` | 523 | 🟡 临界 | 细粒度 CLI 仿真与姿态检视工具（支持体型、姿态、多角度扫掠、部位聚焦、`--solver nedo`、`--nedo-status`、`--real-gpu`、单命令截图；进程内驱动 Playwright，复用 `tools/visual-inspector` 的依赖） |
+| `tools/visual-inspector/capture.mjs` | 251 | 🟢 合规 | 批量多状态截图 CLI：单浏览器会话依次切换体型/图层/视图/姿态，输出 PNG 与状态 JSON（`--real-gpu` 启用硬件 GPU） |
 | `tools/perf-benchmark.ts` | 683 | 🟡 临界 | CPU 阶段级性能基准（`npm run bench`），精确测量装配与每帧模拟毫秒数 |
 | `tools/snapshot-body-weight.ts` | 67 | 🟢 合规 | 体成分重量基准网格生成器（生成 `body-weight-reference.json`） |
-| `tools/validate-tet-cage.ts` | 454 | 🟢 合规 | NeDO 脂肪 tet 笼离线校验与标定（P1-2），`bun tools/validate-tet-cage.ts` |
-| `tools/visual-inspector/render.mjs` | 272 | 🟢 合规 | 本地无头浏览器截屏诊断套件 |
+| `tools/visual-inspector/render.mjs` | 272 | 🟢 合规 | 本地无头浏览器截屏诊断套件（`SOMA_REAL_GPU=1` 使用 headed 真实 GPU） |
 | `tools/visual-inspector/package.json` | 1 | 🟢 合规 | 视觉检视套件包配置 |
 | `tools/visual-inspector/README.md` | 7 | 🟢 合规 | 视觉检视套件说明 |
 
@@ -224,10 +230,7 @@
 | `README.md` | 项目介绍、在线演示地址与本地开发/构建命令 |
 | `docs/EDIT_GUIDE.md` | 开发者轻量任务导向编辑路由表（"我想要修改 X → 打开文件 Y"） |
 | `docs/simulation-api.md` | 引擎前端公共 API 契约文档（`src/anatomy` 与 `src/scene`） |
-| `docs/nedo-integration-plan.md` | NeDO（Neural Deformable Optimizer）能力拆解、模块级整合方案、性能预算与分阶段路线（P0/P1 核心已落地） |
-| `docs/nedo-p0-probe-and-tasks.md` | NeDO 软体接入的 P0 WebGPU 探测结果、范围修订与 P0/P1 可执行任务清单（含函数签名与文件级改动点） |
-| `docs/nedo-progress.md` | NeDO 接入当前进度：分支清理记录、P1-5 真机验证结果、已修复问题与 P1-6/P1-8/P1-9/P2 后续计划 |
-| `docs/tet-cage-p1-2.md` | P1-2 脂肪双层壳四面体化：构造、分层体积/形状数据、离线校验命令与标定建议 |
+| `docs/nedo-progress.md` | NeDO 可选脂肪笼求解器当前实现、修复记录、硬件 WebGPU 验证证据（适配器/笼/连续性/A-B/切换/降级/截图路径）与已知限制 |
 | `docs/verification-baseline.md` | 主编辑器/视觉诊断台截图确定性与 XPBD CPU 分阶段性能基线 |
 | `docs/nedo-cut-research.md` | NeDO 切割/撕裂源码与论文调研存档（当前暂缓，不排期） |
 | `docs/cut-solver-design.md` | 可切割软组织求解器设计稿存档（当前暂缓，不排期） |
@@ -267,7 +270,9 @@
   - `src/anatomy/muscles.ts` (526 行)
   - `src/scene/viewportLayerSync.ts` (522 行)
   - `src/anatomy/simWasmMeshKernels.ts` (511 行)
-  - `src/scene/viewportFrameStep.ts` (599 行)
+  - `src/scene/viewportFrameStep.ts` (605 行)
+  - `src/anatomy/fatTetCage.ts` (550 行)
+  - `tools/inspect-sim.mjs` (523 行)
 - 🟢 **完全合规**：其余 75+ 个源文件均维持在 500 行以内，结构精炼。
 
 ---
@@ -291,4 +296,10 @@ node tools/inspect-sim.mjs --pose armUpBack --arm-deg 135 --fat 1.5 --muscle 1.8
 
 # 5. 举臂 5 个关键角度全套评估截图
 node tools/inspect-sim.mjs --pose armUpBack --arm-angles 0,45,90,135,180 --fat 1.8 --muscle 0.8 --name arm-sweep
+
+# 6. NeDO 求解器状态与截图（--real-gpu 启动本机 Chrome/Edge headed 使用硬件 WebGPU）
+node tools/inspect-sim.mjs --real-gpu --fat 1 --muscle 1 --solver nedo --nedo-status --name nedo-100-100
+
+# 7. 主编辑器 URL 直接以 NeDO 运行
+#    http://127.0.0.1:3000/?fat=1&muscle=1&solver=nedo
 ```

@@ -6,6 +6,7 @@ import { writeSwingHeatmapLinearRgb } from '../anatomy/skinSwingHeatmap';
 import { resetFatSimBuffers, resetMuscleSimBuffers } from '../anatomy';
 import { resetLegacyFatSimBuffers } from '../anatomy/legacySoftBody';
 import {
+  isNedoSoftStepActive,
   rebuildFasciaMeshForRuntime,
   rebuildFatVoxelsForRuntime,
   rebuildHandleMeshesForRuntime,
@@ -60,7 +61,12 @@ export function useViewportSyncEffects(
       sr.tissueSettling = true;
     } else if (!props.runSettings.playing && nextAnim !== 'static') {
       sr.poseCheckSettleFrames = 0;
-      sr.tissueSettling = false;
+      // A paused NeDO pose still needs frames until the first GPU readback has landed and the
+      // cage has settled; XPBD keeps its historical pause-freeze behavior.
+      const nedoNeedsSettle =
+        isNedoSoftStepActive(props) &&
+        (sr.tissueSettling || Boolean(sr.nedoLayer && !sr.nedoLayer.readbackReady));
+      sr.tissueSettling = nedoNeedsSettle;
     }
     updateBrushGizmo(lastSurfaceHitRef.current);
     sr.requestRender();
@@ -215,8 +221,7 @@ export function useViewportSyncEffects(
   useEffect(() => {
     const sr = sceneRefs.current;
     if (!sr) return;
-    // NeDO world creation / guard trips arrive asynchronously; wake the on-demand
-    // loop so the solver switch (and its XPBD fallback) takes effect immediately.
+    // NeDO backend creation / guard fallbacks arrive asynchronously; wake the on-demand loop.
     if (props.fatSolver === 'nedo' && props.nedoBackend) sr.tissueSettling = true;
     sr.requestRender();
   }, [

@@ -1,67 +1,37 @@
 /*
- * Purpose: Lazy entry points for the NeDO WebGPU runtime (core + pretrained weights).
- * Inputs: dynamic import() calls only.
- * Outputs: memoized module handles plus first-call timing for diagnostics.
- * Kept separate from nedoCapability.ts so probing never downloads the 8.6 MB bundle.
+ * Purpose: Lazy entry point for the NeDO WebGPU runtime (dynamic import keeps `nedo-web-sim`
+ *          and its bundled weights out of the first-load bundle).
+ * Inputs: None.
+ * Outputs: Cached core module namespace and first-load timing.
+ * To change capability gating, edit nedoCapability.ts; this module only loads code.
  */
 
 export type NedoCoreModule = typeof import('nedo-web-sim');
-export type NedoWeightsModule = typeof import('nedo-web-sim/weights');
 
 export interface NedoLoadTimings {
-  coreMs: number | null;
-  weightsMs: number | null;
+  coreMs?: number;
 }
 
 let corePromise: Promise<NedoCoreModule> | null = null;
-let weightsPromise: Promise<NedoWeightsModule> | null = null;
-let coreMs: number | null = null;
-let weightsMs: number | null = null;
+const timings: NedoLoadTimings = {};
 
-function nowMs(): number {
-  return typeof performance !== 'undefined' ? performance.now() : Date.now();
-}
-
-/** Load the NeDO core module (world, descriptors, validation). Cached after first call. */
 export function loadNedoCore(): Promise<NedoCoreModule> {
   if (!corePromise) {
-    const started = nowMs();
-    corePromise = import('nedo-web-sim')
-      .then((mod) => {
-        coreMs = nowMs() - started;
+    const t0 = performance.now();
+    corePromise = import('nedo-web-sim').then(
+      (mod) => {
+        timings.coreMs = performance.now() - t0;
         return mod;
-      })
-      .catch((err: unknown) => {
+      },
+      (err) => {
         corePromise = null;
         throw err;
-      });
+      },
+    );
   }
   return corePromise;
 }
 
-/** Load the weights module. Cached after first call. */
-export function loadNedoWeightsModule(): Promise<NedoWeightsModule> {
-  if (!weightsPromise) {
-    const started = nowMs();
-    weightsPromise = import('nedo-web-sim/weights')
-      .then((mod) => {
-        weightsMs = nowMs() - started;
-        return mod;
-      })
-      .catch((err: unknown) => {
-        weightsPromise = null;
-        throw err;
-      });
-  }
-  return weightsPromise;
-}
-
-/** Load and validate the default deformable checkpoint (fp32 unless the device supports f16). */
-export async function loadNedoWeights(kind: 'fp32' | 'fp16' = 'fp32'): Promise<unknown> {
-  const mod = await loadNedoWeightsModule();
-  return mod.loadDefaultWeights(kind);
-}
-
 export function getNedoLoadTimings(): NedoLoadTimings {
-  return { coreMs, weightsMs };
+  return { ...timings };
 }
