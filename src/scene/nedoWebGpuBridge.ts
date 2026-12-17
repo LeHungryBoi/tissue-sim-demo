@@ -106,7 +106,9 @@ class BridgeSoftBody implements NedoSoftBodyHandle {
 
   setVertexSpringTargets(targets: Float32Array): void {
     if (this.springs.length === 0) return;
-    this.world.setSpringTargets(this.springs, targets, { teleport: true });
+    // Interpolate spring targets across substeps like pin targets; teleporting them
+    // makes springs reach the new anchor on substep 0 while pins are still halfway.
+    this.world.setSpringTargets(this.springs, targets);
   }
 
   async readDiagnostics(): Promise<NedoBodyDiagnostics> {

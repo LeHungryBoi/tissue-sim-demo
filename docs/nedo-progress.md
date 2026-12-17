@@ -1,5 +1,7 @@
 # NeDO 接入进度与现状（P1-5 接手记录）
 
+> **当前状态（2026-12-17）：NeDO 标记为不可用 / 未工作。** 软体路径仍会让皮肤顶点抖动/拉飞，产品上通过 `src/anatomy/nedo/nedoStatus.ts` 的 `NEDO_SOLVER_ENABLED = false` 统一关闭：UI 入口禁用并显示 “NeDO (not working)”，视口与 runtime 强制回退 XPBD。修复后只需翻转该开关（并重新验证 P1-5/P1-6/P1-8）。
+
 > 更新时间：2026-12-17
 > 依据：`docs/nedo-integration-plan.md`、`docs/nedo-p0-probe-and-tasks.md`、`docs/tet-cage-p1-2.md`、`docs/verification-baseline.md`，以及真实 GPU 浏览器实测。
 

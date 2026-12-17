@@ -6,7 +6,7 @@
  * drops it back to `shadow` and the XPBD branch resumes on the next frame.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { FatSolverMode, NedoUiStatus } from '../anatomy';
+import { NEDO_SOLVER_ENABLED, type FatSolverMode, type NedoUiStatus } from '../anatomy';
 import {
   clearNedoCapabilityCache,
   createNedoViewportBridge,
@@ -101,7 +101,7 @@ export function useNedoRuntime(solver: FatSolverMode): NedoRuntimeHandle {
   }, [attempt]);
 
   useEffect(() => {
-    if (solver !== 'nedo' || !capability?.supported) {
+    if (!NEDO_SOLVER_ENABLED || solver !== 'nedo' || !capability?.supported) {
       setBackend(null);
       setActive(false);
       metricsRef.current = {};
@@ -221,6 +221,7 @@ export function useNedoRuntime(solver: FatSolverMode): NedoRuntimeHandle {
     const avgFrameMs = guard.snapshot().avgFrameMs ?? undefined;
     const diag: NedoMetrics = metrics;
     if (solver !== 'nedo') return { mode: 'off', supported, reason };
+    if (!NEDO_SOLVER_ENABLED) return { mode: 'off', supported, reason: 'disabled-unstable' };
     if (!supported) return { mode: 'off', supported, reason };
     if (result.error) return { mode: 'off', supported, reason, lastError: result.error };
     // 保护触发只降为 shadow（世界仍在，皮肤仍由 XPBD 驱动），不改用户选择。

@@ -11,6 +11,7 @@ import {
   createNedoSoftLayer,
   DEFAULT_SKIN_PULL_LIMIT_N,
   disposeNedoSoftLayer,
+  NEDO_SOLVER_ENABLED,
   resolveFatSwingTuning,
   scheduleNedoReadback,
   syncNedoPins,
@@ -44,6 +45,7 @@ function nowMs(): number {
  */
 export function isNedoSoftStepActive(props: Viewport3DProps): boolean {
   return (
+    NEDO_SOLVER_ENABLED &&
     props.fatSolver === 'nedo' &&
     props.nedoStatus?.supported === true &&
     Boolean(props.nedoBackend) &&
@@ -177,8 +179,11 @@ export function stepNedoSoftStage(ctx: NedoSoftStageContext): number {
   applySkinPullForces(layer, sim, DEFAULT_SKIN_PULL_LIMIT_N, { fatPhysics: props.fatPhysics });
 
   // 4) One batched advance + one readback in flight for the next frame.
-  backend.advance(dt);
-  scheduleNedoReadback(layer);
+  //    Only schedule when at least one substep actually ran: on a 0-substep frame the GPU
+  //    state is unchanged, so stamping it with the new anchors would make the next
+  //    displacement include one frame of anchor motion.
+  const substeps = backend.advance(dt);
+  if (substeps > 0) scheduleNedoReadback(layer);
 
   // 5) Rebase the latest displacement onto this frame's anchors so the CPU skin
   //    pass and the fat voxel renderer see a coherent world position.

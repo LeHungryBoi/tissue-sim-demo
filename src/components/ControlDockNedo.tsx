@@ -3,18 +3,25 @@
  * Inputs: current FatSolverMode plus the NeDO runtime status reported by useNedoRuntime.
  * Outputs: onChange / onRetry callbacks; the user's selection is never rewritten by the runtime.
  */
-import type { FatSolverMode, NedoUiStatus } from '../anatomy';
+import {
+  NEDO_SOLVER_ENABLED,
+  NEDO_STATUS_LABEL,
+  NEDO_STATUS_NOTE,
+  type FatSolverMode,
+  type NedoUiStatus,
+} from '../anatomy';
 
 const SOLVER_OPTIONS: readonly { id: FatSolverMode; label: string }[] = [
   { id: 'xpbd', label: 'XPBD' },
   { id: 'legacy', label: 'Legacy' },
-  { id: 'nedo', label: 'NeDO' },
+  { id: 'nedo', label: NEDO_SOLVER_ENABLED ? 'NeDO' : NEDO_STATUS_LABEL },
 ];
 
 const NEDO_REASON_TEXT: Record<string, string> = {
   'no-navigator-gpu': 'WebGPU is not available in this browser (navigator.gpu missing).',
   'no-adapter': 'No WebGPU adapter is available on this device.',
   'probe-failed': 'WebGPU capability probe failed.',
+  'disabled-unstable': NEDO_STATUS_NOTE,
 };
 
 export interface ControlDockNedoProps {
@@ -28,7 +35,9 @@ export function ControlDockNedo({ solver, status, onChange, onRetry }: ControlDo
   const supported = status.supported;
   const probing = !supported && !status.reason;
   const reason = status.reason ? (NEDO_REASON_TEXT[status.reason] ?? status.reason) : null;
-  const createFailed = solver === 'nedo' && status.mode === 'off' && Boolean(status.lastError);
+  const markedBroken = !NEDO_SOLVER_ENABLED;
+  const createFailed =
+    markedBroken ? false : solver === 'nedo' && status.mode === 'off' && Boolean(status.lastError);
   const creating = solver === 'nedo' && status.mode === 'shadow' && status.createMs === undefined;
   const shadow = solver === 'nedo' && status.mode === 'shadow' && status.createMs !== undefined;
 
@@ -38,7 +47,7 @@ export function ControlDockNedo({ solver, status, onChange, onRetry }: ControlDo
         <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Tissue solver</span>
         <div role="group" aria-label="Tissue solver" className="flex overflow-hidden rounded-md border border-white/12">
           {SOLVER_OPTIONS.map((option) => {
-            const disabled = option.id === 'nedo' && !supported;
+            const disabled = option.id === 'nedo' && (!supported || markedBroken);
             const active = solver === option.id;
             return (
               <button
@@ -46,7 +55,13 @@ export function ControlDockNedo({ solver, status, onChange, onRetry }: ControlDo
                 type="button"
                 aria-pressed={active}
                 disabled={disabled}
-                title={disabled ? (reason ?? 'Checking WebGPU support…') : undefined}
+                title={
+                  disabled
+                    ? option.id === 'nedo' && markedBroken
+                      ? NEDO_STATUS_NOTE
+                      : (reason ?? 'Checking WebGPU support…')
+                    : undefined
+                }
                 onClick={() => onChange(option.id)}
                 className={`px-2 py-1 text-[10px] transition-colors ${
                   active
@@ -69,7 +84,22 @@ export function ControlDockNedo({ solver, status, onChange, onRetry }: ControlDo
         soft-tissue simulation history.
       </p>
 
-      {!supported && (
+      {markedBroken && (
+        <div className="space-y-1.5 rounded-md border border-amber-400/30 bg-amber-500/10 px-2 py-1.5 text-[10px] text-amber-100">
+          <div>{NEDO_STATUS_NOTE}</div>
+          {solver === 'nedo' && (
+            <button
+              type="button"
+              onClick={() => onChange('xpbd')}
+              className="rounded border border-white/20 px-1.5 py-0.5 hover:bg-white/10"
+            >
+              Switch to XPBD
+            </button>
+          )}
+        </div>
+      )}
+
+      {!markedBroken && !supported && (
         <p className="text-[10px] text-amber-300/90">
           {probing ? 'Checking WebGPU support…' : `NeDO unavailable: ${reason}`}
         </p>

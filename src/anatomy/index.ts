@@ -88,6 +88,11 @@ export type {
   NedoSoftBodyHandle,
   NedoSoftMaterial,
 } from './nedo/nedoBackend';
+export {
+  NEDO_SOLVER_ENABLED,
+  NEDO_STATUS_LABEL,
+  NEDO_STATUS_NOTE,
+} from './nedo/nedoStatus';
 export { applySkinNodeEdit, createDefaultSkinBranches } from './skin';
 export {
   buildAdhesionPreviewLines,

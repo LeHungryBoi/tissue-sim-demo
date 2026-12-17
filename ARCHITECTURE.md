@@ -71,7 +71,7 @@
 - 左右双侧可折叠控制面板 (`ControlDock.tsx`)：左侧固定承载全局体型、显示图层与相机控制；右侧承载肩膀 GIF 肌肉激活图，以及 8 个独立工具分区。工具分区标题负责切换编辑模式，独立箭头负责展开/收起，不会因当前显示模式而卸载其他控制。左右侧栏可分别折叠，H 快捷键仍可统一显隐两侧；各自只有一个纵向滚动容器，activation 列表维持固定解剖顺序且不嵌套滚动，避免动画刷新时的列表跳位与滚轮边界卡滞。
   - `ControlBottomBar.tsx`：底部常驻工作模式切换与动画控制，集中提供播放/暂停、动画选择、速度、相位、poke 和重置；不随侧栏滚动或折叠。
   - `ControlDockPreview.tsx`：脂肪组织物理求解器控制；动画播放与相位定位已移至底部常驻栏，全局体成分参数留在左侧 Universal Controls。
-  - `ControlDockNedo.tsx`：组织求解器显式切换（XPBD / Legacy / NeDO）、WebGPU 不支持时的禁用原因，以及 shadow/失败横幅（重试或切回 XPBD）。
+  - `ControlDockNedo.tsx`：组织求解器显式切换（XPBD / Legacy / NeDO）、WebGPU 不支持时的禁用原因，以及 shadow/失败横幅（重试或切回 XPBD）。NeDO 当前经 `anatomy/nedo/nedoStatus.ts` 标记为不可用（`NEDO_SOLVER_ENABLED = false`），入口禁用并显示 “NeDO (not working)”。
   - `ControlDockSwing.tsx`：脂肪晃动强度热力图（`Swing (mm)` / `Cap Pressure (%)`）与 16 项实时物理调参（4×4 分组）、一键手感预设及悬停/聚焦方向说明浮窗。
   - `ControlDockPoseCheck.tsx`：静态极值姿势检查、组织稳定步进与多图层显隐；`ManualArmPoseControls.tsx` 提供左右手臂独立侧举、前后伸與肘屈曲滑杆。
   - `ControlDockArmature.tsx`：骨骼尺度与关节位置控制。
@@ -88,7 +88,7 @@
 - **用户交互与射线拾取** (`viewportPointerController.ts`, `viewportHandles.ts`, `blenderControls.ts`, `RunnerViewportControls.ts`, `touchNavigation.ts`)：支持 Blender 风格相机平移/旋转/缩放、移动端触控手势、控制点拖拽、画笔笔刷投射与顶点射线拾取。
 - **骨架与骨科几何** (`armatureGeometry.ts`, `osteologyBuilders.ts`, `syncArmatureRuntime.ts`)：生成包含股骨内外侧髁、胫骨平台/隆突/粗隆、盾形髌骨、半透明软骨帽与 C 形半月板的完整解剖级骨架网格。
 - **图层生命周期同步** (`viewportLayerSync.ts`)：在解剖结构变更时按需重建外皮、肌肉、筋膜、脂肪体素与手柄图层。
-- **NeDO 可选求解器接入点** (`nedoCapability.ts`, `nedoLoader.ts`)：`probeNedoCapability()` 只请求 `GPUAdapter` 并缓存 `{ supported, reason, adapter, features, f16, limits }`；`loadNedoCore()` / `loadNedoWeights()` 通过动态 `import()` 拉取 `nedo-web-sim`，主包不进入首屏 chunk。XPBD 仍是默认求解器；只有 `solver === 'nedo' && supported && backend ready && 无 trip` 时 NeDO 才接管脂肪求解。
+- **NeDO 可选求解器接入点** (`nedoCapability.ts`, `nedoLoader.ts`)：`probeNedoCapability()` 只请求 `GPUAdapter` 并缓存 `{ supported, reason, adapter, features, f16, limits }`；`loadNedoCore()` / `loadNedoWeights()` 通过动态 `import()` 拉取 `nedo-web-sim`，主包不进入首屏 chunk。XPBD 仍是默认求解器；只有 `NEDO_SOLVER_ENABLED && solver === 'nedo' && supported && backend ready && 无 trip` 时 NeDO 才接管脂肪求解（当前 `NEDO_SOLVER_ENABLED = false`，路径整体停用，视口自动走 XPBD）。
 - **NeDO 平台桥与预算守卫** (`nedoWebGpuBridge.ts`, `nedoBudgetGuard.ts`)：桥负责离屏世界、软体句柄、`ringSize=2` 的 1 帧延迟回读、`readDiagnostics` 缓存与 `nan/deviceLost/contactOverflow` 事件；守卫把慢帧（默认 6 ms × 8 帧）、NaN、超速、设备丢失收敛成一次性降级原因，由 `useNedoRuntime` 把 `nedoStatus.mode` 降为 `shadow` 并显示横幅，绝不改写用户选择。世界销毁延迟 250 ms，避开帧内 `advance/scheduleReadback` 的在途工作。
 - **NeDO 视口步进** (`viewportNedoStep.ts`)：每帧按「消费上一帧回读 → 共享锚点阶段 → `syncNedoPins` → `bridge.advance` → `scheduleReadback` → `onNedoFrame`」执行，把 NeDO 位移重基到当前锚点后写入 `voxelDisp/skinDisp/voxelWorldPos`；皮肤仍由 CPU `deformSkinMesh` 消费 `skinDisp`，不新增 GPU 蒙皮。
 
