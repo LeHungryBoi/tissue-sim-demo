@@ -56,6 +56,8 @@ function parseArgs(argv) {
     view: null,
     frame: null,
     inspectBone: null,
+    solver: null,
+    nedoStatus: false,
     help: false,
   };
 
@@ -220,6 +222,17 @@ function parseArgs(argv) {
       case '--inspect-bone':
         opts.inspectBone = next();
         break;
+      case '--solver': {
+        const solver = next();
+        if (!['xpbd', 'legacy', 'nedo'].includes(solver)) {
+          throw new Error(`Invalid --solver ${solver} (expected xpbd|legacy|nedo)`);
+        }
+        opts.solver = solver;
+        break;
+      }
+      case '--nedo-status':
+        opts.nedoStatus = true;
+        break;
       default:
         throw new Error(`Unknown flag: ${a}`);
     }
@@ -236,6 +249,8 @@ Options:
   --page main|visual      Target page (default main)
   --mode <mode>           preview|poseCheck|armature|muscle|skin|paint|inspect
   --inspect-bone <id>     Bone id for inspect heatmap (e.g. b_upperArmL, b_clavL)
+  --solver <mode>         Tissue solver: xpbd|legacy|nedo (default: persisted choice)
+  --nedo-status           Print NeDO capability/runtime status JSON for the current page
   --pose <poseId>         armUpBack|legsDown|armSweep|manualArms|strideLeft|strideRight|armReachBack|legLiftAbduct|customPhase
   --arm-raise-l <deg>     Manual left-arm lateral raise (0 down, 90 horizontal, 180 overhead)
   --arm-raise-r <deg>     Manual right-arm lateral raise (0 down, 90 horizontal, 180 overhead)
@@ -340,6 +355,7 @@ function buildInitialUrl(baseUrl, opts) {
     if (opts.running !== null) q.set('running', opts.running ? '1' : '0');
     if (opts.skinOpacity !== null) q.set('skinOpacity', String(opts.skinOpacity));
     if (opts.hide?.length) q.set('hide', opts.hide.join(','));
+    if (opts.solver) q.set('solver', opts.solver);
   } else {
     if (opts.view) q.set('view', opts.view);
     if (opts.frame !== null) q.set('frame', String(opts.frame));
@@ -471,6 +487,28 @@ async function main() {
       }
     } else {
       await captureStep('', opts.settleMs);
+    }
+
+    if (opts.nedoStatus) {
+      const readNedo = () =>
+        parseEvalResult(
+          runPw(opts.session, [
+            'eval',
+            `() => { const s = window['${bridgeName}'].${opts.page === 'visual' ? 'getStats' : 'getState'}(); return { solver: s.solver, nedo: s.nedo }; }`,
+          ]),
+        );
+      let nedoState = readNedo();
+      // NeDO cold start compiles WebGPU pipelines; give the world a bounded window to report.
+      if (opts.page === 'main' && opts.solver === 'nedo') {
+        const deadline = Date.now() + 15_000;
+        while (Date.now() < deadline) {
+          const nedo = nedoState?.nedo;
+          if (!nedo || nedo.createMs !== undefined || nedo.lastError || !nedo.supported) break;
+          await delay(500);
+          nedoState = readNedo();
+        }
+      }
+      report.nedo = nedoState;
     }
 
     const consoleOut = runPw(opts.session, ['console', 'error']).trim();

@@ -6,7 +6,9 @@ import {
   type BodyWeightBreakdown,
   type CameraPreset,
   type EditMode,
+  type FatSolverMode,
   type LayerVisibility,
+  type NedoUiStatus,
   type RunSettings,
   type SkinBranch,
   type StaticPoseId,
@@ -35,6 +37,7 @@ export interface EditorUrlDefaults {
   animationId: AnimationId;
   speed: number | null;
   playing: boolean;
+  solver: FatSolverMode | null;
   greySkin: boolean;
   skinWireframe: boolean;
   camera: CameraPreset | null;
@@ -68,6 +71,7 @@ const VALID_POSES = new Set<StaticPoseId>([
   'customPhase',
 ]);
 const VALID_CAMERAS = new Set<CameraPreset>(['front', 'threeQuarter', 'right', 'top']);
+const VALID_SOLVERS = new Set<FatSolverMode>(['xpbd', 'legacy', 'nedo']);
 const VALID_LAYERS = new Set<keyof LayerVisibility>(['skeleton', 'muscles', 'fascia', 'skin', 'fat']);
 
 function parseVec3Param(raw: string | null): [number, number, number] | null {
@@ -99,6 +103,7 @@ export function parseEditorUrlDefaults(): EditorUrlDefaults {
       animationId: 'run',
       speed: null,
       playing: true,
+      solver: null,
       greySkin: false,
       skinWireframe: false,
       camera: null,
@@ -124,6 +129,7 @@ export function parseEditorUrlDefaults(): EditorUrlDefaults {
     return Number.isFinite(v) ? Math.max(min, Math.min(max, v)) : null;
   };
   const modeParam = q.get('mode') as EditMode | null;
+  const solverParam = q.get('solver') as FatSolverMode | null;
   const poseParam = q.get('pose') as StaticPoseId | null;
   const animParam = q.get('animation') as AnimationId | null;
   const camParam = q.get('camera') as CameraPreset | null;
@@ -160,6 +166,7 @@ export function parseEditorUrlDefaults(): EditorUrlDefaults {
     animationId: animParam && VALID_ANIMATION_IDS.has(animParam) ? animParam : 'run',
     speed: optNum('speed', 0, 2.5),
     playing: runParam === null ? true : runParam === '1' || runParam === 'true',
+    solver: solverParam && VALID_SOLVERS.has(solverParam) ? solverParam : null,
     greySkin: q.get('grey') === '1' || q.get('grey') === 'true',
     skinWireframe: q.get('wireframe') === '1' || q.get('wireframe') === 'true',
     camera: camParam && VALID_CAMERAS.has(camParam) ? camParam : null,
@@ -229,6 +236,8 @@ export interface EditorBridgeApi {
     vertexCount: number;
     bodyWeight: BodyWeightBreakdown;
     skinBranches: { id: string; rings: number; totalNodes: number }[];
+    solver: FatSolverMode;
+    nedo: NedoUiStatus;
   };
 }
 
@@ -259,6 +268,8 @@ export function useEditorTestBridge(params: {
     vertexCount: number;
     bodyWeight: BodyWeightBreakdown;
     skinBranches: SkinBranch[];
+    solver: FatSolverMode;
+    nedo: NedoUiStatus;
   };
   handlers: {
     onChangeBodyFat: (v: number) => void;
@@ -426,6 +437,8 @@ export function useEditorTestBridge(params: {
             rings: b.rings.length,
             totalNodes: b.rings.reduce((sum, r) => sum + 4 + (r.diagRadii ? 4 : 0), 0),
           })),
+          solver: s.solver,
+          nedo: s.nedo,
         };
       },
     };

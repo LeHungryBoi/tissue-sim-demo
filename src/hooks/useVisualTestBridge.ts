@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
-import { clamp, type BodyWeightBreakdown, type CameraPreset, type MuscleDef } from '../anatomy';
+import { clamp, type BodyWeightBreakdown, type CameraPreset, type MuscleDef, type NedoUiStatus } from '../anatomy';
+import { probeNedoCapability } from '../scene';
 import type { Viewport3DHandle } from '../components/Viewport3D';
 
 export const VALID_VISUAL_VIEWS = new Set([
@@ -171,6 +172,8 @@ export interface VisualBridgeApi {
     voxels: number;
     bodyWeight: BodyWeightBreakdown;
     status: string;
+    solver: 'xpbd';
+    nedo: NedoUiStatus;
   };
 }
 
@@ -228,6 +231,18 @@ export function useVisualTestBridge(params: {
 }) {
   const latestRef = useRef(params);
   latestRef.current = params;
+  // The visual page always runs XPBD; report NeDO capability so one CLI read covers both pages.
+  const nedoRef = useRef<NedoUiStatus>({ mode: 'off', supported: false });
+
+  useEffect(() => {
+    let cancelled = false;
+    probeNedoCapability().then((cap) => {
+      if (!cancelled) nedoRef.current = { mode: 'off', supported: cap.supported, reason: cap.reason };
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     const { initial, viewport } = latestRef.current;
@@ -366,6 +381,8 @@ export function useVisualTestBridge(params: {
           voxels: cur.voxels,
           bodyWeight: cur.bodyWeight,
           status: cur.status,
+          solver: 'xpbd',
+          nedo: nedoRef.current,
         };
       },
     };

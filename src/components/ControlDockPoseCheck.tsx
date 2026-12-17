@@ -46,7 +46,6 @@ type PoseCheckDockProps = Pick<
   | 'fatPhysics'
   | 'onUpdateFatPhysics'
   | 'fatSolver'
-  | 'onChangeFatSolver'
   | 'legacyBulge'
   | 'onChangeLegacyBulge'
   | 'poke'
@@ -74,7 +73,6 @@ export function ControlDockPoseCheck(props: PoseCheckDockProps) {
     fatPhysics,
     onUpdateFatPhysics,
     fatSolver,
-    onChangeFatSolver,
     legacyBulge,
     onChangeLegacyBulge,
     poke,
@@ -340,19 +338,6 @@ export function ControlDockPoseCheck(props: PoseCheckDockProps) {
       {/* Row 3: Physics Solver, Layer Toggles & Interactive Poke Force */}
       <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/8">
         <div className="flex flex-wrap items-center gap-3">
-          <label className="flex items-center gap-1.5 text-slate-200 whitespace-nowrap">
-            <span>Solver</span>
-            <select
-              aria-label="Fat tissue solver"
-              value={fatSolver}
-              onChange={(e) => onChangeFatSolver(e.target.value as 'xpbd' | 'legacy')}
-              className="bg-[#13161c] border border-white/14 rounded-md px-2 py-1 text-xs text-slate-100 focus-visible:outline-2 focus-visible:outline-[#e58a3c]"
-            >
-              <option value="xpbd">XPBD (Current)</option>
-              <option value="legacy">Legacy (71d3f72)</option>
-            </select>
-          </label>
-
           <label className="flex items-center gap-1.5 text-slate-200 whitespace-nowrap">
             <span>Softness</span>
             <input

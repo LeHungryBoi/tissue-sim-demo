@@ -281,7 +281,26 @@ export interface RunSettings {
 
 export type PokePreset = 'none' | 'belly' | 'chest' | 'glute' | 'thigh';
 
-export type FatSolverMode = 'xpbd' | 'legacy';
+export type FatSolverMode = 'xpbd' | 'legacy' | 'nedo';
+
+/**
+ * Runtime status of the optional NeDO solver.
+ * `mode` describes the solve path only; the user's persisted selection lives in FatSolverMode.
+ */
+export interface NedoUiStatus {
+  /** `off` = NeDO not running, `shadow` = world alive but skin still driven by XPBD, `active` = NeDO drives the skin. */
+  mode: 'off' | 'shadow' | 'active';
+  /** WebGPU capability of the current runtime (false disables the option in the UI). */
+  supported: boolean;
+  /** Machine-readable reason when `supported` is false: no-navigator-gpu | no-adapter | probe-failed. */
+  reason?: string;
+  /** Last runtime failure (world creation or protection trip); never rewrites the user's selection. */
+  lastError?: string;
+  /** Cold-start cost of createWorld() in ms. */
+  createMs?: number;
+  /** Rolling per-frame solver cost in ms once NeDO drives the skin. */
+  avgFrameMs?: number;
+}
 
 export interface FatPhysicsSettings {
   /** Softness / compliance scale (0.2 .. 2.2) */

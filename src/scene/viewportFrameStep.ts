@@ -125,6 +125,9 @@ export async function stepAnatomyViewportFrame({
     sr.legacySimBuffers = createLegacyFatSimBuffers(p.voxels);
   }
 
+  // P0 note: `nedo` only warms the WebGPU world through useNedoRuntime; the XPBD
+  // path below still solves and drives the skin, so choosing NeDO changes no visuals yet.
+
   let simDt = isSoftwareGl ? 0.032 : Math.min(Math.max(dt, 0.001), 0.05);
   const poseCheckActive = p.mode === 'poseCheck';
   const animationId = p.runSettings.animationId ?? 'run';

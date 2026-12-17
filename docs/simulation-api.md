@@ -64,6 +64,10 @@
   - `syncArmatureRuntime(sr, joints, bones, poseActive, castShadow)`
   - `rebuildMuscleMeshesForRuntime(sr, props)`、`rebuildSkinMeshForRuntime(sr, props)`、`rebuildFasciaMeshForRuntime(sr, props)`、`rebuildSkinCageLinesForRuntime(sr, props)`、`rebuildFatVoxelsForRuntime(sr, props)`
   - `rebuildHandleMeshesForRuntime(sr, props)`、`updateBrushGizmoForRuntime(sr, mode, brush, hit)`
+- NeDO（可选 WebGPU 求解器）能力与懒加载：
+  - `probeNedoCapability(): Promise<NedoCapability>`：只请求 `GPUAdapter`，不创建设备；返回 `{ supported, reason?, adapter?, features, f16, limits, probedAtMs }`，`reason` 取 `no-navigator-gpu` / `no-adapter` / `probe-failed`。
+  - `getCachedNedoCapability()` / `clearNedoCapabilityCache()`：读取或清空同一份探测缓存。
+  - `loadNedoCore()` / `loadNedoWeights(kind?: 'fp32' | 'fp16')` / `loadNedoWeightsModule()`：动态 `import()`，NeDO 主包不会进入首屏 chunk；`getNedoLoadTimings()` 返回首次加载耗时。
 
 ---
 
@@ -71,9 +75,10 @@
 
 - **视觉诊断页（`visual.html` / `useVisualTestBridge.ts`）**：
   - URL 参数：`fat`、`muscle`、`fatRounding`、`skeletonScale`/`skelScale`、`view`（`skin`/`cage`/`muscles`/`anatomy`/`fascia`/`skeleton`/`combined`）、`camera`、`region`（含 `chestFront`、`kneeLeft` 等 15 组区域镜头）、`target`、`radius`、`polar`、`azimuth`、`pose`、`phase`、`frame`、`opacity`、`fatOpacity`、`fatVoxels`、`grey`、`wireframe`、`quality`、`relief`、`smoothing`、`bump`。
-  - 全局 API：`window.__somaVisual = { setParams, setCamera, setCameraView, setRegionView, setFrame, listMuscles, getStats }`。
+  - 全局 API：`window.__somaVisual = { setParams, setCamera, setCameraView, setRegionView, setFrame, listMuscles, getStats }`（`getStats()` 额外返回 `solver: 'xpbd'` 与 `nedo` 能力状态，该页始终运行 XPBD）。
 - **主编辑器（`index.html` / `useEditorTestBridge.ts`）**：
-  - URL 参数：`fat`、`muscle`、`fatRounding`、`skeletonScale`/`skelScale`、`fatOpacity`、`skinOpacity`、`mode`（含 `poseCheck`）、`animation`（`static`/`run`/`walk`/`tripleSpinKick`/`aerialSplitJump`/`airSplitDescent`）、`speed`、`pose`（`armUpBack`/`legsDown`/`armSweep`/`strideLeft`/`strideRight`/`armReachBack`/`legLiftAbduct`/`customPhase`）、`armDeg`（`0..180`）、`phase`、`camera`、`region`、`target`、`radius`、`polar`、`azimuth`、`hide`（逗号分隔隐藏图层）、`running`、`grey`、`wireframe`。
-  - 全局 API：`window.__somaEditor = { setParams, selectSkinRing, updateSkinRadius, rebuild, getState }`（`getState()` 返回含 `bodyWeight`、`staticPose`、`runSettings`、图层显隐与分支统计在内的实时快照）。
+  - URL 参数：`fat`、`muscle`、`fatRounding`、`skeletonScale`/`skelScale`、`fatOpacity`、`skinOpacity`、`mode`（含 `poseCheck`）、`animation`（`static`/`run`/`walk`/`tripleSpinKick`/`aerialSplitJump`/`airSplitDescent`）、`speed`、`pose`（`armUpBack`/`legsDown`/`armSweep`/`strideLeft`/`strideRight`/`armReachBack`/`legLiftAbduct`/`customPhase`）、`armDeg`（`0..180`）、`phase`、`camera`、`region`、`target`、`radius`、`polar`、`azimuth`、`hide`（逗号分隔隐藏图层）、`running`、`grey`、`wireframe`、`solver`（`xpbd`/`legacy`/`nedo`，缺省时读取 localStorage `soma.fatSolver`，再缺省为 `xpbd`）。
+  - 全局 API：`window.__somaEditor = { setParams, selectSkinRing, updateSkinRadius, rebuild, getState }`（`getState()` 返回含 `bodyWeight`、`staticPose`、`runSettings`、图层显隐、分支统计、`solver` 与 `nedo: NedoUiStatus` 在内的实时快照）。
+- **求解器选择语义**：`fatSolver` 为用户显式选择并持久化；NeDO 在无 WebGPU 时禁用并展示原因；运行期失败只把 `nedo.mode` 降为 `shadow`/`off` 并提示，不改写用户选择；切换求解器会重置脂肪物理历史。
 - **CLI 视觉检查工具（`tools/inspect-sim.mjs`）**：
-  - 单条命令支持 `--mode`、`--animation`、`--speed`、`--phases p1,p2,...`、`--pose`、`--arm-deg`、`--arm-angles 0,45,90,135,180`、`--fat`、`--muscle`、`--skin-opacity`、`--fat-opacity`、`--hide`/`--show`、`--region` 或 `--target/--radius/--polar/--azimuth`，自动输出截图与完整状态 JSON。
+  - 单条命令支持 `--mode`、`--animation`、`--speed`、`--phases p1,p2,...`、`--pose`、`--arm-deg`、`--arm-angles 0,45,90,135,180`、`--fat`、`--muscle`、`--skin-opacity`、`--fat-opacity`、`--hide`/`--show`、`--region` 或 `--target/--radius/--polar/--azimuth`、`--solver xpbd|legacy|nedo`、`--nedo-status`（输出 `{ solver, nedo }` 状态 JSON，`nedo` 冷启动最多等待 15 s），自动输出截图与完整状态 JSON。

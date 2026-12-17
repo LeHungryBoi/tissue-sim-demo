@@ -56,6 +56,24 @@ function defaultSkinOpacityForMode(mode: EditMode): number {
   return 1.0;
 }
 
+/** Persisted tissue solver choice; XPBD stays the default when nothing (valid) is stored. */
+const FAT_SOLVER_STORAGE_KEY = 'soma.fatSolver';
+const VALID_FAT_SOLVERS: readonly FatSolverMode[] = ['xpbd', 'legacy', 'nedo'];
+
+export function isFatSolverMode(value: unknown): value is FatSolverMode {
+  return typeof value === 'string' && VALID_FAT_SOLVERS.includes(value as FatSolverMode);
+}
+
+function readStoredFatSolver(): FatSolverMode | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(FAT_SOLVER_STORAGE_KEY);
+    return isFatSolverMode(raw) ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
 export function useAnatomyEditorState() {
   const urlDefaults = useMemo(() => parseEditorUrlDefaults(), []);
   const initialProp = useMemo(
@@ -111,9 +129,19 @@ export function useAnatomyEditorState() {
     elbowFlexRDeg: urlDefaults.elbowFlexRDeg,
   });
   const [fatPhysics, setFatPhysics] = useState<FatPhysicsSettings>({ ...DEFAULT_FAT_PHYSICS });
-  const [fatSolver, setFatSolver] = useState<FatSolverMode>('xpbd');
+  const [fatSolver, setFatSolver] = useState<FatSolverMode>(
+    () => urlDefaults.solver ?? readStoredFatSolver() ?? 'xpbd',
+  );
   const [legacyBulge, setLegacyBulge] = useState(DEFAULT_LEGACY_FAT_PHYSICS.bulge);
   const [poke, setPoke] = useState<PokeSettings>({ preset: 'none', force: 0.058 });
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(FAT_SOLVER_STORAGE_KEY, fatSolver);
+    } catch {
+      // Private mode / quota errors must not break the editor.
+    }
+  }, [fatSolver]);
 
   const [layers, setLayers] = useState<LayerVisibility>(() => ({
     skeleton: !urlDefaults.hiddenLayers.includes('skeleton'),

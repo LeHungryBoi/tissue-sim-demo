@@ -2,12 +2,14 @@ import { useState } from 'react';
 import { useAnatomyEditorState } from './hooks/useAnatomyEditorState';
 import { useEditorTestBridge } from './hooks/useEditorTestBridge';
 import { useGlobalEditorHotkeys } from './hooks/useGlobalEditorHotkeys';
+import { useNedoRuntime } from './hooks/useNedoRuntime';
 import { ControlDock } from './components/ControlDock';
 import { TopBar } from './components/TopBar';
 import type { ViewportComponent } from './components/viewportTypes';
 
 export default function AppCore({ Viewport }: { Viewport: ViewportComponent }) {
   const s = useAnatomyEditorState();
+  const nedo = useNedoRuntime(s.fatSolver);
   const [fps, setFps] = useState<number | null>(null);
 
   useGlobalEditorHotkeys({
@@ -40,6 +42,8 @@ export default function AppCore({ Viewport }: { Viewport: ViewportComponent }) {
       vertexCount: s.unifiedSkin.restPositions.length / 3,
       bodyWeight: s.bodyWeight,
       skinBranches: s.skinBranches,
+      solver: s.fatSolver,
+      nedo: nedo.status,
     },
     handlers: {
       onChangeBodyFat: s.handleChangeBodyFat,
@@ -121,6 +125,7 @@ export default function AppCore({ Viewport }: { Viewport: ViewportComponent }) {
         staticPose={s.staticPose}
         fatPhysics={s.fatPhysics}
         fatSolver={s.fatSolver}
+        nedoStatus={nedo.status}
         legacyBulge={s.legacyBulge}
         poke={s.poke}
         selectedMuscleId={s.selectedMuscleId}
@@ -157,6 +162,8 @@ export default function AppCore({ Viewport }: { Viewport: ViewportComponent }) {
         onResetFatPhysics={s.handleResetFatPhysics}
         fatSolver={s.fatSolver}
         onChangeFatSolver={s.setFatSolver}
+        nedoStatus={nedo.status}
+        onRetryNedo={nedo.retry}
         legacyBulge={s.legacyBulge}
         onChangeLegacyBulge={s.setLegacyBulge}
         poke={s.poke}

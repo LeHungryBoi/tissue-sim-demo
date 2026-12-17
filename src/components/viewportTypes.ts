@@ -15,6 +15,7 @@ import type {
   FatVoxel,
   LayerVisibility,
   MuscleDef,
+  NedoUiStatus,
   PokeSettings,
   RunSettings,
   SkeletonBone,
@@ -78,6 +79,8 @@ export interface Viewport3DProps {
   staticPose?: StaticPoseSettings;
   fatPhysics: FatPhysicsSettings;
   fatSolver: FatSolverMode;
+  /** NeDO runtime status; P0 only reports it, the XPBD path still drives the skin. */
+  nedoStatus?: NedoUiStatus;
   legacyBulge: number;
   poke: PokeSettings;
   selectedMuscleId: string;

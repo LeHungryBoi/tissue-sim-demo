@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { ChevronDown, ChevronLeft, ChevronRight, ZoomIn, ZoomOut } from 'lucide-react';
 import { ControlDockPreview } from './ControlDockPreview';
+import { ControlDockNedo } from './ControlDockNedo';
 import { ControlDockSwing } from './ControlDockSwing';
 import { ControlDockArmature } from './ControlDockArmature';
 import { ControlDockMuscle } from './ControlDockMuscle';
@@ -20,6 +21,7 @@ import type {
   FatSolverMode,
   LayerVisibility,
   MuscleDef,
+  NedoUiStatus,
   PokeSettings,
   RunSettings,
   SkeletonBone,
@@ -50,6 +52,9 @@ export interface ControlDockProps {
   onResetFatPhysics: () => void;
   fatSolver: FatSolverMode;
   onChangeFatSolver: (solver: FatSolverMode) => void;
+  /** NeDO runtime status for the explicit solver switch (P0: shadow only, no skin write-back). */
+  nedoStatus: NedoUiStatus;
+  onRetryNedo: () => void;
   legacyBulge: number;
   onChangeLegacyBulge: (value: number) => void;
   poke: PokeSettings;
@@ -466,7 +471,17 @@ export function ControlDock(props: ControlDockProps) {
                 onToggle={() => toggleSection(section.id)}
                 onActivate={() => onChangeMode(section.id)}
               >
-                {section.id === 'preview' && <ControlDockPreview {...props} />}
+                {section.id === 'preview' && (
+                  <div className="space-y-2.5">
+                    <ControlDockNedo
+                      solver={props.fatSolver}
+                      status={props.nedoStatus}
+                      onChange={props.onChangeFatSolver}
+                      onRetry={props.onRetryNedo}
+                    />
+                    <ControlDockPreview {...props} />
+                  </div>
+                )}
                 {section.id === 'swing' && <ControlDockSwing {...props} />}
                 {section.id === 'poseCheck' && <ControlDockPoseCheck {...props} />}
                 {section.id === 'armature' && <ControlDockArmature {...props} />}

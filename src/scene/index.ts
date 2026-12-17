@@ -7,6 +7,23 @@
 
 export type { BlenderViewportControls } from './blenderControls';
 export { FrameRateTracker } from './frameRateTracker';
+export {
+  clearNedoCapabilityCache,
+  getCachedNedoCapability,
+  probeNedoCapability,
+  type NedoAdapterInfo,
+  type NedoCapability,
+  type NedoUnsupportedReason,
+} from './nedoCapability';
+export {
+  getNedoLoadTimings,
+  loadNedoCore,
+  loadNedoWeights,
+  loadNedoWeightsModule,
+  type NedoCoreModule,
+  type NedoLoadTimings,
+  type NedoWeightsModule,
+} from './nedoLoader';
 export type { RunnerViewportControls } from './RunnerViewportControls';
 export { syncArmatureRuntime } from './syncArmatureRuntime';
 export { createFrameStepScratch, stepAnatomyViewportFrame } from './viewportFrameStep';

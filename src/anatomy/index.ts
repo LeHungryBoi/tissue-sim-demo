@@ -19,6 +19,7 @@ export type {
   MuscleDef,
   MuscleRegion,
   MuscleStation,
+  NedoUiStatus,
   OsteologyProxy,
   PokePreset,
   PokeSettings,
