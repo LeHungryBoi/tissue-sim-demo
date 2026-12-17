@@ -128,8 +128,7 @@ export function useViewportSceneMount({
                 Boolean(sceneRefs.current?.tissueSettling))) ||
             ((p.mode === 'poseCheck' || isAnimMode) &&
               (Boolean(interactivePokeRef.current?.active) ||
-                Boolean(sceneRefs.current?.tissueSettling))) ||
-            Boolean(sceneRefs.current?.pivotIndicatorActive);
+                Boolean(sceneRefs.current?.tissueSettling)));
 
           const done = () => {
             renderBusy = false;

@@ -85,7 +85,7 @@
 通过公共门面 `src/scene/index.ts` 对外输出，内部隔离渲染与交互逻辑：
 - **场景构建与材质** (`viewportSceneSetup.ts`, `viewportGizmos.ts`, `textures.ts`)：渲染器初始化、阴影、光照、地台、半透明软骨材质（`cartilageMat`）、gizmo 与相机。
 - **单帧物理步进主循环** (`viewportFrameStep.ts`, `frameRateTracker.ts`)：零堆分配的单帧步进主循环，统一调度奔跑轨迹计算、肩肱节律、静态姿势步进、组织稳定迭代、肌肉动力学收缩、XPBD/Legacy 软体求解及网格缓冲回写；暂停状态下的向前手动 scrub 以有界时间步推进模拟，避免遗漏 slider 事件累计的时间。
-- **用户交互与射线拾取** (`viewportPointerController.ts`, `viewportHandles.ts`, `blenderControls.ts`, `RunnerViewportControls.ts`, `orbitPivot.ts`, `touchNavigation.ts`)：支持 Blender 风格相机平移/旋转/缩放、手动轨道旋转枢轴（Shift + 右键单击射线拾取可见模型表面设为新枢轴，命中空白则重置为当前体型的身体中心；不改变相机位置与朝向，仅后续旋转围绕新枢轴，并在枢轴点短暂显示渐隐绿色指示球）、移动端触控手势、控制点拖拽、画笔笔刷投射与顶点射线拾取。
+- **用户交互与射线拾取** (`viewportPointerController.ts`, `viewportHandles.ts`, `blenderControls.ts`, `RunnerViewportControls.ts`, `touchNavigation.ts`)：支持 Blender 风格相机平移/旋转/缩放（轨道旋转围绕当前 target）、移动端触控手势、控制点拖拽、画笔笔刷投射与顶点射线拾取。
 - **骨架与骨科几何** (`armatureGeometry.ts`, `osteologyBuilders.ts`, `syncArmatureRuntime.ts`)：生成包含股骨内外侧髁、胫骨平台/隆突/粗隆、盾形髌骨、半透明软骨帽与 C 形半月板的完整解剖级骨架网格。
 - **图层生命周期同步** (`viewportLayerSync.ts`)：在解剖结构变更时按需重建外皮、肌肉、筋膜、脂肪体素与手柄图层。
 - **NeDO 可选求解器接入点** (`nedoCapability.ts`, `nedoLoader.ts`)：`probeNedoCapability()` 只请求 `GPUAdapter`（不创建设备）并缓存 `{ supported, reason, adapterLabel, vendor, architecture, isSoftwareAdapter, shaderF16, limits }`，SwiftShader / llvmpipe / fallback 适配器判为 `software-adapter` 并禁用；`loadNedoCore()` 通过动态 `import()` 拉取 `nedo-web-sim`（含权重 chunk），不进入首屏 chunk。XPBD 仍是默认求解器；只有 `solver === 'nedo' && supported && backend 存活且未 trip` 时 NeDO 才接管脂肪求解，否则帧循环走 XPBD（包括 `starting` / `fallback`）。

@@ -21,11 +21,6 @@ export type ViewportControlsAdapter = (BlenderViewportControls | RunnerViewportC
   isNavigating: () => boolean;
   wheelZoomEnabled: boolean;
   target: THREE.Vector3;
-  orbitPivotResolver:
-    | ((clientX: number, clientY: number) => { point: THREE.Vector3 } | null)
-    | null;
-  onOrbitPivotSet?: (point: THREE.Vector3) => void;
-  shiftTargetGoal: (deltaX: number, deltaZ: number) => void;
   onTouchTap?: (clientX: number, clientY: number) => void;
   setAzimuth?: (radians: number) => void;
   setView?: (target: Vec3, radius: number, phi: number, theta: number) => void;
@@ -83,10 +78,6 @@ export interface AnatomyViewportSceneRuntime {
   skinMat: THREE.MeshPhysicalMaterial;
   skinWireMat: THREE.MeshBasicMaterial;
   inspectMarker: THREE.Mesh;
-  pivotIndicator: THREE.Mesh;
-  pivotIndicatorMaterial: THREE.MeshStandardMaterial;
-  pivotIndicatorActive: boolean;
-  pivotIndicatorStartMs: number;
   boneMatBase: THREE.MeshStandardMaterial;
   boneMatSelected: THREE.MeshStandardMaterial;
   cartilageMat: THREE.MeshStandardMaterial;

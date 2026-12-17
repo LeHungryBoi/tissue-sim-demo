@@ -6,17 +6,12 @@
  */
 import * as THREE from 'three';
 import type { CameraPreset } from '../anatomy/types';
-import type { OrbitPivotResolver } from './orbitPivot';
 import { TouchNavigationTracker } from './touchNavigation';
-
-const PIVOT_CLICK_MAX_DISTANCE_PX = 5;
-const PIVOT_CLICK_MAX_DURATION_MS = 500;
 
 /**
  * 3D Viewport Navigation Controller:
  * - Middle Mouse Drag: Pan
  * - Right Mouse Drag / Shift + Middle Mouse / Space + Left Drag: Orbit
- * - Shift + Right Mouse Click: Set orbit pivot to the model point under cursor (body center on empty space)
  * - Ctrl + Middle Mouse Drag / Scroll Wheel: Zoom (disabled in Paint mode so wheel adjusts brush depth)
  * - Emergency Touchscreen Nav: 1-finger drag = Orbit, 2-finger drag = Pan, Pinch (with dead zone) = Zoom
  */
@@ -27,20 +22,16 @@ export class BlenderViewportControls {
   public minDistance = 0.25;
   public maxDistance = 5.5;
   public wheelZoomEnabled = true;
-  public orbitPivotResolver: OrbitPivotResolver | null = null;
-  public onOrbitPivotSet?: (point: THREE.Vector3) => void;
   public onTouchTap?: (clientX: number, clientY: number) => void;
 
   private spherical = new THREE.Spherical(3.02, Math.PI * 0.45, 0.42);
   private targetGoal: THREE.Vector3 | null = null;
   private sphericalGoal: THREE.Spherical | null = null;
 
-  private navMode: 'none' | 'orbit' | 'pan' | 'dolly' | 'pivotClick' = 'none';
+  private navMode: 'none' | 'orbit' | 'pan' | 'dolly' = 'none';
   private lastX = 0;
   private lastY = 0;
   private spaceHeld = false;
-  private pivotClick: { pointerId: number; startX: number; startY: number; startTime: number } | null =
-    null;
   private onChange: () => void;
   private touchNav = new TouchNavigationTracker();
 
@@ -69,12 +60,6 @@ export class BlenderViewportControls {
 
   public hasActiveTransition(): boolean {
     return this.targetGoal !== null || this.sphericalGoal !== null;
-  }
-
-  public shiftTargetGoal(deltaX: number, deltaZ: number): void {
-    if (!this.targetGoal) return;
-    this.targetGoal.x += deltaX;
-    this.targetGoal.z += deltaZ;
   }
 
   public setPreset(preset: CameraPreset): void {
@@ -238,21 +223,6 @@ export class BlenderViewportControls {
     this.onChange();
   }
 
-  private setOrbitPivotAt(clientX: number, clientY: number): void {
-    const pivot = this.orbitPivotResolver?.(clientX, clientY);
-    if (!pivot) return;
-
-    this.cancelGoals();
-    // Re-center the orbit around the new pivot without moving or rotating the camera.
-    this.target.copy(pivot.point);
-    this._offset.copy(this.camera.position).sub(this.target);
-    if (this._offset.lengthSq() > 1e-10) {
-      this.spherical.setFromVector3(this._offset);
-    }
-    this.onOrbitPivotSet?.(pivot.point.clone());
-    this.onChange();
-  }
-
   private onPointerDown = (e: PointerEvent): void => {
     if (e.pointerType === 'touch') {
       e.preventDefault();
@@ -276,17 +246,8 @@ export class BlenderViewportControls {
     this.cancelGoals();
     this.lastX = e.clientX;
     this.lastY = e.clientY;
-    this.pivotClick = null;
 
-    if (isRight && e.shiftKey) {
-      this.navMode = 'pivotClick';
-      this.pivotClick = {
-        pointerId: e.pointerId,
-        startX: e.clientX,
-        startY: e.clientY,
-        startTime: performance.now(),
-      };
-    } else if (isMiddle && e.ctrlKey) {
+    if (isMiddle && e.ctrlKey) {
       this.navMode = 'dolly';
     } else if (isMiddle && !e.shiftKey) {
       this.navMode = 'pan';
@@ -319,19 +280,6 @@ export class BlenderViewportControls {
     }
 
     if (this.navMode === 'none') return;
-    if (this.navMode === 'pivotClick' && this.pivotClick) {
-      const moved = Math.hypot(
-        e.clientX - this.pivotClick.startX,
-        e.clientY - this.pivotClick.startY,
-      );
-      if (moved < PIVOT_CLICK_MAX_DISTANCE_PX) return;
-      // Too far for a click: treat as the existing Shift+Right pan drag and never set a pivot.
-      this.pivotClick = null;
-      this.navMode = 'pan';
-      this.lastX = e.clientX;
-      this.lastY = e.clientY;
-      return;
-    }
     const dx = e.clientX - this.lastX;
     const dy = e.clientY - this.lastY;
     this.lastX = e.clientX;
@@ -368,20 +316,6 @@ export class BlenderViewportControls {
     }
 
     if (this.navMode === 'none') return;
-    if (this.navMode === 'pivotClick' && this.pivotClick) {
-      const pending = this.pivotClick;
-      const moved = Math.hypot(e.clientX - pending.startX, e.clientY - pending.startY);
-      const elapsed = performance.now() - pending.startTime;
-      if (
-        e.pointerId === pending.pointerId &&
-        moved < PIVOT_CLICK_MAX_DISTANCE_PX &&
-        elapsed <= PIVOT_CLICK_MAX_DURATION_MS &&
-        e.shiftKey
-      ) {
-        this.setOrbitPivotAt(e.clientX, e.clientY);
-      }
-    }
-    this.pivotClick = null;
     this.navMode = 'none';
     try {
       this.domElement.releasePointerCapture(e.pointerId);
@@ -400,7 +334,6 @@ export class BlenderViewportControls {
       }
       return;
     }
-    this.pivotClick = null;
     this.navMode = 'none';
   };
 
