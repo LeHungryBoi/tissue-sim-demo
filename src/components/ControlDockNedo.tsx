@@ -28,7 +28,7 @@ export function ControlDockNedo({ solver, status, onChange, onRetry }: ControlDo
   const supported = status.supported;
   const probing = !supported && !status.reason;
   const reason = status.reason ? (NEDO_REASON_TEXT[status.reason] ?? status.reason) : null;
-  const createFailed = solver === 'nedo' && Boolean(status.lastError);
+  const createFailed = solver === 'nedo' && status.mode === 'off' && Boolean(status.lastError);
   const creating = solver === 'nedo' && status.mode === 'shadow' && status.createMs === undefined;
   const shadow = solver === 'nedo' && status.mode === 'shadow' && status.createMs !== undefined;
 
@@ -96,10 +96,11 @@ export function ControlDockNedo({ solver, status, onChange, onRetry }: ControlDo
       )}
 
       {shadow && (
-        <div className="space-y-1.5 rounded-md border border-sky-400/30 bg-sky-500/10 px-2 py-1.5 text-[10px] text-sky-100">
+        <div className="space-y-1.5 rounded-md border border-amber-400/30 bg-amber-500/10 px-2 py-1.5 text-[10px] text-amber-100">
           <div>
-            NeDO fell back to shadow · world ready in {Math.round(status.createMs ?? 0)} ms. Skin is driven by
-            XPBD; retry or switch solvers to recover.
+            NeDO safety guard fell back to XPBD shadow
+            {status.lastError ? ` · ${status.lastError}` : ''} · world ready in {Math.round(status.createMs ?? 0)} ms.
+            Skin is currently driven by XPBD; your solver selection is still NeDO. Rebuild NeDO or switch to XPBD.
           </div>
           <div className="flex gap-1.5">
             <button type="button" onClick={onRetry} className="rounded border border-white/20 px-1.5 py-0.5 hover:bg-white/10">

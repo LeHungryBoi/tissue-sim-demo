@@ -15,6 +15,7 @@ import { loadNedoCore, type NedoCoreModule } from './nedoLoader';
 type NedoWorld = Awaited<ReturnType<NedoCoreModule['createWorld']>>;
 type NedoSoftBody = ReturnType<NedoWorld['addSoftBody']>;
 type NedoReadbackStream = ReturnType<NedoSoftBody['createReadbackStream']>;
+type NedoSpringHandle = ReturnType<NedoWorld['addSpring']>;
 
 export type NedoBridgeTrip =
   | { kind: 'nan'; stepCount: number }
@@ -43,6 +44,7 @@ export interface NedoViewportBridge extends NedoBackend {
 
 class BridgeSoftBody implements NedoSoftBodyHandle {
   private readonly stream: NedoReadbackStream;
+  private readonly springs: NedoSpringHandle[] = [];
 
   constructor(
     private readonly world: NedoWorld,
@@ -77,6 +79,36 @@ class BridgeSoftBody implements NedoSoftBodyHandle {
     this.body.setVertexForces(indices, forces);
   }
 
+  addVertexSprings(
+    indices: Uint32Array,
+    targets: Float32Array,
+    stiffness: Float32Array,
+    maxForce: Float32Array,
+    damping: Float32Array,
+    radius: number,
+  ): void {
+    const count = indices.length;
+    for (let i = 0; i < count; i++) {
+      const i3 = i * 3;
+      this.springs.push(
+        this.world.addSpring({
+          body: this.body,
+          vertexIndex: indices[i],
+          radius,
+          target: [targets[i3], targets[i3 + 1], targets[i3 + 2]],
+          stiffness: stiffness[i],
+          maxForce: maxForce[i],
+          damping: damping[i],
+        }),
+      );
+    }
+  }
+
+  setVertexSpringTargets(targets: Float32Array): void {
+    if (this.springs.length === 0) return;
+    this.world.setSpringTargets(this.springs, targets, { teleport: true });
+  }
+
   async readDiagnostics(): Promise<NedoBodyDiagnostics> {
     const d = await this.world.readDiagnostics();
     return {
@@ -88,6 +120,14 @@ class BridgeSoftBody implements NedoSoftBodyHandle {
   }
 
   dispose(): void {
+    for (const spring of this.springs) {
+      try {
+        spring.dispose();
+      } catch {
+        // World teardown may already have removed it.
+      }
+    }
+    this.springs.length = 0;
     try {
       this.stream.dispose();
     } catch {

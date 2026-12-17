@@ -115,16 +115,31 @@ async function inspectPage(page, name, url, waitForCanvas = true) {
 try {
   await waitForServer();
 
+  // Default is deterministic SwiftShader for screenshot stability. For WebGPU / physics
+  // checks (NeDO timings, frame-rate-sensitive motion) run with SOMA_REAL_GPU=1 so the
+  // captures use a real headed Chrome + GPU instead of the ~7 FPS software renderer.
+  const useRealGpu = process.env.SOMA_REAL_GPU === '1';
   browser = await chromium.launch({
-    headless: true,
-    args: [
-      '--enable-webgl',
-      '--ignore-gpu-blocklist',
-      '--use-gl=angle',
-      '--use-angle=swiftshader',
-      '--enable-unsafe-swiftshader',
-      '--disable-dev-shm-usage',
-    ],
+    headless: !useRealGpu,
+    executablePath: useRealGpu
+      ? (process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe')
+      : undefined,
+    args: useRealGpu
+      ? [
+          '--enable-unsafe-webgpu',
+          '--enable-features=Vulkan,UseSkiaRenderer',
+          '--ignore-gpu-blocklist',
+          '--no-sandbox',
+          '--disable-gpu-sandbox',
+        ]
+      : [
+          '--enable-webgl',
+          '--ignore-gpu-blocklist',
+          '--use-gl=angle',
+          '--use-angle=swiftshader',
+          '--enable-unsafe-swiftshader',
+          '--disable-dev-shm-usage',
+        ],
   });
 
   const page = await browser.newPage({

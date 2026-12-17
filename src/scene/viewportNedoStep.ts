@@ -8,14 +8,13 @@
 import {
   applySkinPullForces,
   computeFatAnchorStage,
-  computeNedoAnchorForces,
   createNedoSoftLayer,
   DEFAULT_SKIN_PULL_LIMIT_N,
   disposeNedoSoftLayer,
   resolveFatSwingTuning,
+  scheduleNedoReadback,
   syncNedoPins,
   writeNedoVoxelDisp,
-  type ActivePokeInput,
   type FatSimBuffers,
   type NedoBackend,
   type NedoSoftLayer,
@@ -30,10 +29,6 @@ export interface NedoSoftStageContext {
   props: Viewport3DProps;
   dt: number;
   simActive: boolean;
-  /** 本帧是否处于奔跑/主动模拟（用于牵引阻尼档位）。 */
-  running?: boolean;
-  /** 本帧戳击输入（可选，用于软体凹陷）。 */
-  poke?: ActivePokeInput | null;
 }
 
 /** 无新回读时返回一个大于 settle 阈值的值，避免切换后立即停帧。 */
@@ -178,18 +173,12 @@ export function stepNedoSoftStage(ctx: NedoSoftStageContext): number {
   sim.voxelWorldPos.set(sim.anchorWorldPos);
   syncNedoPins(layer, sim);
 
-  // 3b) P1-6: tether every free cage vertex to its anchor + clamped skin traction.
-  const forceOptions = {
-    fatPhysics: props.fatPhysics,
-    running: ctx.running,
-    poke: ctx.poke,
-  };
-  computeNedoAnchorForces(layer, sim, forceOptions);
-  applySkinPullForces(layer, sim, DEFAULT_SKIN_PULL_LIMIT_N, forceOptions);
+  // 3b) P1-6: clamped dermal skin traction (anchor tether is handled by NeDO springs).
+  applySkinPullForces(layer, sim, DEFAULT_SKIN_PULL_LIMIT_N, { fatPhysics: props.fatPhysics });
 
   // 4) One batched advance + one readback in flight for the next frame.
   backend.advance(dt);
-  layer.body.scheduleReadback();
+  scheduleNedoReadback(layer);
 
   // 5) Rebase the latest displacement onto this frame's anchors so the CPU skin
   //    pass and the fat voxel renderer see a coherent world position.

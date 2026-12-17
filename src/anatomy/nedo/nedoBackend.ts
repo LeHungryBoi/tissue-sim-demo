@@ -53,6 +53,17 @@ export interface NedoSoftBodyHandle {
   consumePositions(out: Float32Array, outVelocities?: Float32Array): boolean;
   setPinTargets(indices: Uint32Array, targets: Float32Array): void;
   setVertexForces(indices: Uint32Array, forces: Float32Array): void;
+  /** 为指定真实顶点创建锚点弹簧（隐式积分；targets 3*N，参数按顶点顺序） */
+  addVertexSprings(
+    indices: Uint32Array,
+    targets: Float32Array,
+    stiffness: Float32Array,
+    maxForce: Float32Array,
+    damping: Float32Array,
+    radius: number,
+  ): void;
+  /** 批量更新锚点弹簧目标（3*N 打包，参与 kinematicInterpolation） */
+  setVertexSpringTargets(targets: Float32Array): void;
   /** 异步诊断（NaN / 翻面 / 最大速度 / 编码耗时） */
   readDiagnostics(): Promise<NedoBodyDiagnostics>;
   dispose(): void;

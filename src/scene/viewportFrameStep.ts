@@ -409,8 +409,6 @@ export async function stepAnatomyViewportFrame({
       props: p,
       dt: simDt,
       simActive,
-      running: simulationRunning,
-      poke: activePoke,
     });
   } else if (p.fatSolver === 'legacy' && sr.legacySimBuffers) {
     maxDisp = stepLegacyFatSimulation(

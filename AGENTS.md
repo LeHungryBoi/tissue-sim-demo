@@ -14,7 +14,9 @@ Instructions and engineering guidelines for coding agents working in this reposi
 - Agent Should have tool that can quickly inspect the sim with specified state. (Meaning for example run a tool with 90% skin opacity, hidden skin mesh in one tool call, and have the result returned. It should have granular cli control. For example zoom in to inspect shoulder and or surrounding chest area in one tool call)
 
 ### Workflow
-- at the end of a turn, report tool use and or workflow inefficiency, if exist.
+- At the end of a turn, report tool use and or workflow inefficiency, if exist.
+- Implement fix for the workflow inefficiency after report. 
+- Agent should be able to handle multiple tasks in parallel.
 
 ## Working style
 

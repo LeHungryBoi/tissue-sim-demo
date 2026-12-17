@@ -7,7 +7,7 @@
  */
 import { planAnchorSpawn } from '../anchorSpawn';
 import { clamp } from '../math';
-import { computeFatDampingRatio, DEFAULT_FAT_PHYSICS, type ActivePokeInput } from '../pokeProbe';
+import { computeFatDampingRatio, DEFAULT_FAT_PHYSICS } from '../pokeProbe';
 import { resolveFatSwingTuning } from '../skinSwingHeatmap';
 import { buildTetCage, TET_FAMILY, type TetCage } from '../tetCage';
 import type { FatSimBuffers } from '../softBody';
@@ -162,16 +162,28 @@ export interface NedoSoftLayer {
   cage: TetCage;
   pins: Uint32Array;
   body: NedoSoftBodyHandle;
-  pinVoxels: Int32Array;
+  /** 每个 pin 锚定到的真实笼顶点（ghost pin 指向 shard 父顶点） */
+  pinAnchorVertices: Int32Array;
+  /** pin 顶点相对锚定顶点的静止偏移（3 * pins.length） */
+  pinRestOffsets: Float32Array;
   stats: NedoSoftCageStats;
   /** 钉扎目标（3 * pins.length），热路径零分配复用 */
   pinTargets: Float32Array;
-  /** 提交帧的锚点快照（3 * cage.voxelCount），供 1 帧延迟回写对齐 */
+  /** 当前帧锚点快照（3 * cage.voxelCount），供下一次回读提交对齐 */
   anchorAtSubmit: Float32Array;
+  /** 正在 GPU 回读中的那一帧锚点快照（可变延迟对齐） */
+  pendingAnchors: Float32Array;
+  hasPendingAnchors: boolean;
+  /** 锚点弹簧顶点索引（稀疏采样，减少求解器弹簧开销） */
+  springIndices: Uint32Array;
+  /** 每个弹簧对应锚定的真实笼顶点（ghost 跟随 shard 父顶点） */
+  springAnchorVertices: Int32Array;
+  /** 弹簧顶点相对锚定真实顶点的静止偏移（3 * springIndices.length） */
+  springRestOffsets: Float32Array;
+  /** 锚点弹簧目标（3 * springIndices.length），每帧由 syncNedoPins 更新 */
+  springTargets: Float32Array;
   /** 回读快照（3 * vertexCount） */
   readbackPositions: Float32Array;
-  /** 回读速度（3 * vertexCount，m/s） */
-  readbackVelocities: Float32Array;
 
   /** 真实笼顶点索引（0..cage.voxelCount-1） */
   realIndices: Uint32Array;
@@ -286,35 +298,179 @@ export function createNedoSoftLayer(options: CreateNedoSoftLayerOptions): NedoSo
   const initialPositions = buildInitialPose(softCage, options.sim);
   const baseMaterial = materialFromPhysics(options.fatPhysics ?? DEFAULT_FAT_PHYSICS);
   const material: Required<NedoSoftMaterial> = { ...baseMaterial, ...options.material };
-  // Force-driven mode (design §3.4b): no hard pins. Every real vertex is tethered to
-  // its anchor by external spring-damper forces; pins teleported with fast skeleton
-  // motion inject shock velocities that NeDO cannot dissipate.
+  const vertexCount = cage.positions.length / 3;
+  const realVertexCount = cage.voxelCount;
+  const vm = computeVertexMass(softCage, material.density);
+  // Tetrahedral mesh can contain small detached components (shell clusters). Find the
+  // main component; detached bits are pinned rigidly to their anchors (they have no
+  // elastic path to the main body and otherwise lag >80 mm).
+  const ufParent = new Int32Array(vertexCount).fill(-1);
+  const ufFind = (a: number): number => {
+    let r = a;
+    while (ufParent[r] !== r) r = ufParent[r];
+    while (ufParent[a] !== r) { const n = ufParent[a]; ufParent[a] = r; a = n; }
+    return r;
+  };
+  for (let t = 0; t < cage.stats.tetCount; t++) {
+    const o = t * 4;
+    for (let c = 0; c < 4; c++) if (ufParent[cage.tets[o + c]] < 0) ufParent[cage.tets[o + c]] = cage.tets[o + c];
+    const a = ufFind(cage.tets[o]);
+    for (let c = 1; c < 4; c++) {
+      const b = ufFind(cage.tets[o + c]);
+      if (a !== b) ufParent[b] = a;
+    }
+  }
+  const compSizes = new Int32Array(vertexCount);
+  for (let k = 0; k < realVertexCount; k++) {
+    if (ufParent[k] >= 0) compSizes[ufFind(k)]++;
+  }
+  let mainRoot = -1;
+  let mainSize = 0;
+  for (let k = 0; k < realVertexCount; k++) {
+    const r = ufParent[k] >= 0 ? ufFind(k) : -1;
+    if (r >= 0 && compSizes[r] > mainSize) { mainSize = compSizes[r]; mainRoot = r; }
+  }
+  const fp = options.fatPhysics ?? DEFAULT_FAT_PHYSICS;
+  const soft = clamp(fp.softness, 0.15, 4);
+  const coupling = clamp(fp.coupling, 0, 1);
+  const fascia = clamp(fp.fasciaStiffness ?? DEFAULT_FAT_PHYSICS.fasciaStiffness, 0, 1.5);
+
+  // Shard ghost vertices follow their single real parent vertex.
+  const ghostParent = new Int32Array(vertexCount).fill(-1);
+  for (let t = 0; t < cage.stats.tetCount; t++) {
+    if (cage.family[t] !== TET_FAMILY.shard) continue;
+    const o = t * 4;
+    let parent = -1;
+    for (let c = 0; c < 4; c++) {
+      if (cage.tets[o + c] < realVertexCount) { parent = cage.tets[o + c]; break; }
+    }
+    if (parent < 0) continue;
+    for (let c = 0; c < 4; c++) {
+      const k = cage.tets[o + c];
+      if (k >= realVertexCount) ghostParent[k] = parent;
+    }
+  }
+
+  // Weakly coupled / zero-volume vertices cannot follow through tet elasticity (their
+  // NeDO mass is ~0), so pin them kinematically to their anchors. Ghosts are pinned to
+  // their parent's anchor + rest offset. Strong real vertices use implicit anchor springs
+  // on a sparse lattice (~1/8) to stay within the 6 ms frame budget.
+  const nonShardDegree = new Uint16Array(realVertexCount);
+  for (let t = 0; t < cage.stats.tetCount; t++) {
+    if (cage.family[t] === TET_FAMILY.shard) continue;
+    const o = t * 4;
+    for (let c = 0; c < 4; c++) {
+      const k = cage.tets[o + c];
+      if (k < realVertexCount) nonShardDegree[k]++;
+    }
+  }
+  const pinList: number[] = [];
+  const pinAnchorVerticesList: number[] = [];
+  const pinRestOffsetsList: number[] = [];
+  for (let k = 0; k < realVertexCount; k++) {
+    const v = cage.vertexVoxel[k];
+    const vox = v >= 0 && v < options.voxels.length ? options.voxels[v] : null;
+    const detached = ufParent[k] < 0 || ufFind(k) !== mainRoot;
+    if (!vox || detached || vm[k] < 5e-4 || nonShardDegree[k] === 0) {
+      pinList.push(k);
+      pinAnchorVerticesList.push(k);
+      pinRestOffsetsList.push(0, 0, 0);
+    }
+  }
+  for (let k = realVertexCount; k < vertexCount; k++) {
+    const parent = ghostParent[k];
+    if (parent < 0) continue;
+    pinList.push(k);
+    pinAnchorVerticesList.push(parent);
+    pinRestOffsetsList.push(
+      cage.positions[k * 3] - cage.positions[parent * 3],
+      cage.positions[k * 3 + 1] - cage.positions[parent * 3 + 1],
+      cage.positions[k * 3 + 2] - cage.positions[parent * 3 + 2],
+    );
+  }
+  const pins = Uint32Array.from(pinList);
+  const pinAnchorVertices = Int32Array.from(pinAnchorVerticesList);
+  const pinRestOffsets = Float32Array.from(pinRestOffsetsList);
+  const pinTargets = new Float32Array(pins.length * 3);
+  for (let p = 0; p < pins.length; p++) {
+    const k3 = pins[p] * 3;
+    pinTargets[p * 3] = initialPositions[k3];
+    pinTargets[p * 3 + 1] = initialPositions[k3 + 1];
+    pinTargets[p * 3 + 2] = initialPositions[k3 + 2];
+  }
+  const pinnedSet = new Set(pinList.filter((k) => k < realVertexCount));
+
   const body = options.backend.addSoftBody({
     positions: initialPositions,
     initialPositions,
     tetrahedra: cage.tets,
+    pinnedVertices: pins.length > 0 ? pins : undefined,
     material,
     selfContact: false,
     renderExport: false,
     fixInvertedRestTets: true,
   });
-  const vertexCount = cage.positions.length / 3;
-  const realVertexCount = cage.voxelCount;
+
+  // Every non-pinned vertex gets its own implicit anchor spring: a sparse cover leaves
+  // neighbors lagging when a tet inverts (tetInversionGuard suppresses its elasticity).
+  const selected: number[] = [];
+  for (let k = 0; k < realVertexCount; k++) {
+    if (!pinnedSet.has(k)) selected.push(k);
+  }
+  const springIndices = Uint32Array.from(selected);
+  const springCount = springIndices.length;
+  const springAnchorVertices = new Int32Array(springCount);
+  const springRestOffsets = new Float32Array(springCount * 3);
+  const springTargets = new Float32Array(springCount * 3);
+  const stiffness = new Float32Array(springCount);
+  const maxForce = new Float32Array(springCount);
+  const damping = new Float32Array(springCount);
+  for (let s = 0; s < springCount; s++) {
+    const k = springIndices[s];
+    springAnchorVertices[s] = k;
+    const v = cage.vertexVoxel[k];
+    const vox = v >= 0 && v < options.voxels.length ? options.voxels[v] : null;
+    const st = clamp((vox?.stiffness ?? 0.16) + (vox?.fasciaStiffness ?? 0) * fascia, 0, 0.96);
+    // NeDO springs are applied as explicit gradient forces, so high natural frequencies
+    // are unstable at the 120 Hz substep. Keep w in a damped, stable band.
+    const w = clamp(((150 + st * 120) / Math.sqrt(Math.max(0.5, soft))) * (1 + 0.06 * coupling), 100, 260);
+    const m = Math.max(vm[k], 5e-4);
+    stiffness[s] = m * w * w;
+    maxForce[s] = m * 2500;
+    const zeta = Math.min(0.55, computeFatDampingRatio(fp.damping, st) * 0.45);
+    damping[s] = 2 * zeta * m * w;
+  }
+  const initTargets = new Float32Array(springCount * 3);
+  for (let s = 0; s < springCount; s++) {
+    const k3 = springIndices[s] * 3;
+    initTargets[s * 3] = initialPositions[k3];
+    initTargets[s * 3 + 1] = initialPositions[k3 + 1];
+    initTargets[s * 3 + 2] = initialPositions[k3 + 2];
+  }
+  if (springCount > 0) {
+    body.addVertexSprings(springIndices, initTargets, stiffness, maxForce, damping, 0);
+  }
+  springTargets.set(initTargets);
   const readbackPositions = new Float32Array(vertexCount * 3);
   readbackPositions.set(initialPositions);
   const anchorAtSubmit = new Float32Array(realVertexCount * 3);
   anchorAtSubmit.set(initialPositions.subarray(0, realVertexCount * 3));
-  const vm = computeVertexMass(softCage, material.density);
   return {
     cage: softCage.cage,
-    pins: new Uint32Array(0),
+    pins,
     body,
-    pinVoxels: new Int32Array(0),
-    stats: { ...softCage.stats, pinCount: 0 },
-    pinTargets: new Float32Array(0),
+    pinAnchorVertices,
+    pinRestOffsets,
+    stats: { ...softCage.stats, pinCount: pins.length },
+    pinTargets,
     anchorAtSubmit,
+    pendingAnchors: new Float32Array(realVertexCount * 3),
+    hasPendingAnchors: false,
+    springIndices,
+    springAnchorVertices,
+    springRestOffsets,
+    springTargets,
     readbackPositions,
-    readbackVelocities: new Float32Array(vertexCount * 3),
     realIndices: Uint32Array.from({ length: realVertexCount }, (_, k) => k),
     vertexMass: vm,
     forces: new Float32Array(realVertexCount * 3),
@@ -329,13 +485,19 @@ export function createNedoSoftLayer(options: CreateNedoSoftLayerOptions): NedoSo
  */
 export function syncNedoPins(layer: NedoSoftLayer, sim: FatSimBuffers): void {
   if (layer.disposed) return;
-  const { pins, pinVoxels, pinTargets, anchorAtSubmit, cage } = layer;
-  for (let k = 0; k < pins.length; k++) {
-    const v = pinVoxels[k];
+  const {
+    pins, pinAnchorVertices, pinRestOffsets, pinTargets, anchorAtSubmit,
+    springIndices, springAnchorVertices, springRestOffsets, springTargets, cage,
+  } = layer;
+  for (let p = 0; p < pins.length; p++) {
+    const anchorK = pinAnchorVertices[p];
+    if (anchorK < 0) continue;
+    const v = cage.vertexVoxel[anchorK];
     if (v < 0 || v >= sim.voxelCount) continue;
-    pinTargets[k * 3] = sim.voxelWorldPos[v * 3];
-    pinTargets[k * 3 + 1] = sim.voxelWorldPos[v * 3 + 1];
-    pinTargets[k * 3 + 2] = sim.voxelWorldPos[v * 3 + 2];
+    const p3 = p * 3;
+    pinTargets[p3] = sim.voxelWorldPos[v * 3] + pinRestOffsets[p3];
+    pinTargets[p3 + 1] = sim.voxelWorldPos[v * 3 + 1] + pinRestOffsets[p3 + 1];
+    pinTargets[p3 + 2] = sim.voxelWorldPos[v * 3 + 2] + pinRestOffsets[p3 + 2];
   }
   if (pins.length > 0) layer.body.setPinTargets(pins, pinTargets);
   for (let k = 0; k < cage.voxelCount; k++) {
@@ -345,11 +507,34 @@ export function syncNedoPins(layer: NedoSoftLayer, sim: FatSimBuffers): void {
     anchorAtSubmit[k * 3 + 1] = sim.voxelWorldPos[v * 3 + 1];
     anchorAtSubmit[k * 3 + 2] = sim.voxelWorldPos[v * 3 + 2];
   }
+  for (let s = 0; s < springIndices.length; s++) {
+    const anchorK = springAnchorVertices[s];
+    if (anchorK < 0) continue;
+    const v = cage.vertexVoxel[anchorK];
+    if (v < 0 || v >= sim.voxelCount) continue;
+    const o3 = s * 3;
+    springTargets[o3] = sim.voxelWorldPos[v * 3] + springRestOffsets[o3];
+    springTargets[o3 + 1] = sim.voxelWorldPos[v * 3 + 1] + springRestOffsets[o3 + 1];
+    springTargets[o3 + 2] = sim.voxelWorldPos[v * 3 + 2] + springRestOffsets[o3 + 2];
+  }
+  layer.body.setVertexSpringTargets(springTargets);
 }
 
 /**
- * 消费 1 帧延迟的 NeDO 位置快照并写回 `voxelDisp` / `skinDisp` / `voxelWorldPos`。
- * 未命中笼的体素在首次成功回写时清零，避免继承 XPBD 的残留形变。
+ * 提交一帧 GPU 回读快照；只有成功入队时记录该帧锚点，用于 snapshot ↔ anchor 精确对齐。
+ * 串行 GPU 回读延迟常大于 1 帧，不能假设"上一帧提交的快照对应上一帧锚点"。
+ */
+export function scheduleNedoReadback(layer: NedoSoftLayer): void {
+  if (layer.disposed) return;
+  if (layer.body.scheduleReadback()) {
+    layer.pendingAnchors.set(layer.anchorAtSubmit);
+    layer.hasPendingAnchors = true;
+  }
+}
+
+/**
+ * 消费最近一帧完成的 NeDO 位置快照并写回 `voxelDisp` / `skinDisp` / `voxelWorldPos`。
+ * 位移相对该快照提交时的锚点计算，再 rebase 到当前锚点。
  */
 export function writeNedoVoxelDisp(
   layer: NedoSoftLayer,
@@ -359,16 +544,15 @@ export function writeNedoVoxelDisp(
   if (layer.disposed) return false;
   const pos =
     positions ??
-    (layer.body.consumePositions(layer.readbackPositions, layer.readbackVelocities)
-      ? layer.readbackPositions
-      : null);
+    (layer.body.consumePositions(layer.readbackPositions) ? layer.readbackPositions : null);
   if (!pos) return false;
 
   const limit = layer.maxDisplacementM;
   const limitSq = limit * limit;
-  const { anchorAtSubmit, cage } = layer;
+  const { cage } = layer;
+  const anchorAtSubmit = layer.hasPendingAnchors ? layer.pendingAnchors : layer.anchorAtSubmit;
+  layer.hasPendingAnchors = false;
   const { voxelDisp, skinDisp, muscleOffset, voxelWorldPos } = sim;
-
   for (let k = 0; k < cage.voxelCount; k++) {
     const v = cage.vertexVoxel[k];
     if (v < 0 || v >= sim.voxelCount) continue;
@@ -398,106 +582,12 @@ export function writeNedoVoxelDisp(
 
 export interface NedoForceOptions {
   fatPhysics?: FatPhysicsSettings;
-  running?: boolean;
-  poke?: ActivePokeInput | null;
 }
 
 /**
- * Anchor tether forces for every real cage vertex: k·(anchor − x) − c·v, plus optional
- * poke indentation. Pinned vertices are overwritten by the solver; free vertices need
- * this tether to follow global/limb motion without lagging behind and saturating the
- * displacement cap. Writes into layer.forces (not uploaded until applySkinPullForces).
- */
-export function computeNedoAnchorForces(
-  layer: NedoSoftLayer,
-  sim: FatSimBuffers,
-  options: NedoForceOptions = {},
-): void {
-  if (layer.disposed) return;
-  const fp = options.fatPhysics ?? DEFAULT_FAT_PHYSICS;
-  const tuning = resolveFatSwingTuning(fp);
-  const soft = clamp(fp.softness, 0.15, 4);
-  const coupling = clamp(fp.coupling, 0, 1);
-  const fascia = clamp(fp.fasciaStiffness ?? DEFAULT_FAT_PHYSICS.fasciaStiffness, 0, 1.5);
-  const runDamp = options.running ? tuning.runDamping : 1;
-  const { stiffness, fasciaBias } = sim.soa;
-  const anchor = sim.anchorWorldPos;
-  const anchorVel = sim.prevAnchorVel;
-  const { cage, vertexMass, readbackPositions, readbackVelocities, forces } = layer;
-
-  const poke = options.poke ?? null;
-  const pokeActive = Boolean(poke && poke.active && poke.depth > 0.0005);
-  const rad = pokeActive ? Math.max(0.02, poke!.radius) : 0;
-  const radSq = rad * rad;
-  const [pdx, pdy, pdz] = poke ? poke.dir : [0, 0, 0];
-  const [ppx, ppy, ppz] = poke ? poke.worldPos : [0, 0, 0];
-  const depth = pokeActive ? Math.max(0, poke!.depth) : 0;
-
-  for (let k = 0; k < cage.voxelCount; k++) {
-    const v = cage.vertexVoxel[k];
-    if (v < 0 || v >= sim.voxelCount) continue;
-    const k3 = k * 3;
-    const i3 = v * 3;
-    const m = vertexMass[k];
-    const st = clamp(stiffness[v] + fasciaBias[v] * fascia, 0, 0.96);
-    // External forces are constant across the frame's substeps, so explicit stability
-    // requires w·dt and 2ζw·dt < 2; cap at 40 rad/s with ζ≤0.6 for the 1/60 s budget.
-    const w = Math.min(40, ((28 + st * 48) / Math.sqrt(Math.max(0.25, soft))) * (1 + 0.14 * coupling));
-    const w2 = w * w;
-    const kSpring = m * w2;
-    const zeta = Math.min(0.6, computeFatDampingRatio(fp.damping, st) * runDamp);
-    const cDamp = 2 * zeta * w * m;
-    const dx = anchor[i3] - readbackPositions[k3];
-    const dy = anchor[i3 + 1] - readbackPositions[k3 + 1];
-    const dz = anchor[i3 + 2] - readbackPositions[k3 + 2];
-    const rvx = readbackVelocities[k3] - anchorVel[i3];
-    const rvy = readbackVelocities[k3 + 1] - anchorVel[i3 + 1];
-    const rvz = readbackVelocities[k3 + 2] - anchorVel[i3 + 2];
-    // Spring-damper tether to the animated anchor (implicit inertia is provided by NeDO).
-    let fx = kSpring * dx - cDamp * rvx;
-    let fy = kSpring * dy - cDamp * rvy;
-    let fz = kSpring * dz - cDamp * rvz;
-
-    if (depth > 0 && radSq > 1e-8) {
-      const x = anchor[i3] - ppx;
-      const y = anchor[i3 + 1] - ppy;
-      const z = anchor[i3 + 2] - ppz;
-      const d2 = x * x + y * y + z * z;
-      if (d2 < radSq) {
-        const t = Math.sqrt(d2 / radSq);
-        const fall = 0.5 * (1 + Math.cos(Math.PI * t));
-        const target = depth * fall * (1 - st * 0.72);
-        const ox = readbackPositions[k3] - anchor[i3];
-        const oy = readbackPositions[k3 + 1] - anchor[i3 + 1];
-        const oz = readbackPositions[k3 + 2] - anchor[i3 + 2];
-        const gap = target - (ox * pdx + oy * pdy + oz * pdz);
-        if (gap > 0) {
-          const pf = kSpring * gap * 0.8;
-          fx += pdx * pf;
-          fy += pdy * pf;
-          fz += pdz * pf;
-        }
-      }
-    }
-
-    const maxF = m * 300;
-    const f2 = fx * fx + fy * fy + fz * fz;
-    if (f2 > maxF * maxF) {
-      const s = maxF / Math.sqrt(f2);
-      fx *= s;
-      fy *= s;
-      fz *= s;
-    }
-    forces[k3] = fx;
-    forces[k3 + 1] = fy;
-    forces[k3 + 2] = fz;
-  }
-}
-
-/**
- * P1-6: add dermal membrane pull (sim.skinPullForce) onto the tether forces, clamp
- * each voxel's traction to limitN (Newtons), then upload all real-vertex forces.
- * Must be called after computeNedoAnchorForces and before backend.advance.
+ * P1-6: dermal membrane pull (sim.skinPullForce) clamped per voxel to limitN (N) and
+ * uploaded as external vertex forces. Anchor tethering is handled implicitly by NeDO
+ * springs, so this only carries the skin traction coupling.
  */
 export function applySkinPullForces(
   layer: NedoSoftLayer,
@@ -536,9 +626,9 @@ export function applySkinPullForces(
       py *= s;
       pz *= s;
     }
-    forces[k3] += px;
-    forces[k3 + 1] += py;
-    forces[k3 + 2] += pz;
+    forces[k3] = px;
+    forces[k3 + 1] = py;
+    forces[k3 + 2] = pz;
   }
   layer.body.setVertexForces(layer.realIndices, forces);
 }

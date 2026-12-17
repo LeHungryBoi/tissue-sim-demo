@@ -21,7 +21,7 @@ import {
 const NEDO_WORLD_OPTIONS = {
   fixedDt: 1 / 120,
   maxSubsteps: 2,
-  solverIterations: 3,
+  solverIterations: 2,
   preload: ['tet' as const],
 };
 
@@ -82,7 +82,12 @@ export function useNedoRuntime(solver: FatSolverMode): NedoRuntimeHandle {
   const metricsRef = useRef<NedoMetrics>({});
   const lastPublishRef = useRef(0);
   const guardRef = useRef<NedoBudgetGuard | null>(null);
-  if (guardRef.current === null) guardRef.current = new NedoBudgetGuard();
+  if (guardRef.current === null) {
+    // Absolute vertex speed includes the running gait itself (root + limb swing can reach
+    // ~8–12 m/s); numerical instability shows up in the hundreds. Keep the guard above
+    // legitimate gait speed so it only trips on real blow-ups / NaN.
+    guardRef.current = new NedoBudgetGuard({ maxSpeedLimit: 25 });
+  }
   const guard = guardRef.current;
 
   useEffect(() => {
