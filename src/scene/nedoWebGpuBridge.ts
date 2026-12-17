@@ -111,6 +111,15 @@ export async function createNedoViewportBridge(
     maxSubsteps: options.maxSubsteps,
     solverIterations: options.solverIterations,
     preloadPipelines: options.preload ?? ['tet'],
+    // TissueSim 的脂肪锚点由骨骼 DQS 驱动，世界本身不能带重力，否则自由节点会整体下落。
+    gravity: [0, 0, 0],
+    // 动画骨骼每帧更新 pins；在子步间插值以避免 120Hz/60Hz 混叠造成的速度尖峰。
+    kinematicInterpolation: true,
+    contact: {
+      dat: true,
+      tetInversionGuard: true,
+      selfContact: false,
+    },
   });
   const createMs = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - started;
 
@@ -155,9 +164,13 @@ export async function createNedoViewportBridge(
         world,
         world.addSoftBody({
           positions: desc.positions,
+          initialPositions: desc.initialPositions,
           tetrahedra: desc.tetrahedra,
           pinnedVertices: desc.pinnedVertices,
           material: desc.material,
+          selfContact: desc.selfContact ?? false,
+          renderExport: desc.renderExport ?? false,
+          fixInvertedRestTets: desc.fixInvertedRestTets ?? true,
         }),
       );
       bodies.add(handle);
@@ -200,11 +213,12 @@ export async function createNedoViewportBridge(
   };
 
   // 后台刷新诊断缓存（不阻塞帧），供预算守卫同步读取。
-  diagnosticsTimer = setInterval(() => {
+  const refreshDiagnostics = () => {
     if (disposed) return;
     void world
       .readDiagnostics()
       .then((d) => {
+        if (disposed) return;
         latestDiagnostics = {
           nanDetected: d.nanDetected,
           invertedTetCount: d.invertedTetCount,
@@ -215,7 +229,9 @@ export async function createNedoViewportBridge(
       .catch(() => {
         // 设备丢失后 readDiagnostics 会 reject；由事件通道上报
       });
-  }, 2000);
+  };
+  refreshDiagnostics();
+  diagnosticsTimer = setInterval(refreshDiagnostics, 1000);
 
   return bridge;
 }

@@ -49,9 +49,27 @@ export interface NedoRuntimeHandle {
   /** Budget/trip state machine; the viewport step reports frame cost here. */
   guard: NedoBudgetGuard;
   /** Report one rendered NeDO frame cost (ms), optionally with the latest async diagnostics. */
-  reportFrame: (frameMs: number, diagnostics?: { nanDetected?: boolean; maxSpeed?: number }) => void;
+  reportFrame: (
+    frameMs: number,
+    diagnostics?: {
+      nanDetected?: boolean;
+      maxSpeed?: number;
+      invertedTetCount?: number;
+      readbackReady?: boolean;
+      maxDispM?: number;
+    },
+  ) => void;
   /** Report async diagnostics (NaN / max speed). */
   reportDiagnostics: (diagnostics: { nanDetected?: boolean; maxSpeed?: number }) => void;
+}
+
+interface NedoMetrics {
+  lastStepMs?: number;
+  readbackReady?: boolean;
+  maxDispM?: number;
+  nanDetected?: boolean;
+  invertedTetCount?: number;
+  maxSpeed?: number;
 }
 
 export function useNedoRuntime(solver: FatSolverMode): NedoRuntimeHandle {
@@ -60,6 +78,9 @@ export function useNedoRuntime(solver: FatSolverMode): NedoRuntimeHandle {
   const [result, setResult] = useState<NedoRuntimeResult>({});
   const [backend, setBackend] = useState<NedoViewportBridge | null>(null);
   const [active, setActive] = useState(false);
+  const [metrics, setMetrics] = useState<NedoMetrics>({});
+  const metricsRef = useRef<NedoMetrics>({});
+  const lastPublishRef = useRef(0);
   const guardRef = useRef<NedoBudgetGuard | null>(null);
   if (guardRef.current === null) guardRef.current = new NedoBudgetGuard();
   const guard = guardRef.current;
@@ -78,6 +99,8 @@ export function useNedoRuntime(solver: FatSolverMode): NedoRuntimeHandle {
     if (solver !== 'nedo' || !capability?.supported) {
       setBackend(null);
       setActive(false);
+      metricsRef.current = {};
+      setMetrics({});
       return;
     }
     let cancelled = false;
@@ -85,6 +108,9 @@ export function useNedoRuntime(solver: FatSolverMode): NedoRuntimeHandle {
     let unsubscribe: (() => void) | null = null;
     setResult({});
     setActive(false);
+    metricsRef.current = {};
+    setMetrics({});
+    lastPublishRef.current = 0;
     void (async () => {
       try {
         const created = await createNedoViewportBridge(NEDO_WORLD_OPTIONS);
@@ -122,6 +148,9 @@ export function useNedoRuntime(solver: FatSolverMode): NedoRuntimeHandle {
     if (getCachedNedoCapability()?.supported === false) clearNedoCapabilityCache();
     guard.reset();
     setActive(false);
+    metricsRef.current = {};
+    setMetrics({});
+    lastPublishRef.current = 0;
     setResult({});
     setAttempt((n) => n + 1);
   }, [guard]);
@@ -134,21 +163,48 @@ export function useNedoRuntime(solver: FatSolverMode): NedoRuntimeHandle {
     }
   }, [guard]);
 
+  const publishMetrics = useCallback((force: boolean) => {
+    const now = nowMs();
+    if (!force && now - lastPublishRef.current < 250) return;
+    lastPublishRef.current = now;
+    setMetrics({ ...metricsRef.current });
+  }, []);
+
   const reportFrame = useCallback(
-    (frameMs: number, diagnostics?: { nanDetected?: boolean; maxSpeed?: number }) => {
+    (
+      frameMs: number,
+      diagnostics?: {
+        nanDetected?: boolean;
+        maxSpeed?: number;
+        invertedTetCount?: number;
+        readbackReady?: boolean;
+        maxDispM?: number;
+      },
+    ) => {
       guard.reportFrame(frameMs);
       if (diagnostics) guard.reportDiagnostics(diagnostics);
+      metricsRef.current.lastStepMs = frameMs;
+      if (diagnostics) {
+        metricsRef.current.readbackReady = diagnostics.readbackReady;
+        metricsRef.current.maxDispM = diagnostics.maxDispM;
+        metricsRef.current.nanDetected = diagnostics.nanDetected;
+        metricsRef.current.invertedTetCount = diagnostics.invertedTetCount;
+        metricsRef.current.maxSpeed = diagnostics.maxSpeed;
+      }
       // Idempotent after the first frame; avoids a React render per frame.
       setActive(true);
+      publishMetrics(false);
       // A trip on this frame must win over the activation above.
       consumeGuardTrip();
     },
-    [guard, consumeGuardTrip],
+    [guard, consumeGuardTrip, publishMetrics],
   );
 
   const reportDiagnostics = useCallback(
     (diagnostics: { nanDetected?: boolean; maxSpeed?: number }) => {
       guard.reportDiagnostics(diagnostics);
+      metricsRef.current.nanDetected = diagnostics.nanDetected;
+      metricsRef.current.maxSpeed = diagnostics.maxSpeed;
       consumeGuardTrip();
     },
     [guard, consumeGuardTrip],
@@ -158,18 +214,27 @@ export function useNedoRuntime(solver: FatSolverMode): NedoRuntimeHandle {
     const supported = capability?.supported ?? false;
     const reason = capability?.reason;
     const avgFrameMs = guard.snapshot().avgFrameMs ?? undefined;
+    const diag: NedoMetrics = metrics;
     if (solver !== 'nedo') return { mode: 'off', supported, reason };
     if (!supported) return { mode: 'off', supported, reason };
     if (result.error) return { mode: 'off', supported, reason, lastError: result.error };
     // 保护触发只降为 shadow（世界仍在，皮肤仍由 XPBD 驱动），不改用户选择。
     if (result.trip) {
-      return { mode: 'shadow', supported, reason, lastError: result.trip, createMs: result.createMs, avgFrameMs };
+      return {
+        mode: 'shadow',
+        supported,
+        reason,
+        lastError: result.trip,
+        createMs: result.createMs,
+        avgFrameMs,
+        ...diag,
+      };
     }
     if (active) {
-      return { mode: 'active', supported, reason, createMs: result.createMs, avgFrameMs };
+      return { mode: 'active', supported, reason, createMs: result.createMs, avgFrameMs, ...diag };
     }
-    return { mode: 'shadow', supported, reason, createMs: result.createMs, avgFrameMs };
-  }, [solver, capability, result, active, guard]);
+    return { mode: 'shadow', supported, reason, createMs: result.createMs, avgFrameMs, ...diag };
+  }, [solver, capability, result, active, guard, metrics]);
 
   return { status, retry, backend, guard, reportFrame, reportDiagnostics };
 }

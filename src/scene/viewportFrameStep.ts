@@ -394,9 +394,15 @@ export async function stepAnatomyViewportFrame({
   );
 
   if (nedoActive) {
-    // P1-5: NeDO owns anchors → pins → GPU advance → next-frame readback.
+    // P1-5/P1-6: NeDO owns anchors → pins → GPU advance → next-frame readback.
     // XPBD stays untouched and resumes immediately if the guard trips or the
-    // user switches solvers.
+    // user switches solvers. Skin pull forces are shared with the XPBD path.
+    computeSkinToFatCoupling(
+      p.unifiedSkin,
+      pose.boneSkinMatrices,
+      sr.simBuffers,
+      simActive,
+    );
     maxDisp = stepNedoSoftStage({
       sr,
       pose: { boneSkinMatrices: pose.boneSkinMatrices },

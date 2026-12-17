@@ -6,7 +6,7 @@
  * 视口帧循环由渲染侧接入（P1-5）；本文件不步进世界、不写 Three.js 网格。
  */
 import { planAnchorSpawn } from '../anchorSpawn';
-import { buildTetCage, type TetCage } from '../tetCage';
+import { buildTetCage, TET_FAMILY, type TetCage } from '../tetCage';
 import type { FatSimBuffers } from '../softBody';
 import type { FatVoxel } from '../types';
 import type { NedoBackend, NedoSoftBodyHandle, NedoSoftMaterial } from './nedoBackend';
@@ -179,13 +179,65 @@ export interface CreateNedoSoftLayerOptions {
   maxDisplacementM?: number;
 }
 
+/**
+ * Maps the current animated anchors onto the cage so the NeDO body starts in the
+ * current bone pose instead of its bind-pose rest positions (avoids a huge initial
+ * stretch / velocity spike when NeDO is enabled mid-animation).
+ * Ghost vertices follow the offset of the real vertex of their shard tet.
+ */
+function buildInitialPose(softCage: NedoSoftCage, sim: FatSimBuffers): Float32Array {
+  const { cage } = softCage;
+  const anchors = sim.anchorWorldPos;
+  const initial = new Float32Array(cage.positions);
+  if (anchors.length < sim.voxelCount * 3) return initial;
+  for (let k = 0; k < cage.voxelCount; k++) {
+    const v = cage.vertexVoxel[k];
+    if (v < 0 || v >= sim.voxelCount) continue;
+    initial[k * 3] = anchors[v * 3];
+    initial[k * 3 + 1] = anchors[v * 3 + 1];
+    initial[k * 3 + 2] = anchors[v * 3 + 2];
+  }
+  // Shard tets: place each ghost relative to its single real vertex's anchor offset.
+  const { tets, family } = cage;
+  for (let t = 0; t < family.length; t++) {
+    if (family[t] !== TET_FAMILY.shard) continue;
+    const o = t * 4;
+    let anchorVertex = -1;
+    for (let c = 0; c < 4; c++) {
+      if (tets[o + c] < cage.voxelCount) { anchorVertex = tets[o + c]; break; }
+    }
+    if (anchorVertex < 0) continue;
+    const v = cage.vertexVoxel[anchorVertex];
+    if (v < 0 || v >= sim.voxelCount) continue;
+    const ox = initial[anchorVertex * 3] - cage.positions[anchorVertex * 3];
+    const oy = initial[anchorVertex * 3 + 1] - cage.positions[anchorVertex * 3 + 1];
+    const oz = initial[anchorVertex * 3 + 2] - cage.positions[anchorVertex * 3 + 2];
+    for (let c = 0; c < 4; c++) {
+      const k = tets[o + c];
+      if (k < cage.voxelCount) continue;
+      initial[k * 3] = cage.positions[k * 3] + ox;
+      initial[k * 3 + 1] = cage.positions[k * 3 + 1] + oy;
+      initial[k * 3 + 2] = cage.positions[k * 3 + 2] + oz;
+    }
+  }
+  return initial;
+}
+
 export function createNedoSoftLayer(options: CreateNedoSoftLayerOptions): NedoSoftLayer {
   const softCage = options.cage ?? buildNedoSoftCage(options.voxels, options.cageOptions);
+  const { cage } = softCage;
+  // Rest shape matches the current bone pose. Hyperelasticity is rotation
+  // invariant, so intra-bone tets stay stress-free while the animation moves.
+  const initialPositions = buildInitialPose(softCage, options.sim);
   const body = options.backend.addSoftBody({
-    positions: softCage.cage.positions,
-    tetrahedra: softCage.cage.tets,
+    positions: initialPositions,
+    initialPositions,
+    tetrahedra: cage.tets,
     pinnedVertices: softCage.pins,
     material: { ...DEFAULT_NEDO_FAT_MATERIAL, ...options.material },
+    selfContact: false,
+    renderExport: false,
+    fixInvertedRestTets: true,
   });
   return {
     cage: softCage.cage,

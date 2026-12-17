@@ -22,11 +22,19 @@ export interface NedoSoftMaterial {
 export interface NedoSoftBodyDescriptor {
   /** 静止顶点位置 3 * vertexCount（米） */
   positions: Float32Array;
+  /** 可选初始位置（默认 = positions）；用于从当前骨骼姿态零应力启动 */
+  initialPositions?: Float32Array;
   /** 四面体顶点索引 4 * tetCount */
   tetrahedra: Uint32Array;
   /** 钉扎顶点（必须是被四面体引用的真实顶点，不能是 ghost） */
   pinnedVertices?: Uint32Array;
   material?: NedoSoftMaterial;
+  /** 关闭单体内自接触（体素笼内部无需 self-contact，可省一半开销）。 */
+  selfContact?: boolean;
+  /** 跳过 Three/GPU 导出通道（只需要 readback 流时设为 false）。 */
+  renderExport?: boolean;
+  /** 修正静止时反面的四面体。 */
+  fixInvertedRestTets?: boolean;
 }
 
 export interface NedoBodyDiagnostics {

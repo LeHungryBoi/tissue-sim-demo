@@ -130,17 +130,11 @@ export function stepNedoSoftStage(ctx: NedoSoftStageContext): number {
     return 0;
   }
 
-  const layer = ensureLayer(sr, props, backend);
-  if (!layer) return 0;
-
   const sim: FatSimBuffers = sr.simBuffers;
   const started = nowMs();
 
-  // 1) Consume the snapshot submitted last frame. It is still aligned to the
-  //    previous `anchorAtSubmit`, before we overwrite it below.
-  const produced = writeNedoVoxelDisp(layer, sim);
-
-  // 2) Shared bone → muscle → fat anchor stage (identical to the XPBD JS path).
+  // 1) Shared bone → muscle → fat anchor stage (identical to the XPBD JS path).
+  //    Run it before layer creation so a new NeDO body starts in the current pose.
   computeFatAnchorStage(
     sim,
     props.voxels,
@@ -150,6 +144,17 @@ export function stepNedoSoftStage(ctx: NedoSoftStageContext): number {
     !simActive || !sim.hasPrevFrame,
     resolveFatSwingTuning(props.fatPhysics),
   );
+
+  const layer = ensureLayer(sr, props, backend);
+  if (!layer) {
+    sim.skinDisp.set(sim.muscleOffset);
+    sim.voxelWorldPos.set(sim.anchorWorldPos);
+    return 0;
+  }
+
+  // 2) Consume the snapshot submitted last frame. It is still aligned to the
+  //    previous `anchorAtSubmit`, before we overwrite it below.
+  const produced = writeNedoVoxelDisp(layer, sim);
   sim.hasPrevFrame = true;
   sim.stepCounter += 1;
 
@@ -190,14 +195,16 @@ export function stepNedoSoftStage(ctx: NedoSoftStageContext): number {
 
   const elapsed = nowMs() - started;
   sr.nedoLastStepMs = elapsed;
+  const maxDisp = Math.sqrt(maxDispSq);
 
   const diagnostics = backend.diagnostics();
-  props.onNedoFrame?.(
-    elapsed,
-    diagnostics
-      ? { nanDetected: diagnostics.nanDetected, maxSpeed: diagnostics.maxSpeed }
-      : undefined,
-  );
+  props.onNedoFrame?.(elapsed, {
+    nanDetected: diagnostics?.nanDetected ?? false,
+    maxSpeed: diagnostics?.maxSpeed ?? 0,
+    invertedTetCount: diagnostics?.invertedTetCount ?? 0,
+    readbackReady: produced,
+    maxDispM: maxDisp,
+  });
 
-  return produced ? Math.sqrt(maxDispSq) : PENDING_DISPLACEMENT;
+  return produced ? maxDisp : PENDING_DISPLACEMENT;
 }

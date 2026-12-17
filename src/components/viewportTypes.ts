@@ -87,7 +87,16 @@ export interface Viewport3DProps {
   /** Budget guard for the P1-5 step (snapshot for diagnostics). */
   nedoGuard?: NedoBudgetGuard | null;
   /** Report the measured NeDO step cost (ms) and any fresh diagnostics. */
-  onNedoFrame?: (frameMs: number, diagnostics?: { nanDetected?: boolean; maxSpeed?: number }) => void;
+  onNedoFrame?: (
+    frameMs: number,
+    diagnostics?: {
+      nanDetected?: boolean;
+      maxSpeed?: number;
+      invertedTetCount?: number;
+      readbackReady?: boolean;
+      maxDispM?: number;
+    },
+  ) => void;
   legacyBulge: number;
   poke: PokeSettings;
   selectedMuscleId: string;

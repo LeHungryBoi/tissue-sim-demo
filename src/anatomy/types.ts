@@ -300,6 +300,16 @@ export interface NedoUiStatus {
   createMs?: number;
   /** Rolling per-frame solver cost in ms once NeDO drives the skin. */
   avgFrameMs?: number;
+  /** Last NeDO stage cost in ms (throttled snapshot). */
+  lastStepMs?: number;
+  /** True once a NeDO position readback has been consumed. */
+  readbackReady?: boolean;
+  /** Last consumed NeDO displacement magnitude in meters. */
+  maxDispM?: number;
+  /** Latest async solver diagnostics (throttled). */
+  nanDetected?: boolean;
+  invertedTetCount?: number;
+  maxSpeed?: number;
 }
 
 export interface FatPhysicsSettings {
