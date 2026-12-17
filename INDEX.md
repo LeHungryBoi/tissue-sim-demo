@@ -148,7 +148,7 @@
 | `src/anatomy/bodyWeight.ts` | 169 | 🟢 合规 | 基于骨骼/肌肉/脂肪网格几何的真实体成分重量积分计算 |
 | `src/anatomy/skeleton.ts` | 423 | 🟢 合规 | 20 关节 / 19 骨骼生成，骨盆/胸廓/四肢比例尺度计算 |
 | `src/anatomy/osteologySdf.ts` | 692 | 🟢 合规 | 胸廓/骨盆/肩胛/膝关节骨科 SDF 代理与胸腹空腔排空 |
-| `src/anatomy/muscles.ts` | 603 | 🟡 临界 | 219 块肌肉定义、骨骼锚定、镜像对称与截面质心查找 |
+| `src/anatomy/muscles.ts` | 704 | 🟡 临界 | 219 块肌肉定义、骨骼锚定、镜像对称与截面质心查找；含四肢按肌肉量分段的方向性体积补偿（100% 肌肉时贴近皮肤轮廓） |
 | `src/anatomy/musclePresets.ts` | 30 | 🟢 合规 | 肌肉预设汇总入口与加载工具 |
 | `src/anatomy/musclePresetsUpper.ts` | 339 | 🟢 合规 | 上半身肌肉截面预设（胸大肌、背阔肌、斜方肌、三角肌等） |
 | `src/anatomy/musclePresetsLower.ts` | 349 | 🟢 合规 | 下半身肌肉截面预设（股四头肌、臀大肌、小腿三头肌等） |
@@ -274,7 +274,7 @@
   - `src/scene/nedoFatBackend.ts` (514 行)
   - `src/components/ControlDock.tsx` (504 行)
   - `src/scene/armatureGeometry.ts` (544 行)
-  - `src/anatomy/muscles.ts` (526 行)
+  - `src/anatomy/muscles.ts` (704 行)
   - `src/scene/viewportLayerSync.ts` (522 行)
   - `src/anatomy/simWasmMeshKernels.ts` (511 行)
   - `src/scene/viewportFrameStep.ts` (605 行)

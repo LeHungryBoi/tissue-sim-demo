@@ -104,7 +104,7 @@
 - **骨骼与骨科 SDF** (`skeleton.ts`, `osteologySdf.ts`)：
   - 定义 20 个关节与 19 根骨骼；生成胸廓、骨盆、肩胛骨、股骨髁与胫骨平台骨科 SDF；实现胸腹内脏空腔排空。
 - **肌肉系统与动力学** (`muscles.ts`, `muscleGeometry.ts`, `muscleSdf.ts`, `musclePhysics.ts`, `muscleDeformation.ts`, `muscleAxialParam.ts`, `musclePresets*.ts`)：
-  - 定义全身 219 块肌肉几何；基于双四元数（DQS）进行骨骼形变。`shoulderFlex.ts` 将目标肩外展/肘屈角映射为 deltoid、rotator cuff、biceps、triceps、serratus 与 trapezius 的显式 activation signal；CPU/WASM 肌肉求解使用逐肌肉 activation buffer，并将主动张力/肌腹膨起叠加到原有长度驱动变形。多点骨科滑移推斥防止肌肉穿透骨骼。背闊肌（lat / latLat）是特例：胸廓侧前三个站点跟随 thorax，末端止点跟随 humerus；CPU/WASM 以这四个真实附着/路径站点重建中心线，并用站点折线长度计算被动拉伸比，避免 DQS 平移混合凭空制造外拱。
+  - 定义全身 219 块肌肉几何；基于双四元数（DQS）进行骨骼形变。四肢（上臂、前臂、大腿、小腿、三角肌）在 `muscles.ts` 中按肌肉量做方向性体积补偿：10% 基线保持不变，随肌肉量升高主要扩展冠状面侧向宽度并选择性增加前侧/前臂深度，使 100% 脂肪 / 100% 肌肉时肌腹贴近皮肤轮廓（约 80% 径向填充、保留 10~20% 皮下脂肪间隙），不改变皮肤笼造型；0% / 10% 体型与皮肤逐顶点保持一致。`shoulderFlex.ts` 将目标肩外展/肘屈角映射为 deltoid、rotator cuff、biceps、triceps、serratus 与 trapezius 的显式 activation signal；CPU/WASM 肌肉求解使用逐肌肉 activation buffer，并将主动张力/肌腹膨起叠加到原有长度驱动变形。多点骨科滑移推斥防止肌肉穿透骨骼。背闊肌（lat / latLat）是特例：胸廓侧前三个站点跟随 thorax，末端止点跟随 humerus；CPU/WASM 以这四个真实附着/路径站点重建中心线，并用站点折线长度计算被动拉伸比，避免 DQS 平移混合凭空制造外拱。
   - 手动 forward scrub 会累积 slider 事件，并按最近一次播放的实际 solver timestep 重播，避免以 60 Hz 的较大步长取代高刷新率播放的小步长；反向或大幅跳帧时先清除物理历史，再从 phase 0 重播到目标。暂停停格只执行一次姿势刷新，不持续以 `running=false` 重跑 solver 清除惯性。
   - **重要限制**：目前 Shoulder Flex 仍是运动学目标姿态；activation 由动画相位指定，肌肉收缩尚未通过 moment arm / muscle force / joint torque 反向驱动骨骼。这是一条主动肌肉形变与被动拉伸检视管线，还不是用户要求的 muscle-driven rig。
 - **皮下筋膜系统** (`fascia.ts`, `fasciaTracts.ts`)：

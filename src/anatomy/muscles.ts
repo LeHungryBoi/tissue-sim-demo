@@ -169,6 +169,106 @@ const CORE_WAIST_IDS = new Set([
 ]);
 
 const DELTOID_IDS = new Set(['deltoid', 'deltoidAnt', 'deltoidPost']);
+
+const UNIT_LIMB_BULK = { front: 1.0, back: 1.0, width: 1.0 } as const;
+
+/**
+ * Directional muscle-belly fill for limb regions at elevated muscleMass.
+ * The Z-Anatomy templates are narrower in the coronal (side/lateral) plane than the
+ * skin cage, so at 100% fat / 100% muscle the limbs read as thin muscles inside a
+ * wide fat sleeve. These progress-blended scales grow the limb bellies toward
+ * ~80% of the skin-cage radius (10-20% residual fat gap) while keeping the 10%
+ * baseline and 0% slim regime untouched. Front/back depth is boosted more
+ * selectively (forearm, anterior thigh, anterior calf) because several posterior
+ * compartments already reach the cage at 100% muscle.
+ */
+function evalLimbBulkScale(
+  m: number,
+  region: string | undefined,
+  isDeltoid: boolean,
+  baseKey: string | undefined,
+): { front: number; back: number; width: number } {
+  if (baseKey && GAP_SENSITIVE_IDS.has(baseKey)) return UNIT_LIMB_BULK;
+  if (isDeltoid) {
+    const k = evalProgressBlend(m, [
+      [0.0, 1.0],
+      [0.10, 1.0],
+      [1.0, 1.30],
+      [1.5, 1.45],
+      [2.0, 1.58],
+    ]);
+    return { front: k, back: k, width: k };
+  }
+  if (region === 'arm') {
+    const depth = evalProgressBlend(m, [
+      [0.0, 1.0],
+      [0.10, 1.0],
+      [1.0, 1.03],
+      [1.5, 1.06],
+      [2.0, 1.08],
+    ]);
+    const width = evalProgressBlend(m, [
+      [0.0, 1.0],
+      [0.10, 1.0],
+      [1.0, 1.58],
+      [1.5, 1.72],
+      [2.0, 1.85],
+    ]);
+    return { front: depth, back: depth, width };
+  }
+  if (region === 'forearm') {
+    const depth = evalProgressBlend(m, [
+      [0.0, 1.0],
+      [0.10, 1.0],
+      [1.0, 1.38],
+      [1.5, 1.48],
+      [2.0, 1.55],
+    ]);
+    const width = evalProgressBlend(m, [
+      [0.0, 1.0],
+      [0.10, 1.0],
+      [1.0, 1.50],
+      [1.5, 1.68],
+      [2.0, 1.82],
+    ]);
+    return { front: depth, back: depth, width };
+  }
+  if (region === 'thigh') {
+    const front = evalProgressBlend(m, [
+      [0.0, 1.0],
+      [0.10, 1.0],
+      [1.0, 1.14],
+      [1.5, 1.22],
+      [2.0, 1.28],
+    ]);
+    const width = evalProgressBlend(m, [
+      [0.0, 1.0],
+      [0.10, 1.0],
+      [1.0, 1.58],
+      [1.5, 1.72],
+      [2.0, 1.85],
+    ]);
+    return { front, back: 1.0, width };
+  }
+  if (region === 'calf') {
+    const front = evalProgressBlend(m, [
+      [0.0, 1.0],
+      [0.10, 1.0],
+      [1.0, 1.08],
+      [1.5, 1.14],
+      [2.0, 1.18],
+    ]);
+    const width = evalProgressBlend(m, [
+      [0.0, 1.0],
+      [0.10, 1.0],
+      [1.0, 1.30],
+      [1.5, 1.42],
+      [2.0, 1.52],
+    ]);
+    return { front, back: 1.0, width };
+  }
+  return UNIT_LIMB_BULK;
+}
 const PUBIC_ANCHORED_LEG_IDS = new Set([
   'adductor',
   'adductorLong',
@@ -532,14 +632,15 @@ export function createDefaultMuscles(
         const r3Scale = isPec ? pecSpanScale : sideDotOutward > 0.35 ? innerCap : outerCap;
 
         const fbScale = isPec ? pecDepthScale : s;
+        const limbBulk = evalLimbBulkScale(m, mus.region, isDeltoid, baseKey);
         return {
           center: [cx, cy, cz] as Vec3,
           frontRef: [...st.frontRef] as Vec3,
           radii: [
-            st.radii[0] * fbScale,
-            st.radii[1] * fbScale,
-            st.radii[2] * r2Scale,
-            st.radii[3] * r3Scale,
+            st.radii[0] * fbScale * limbBulk.front,
+            st.radii[1] * fbScale * limbBulk.back,
+            st.radii[2] * r2Scale * limbBulk.width,
+            st.radii[3] * r3Scale * limbBulk.width,
           ] as [number, number, number, number],
         };
       }),
