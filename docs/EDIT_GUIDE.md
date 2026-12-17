@@ -37,6 +37,7 @@ header banner that repeats this routing.
 | Skin deformation per frame | `src/anatomy/skinDeformation.ts` | `skinMesh.ts` |
 | Skin SDF proxies | `src/anatomy/skinSdf.ts` | `meshSdf.ts` |
 | Animations (each animation has its own file) | `src/anatomy/animations/` (`index.ts` registry + `<name>.ts`) | `skeleton.ts` |
+| Arm swing / shoulder girdle kinematics (run, walk) | `src/anatomy/animations/armSolver.ts` | `skeleton.ts` |
 | Static extreme poses (`legsDown`, `armSweep`, `armUpBack`) | `src/anatomy/staticPoses.ts` | `animations/run.ts` |
 | Poke probe and fat physics defaults | `src/anatomy/pokeProbe.ts` | `softBody.ts` |
 | Surface Nets extraction | `src/anatomy/surfaceNets.ts` | `meshSdf.ts` |

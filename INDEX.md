@@ -30,9 +30,9 @@
 | **蒙皮 5 分区权重与体素绑定** | `src/anatomy/skinMeshVertexBindings.ts` | `src/anatomy/skinZoneRules.ts` | 躯干/双臂/双腿隔离绑定、48 轮扩散与 C0 软阈值 |
 | **真皮膜拉伸与脂肪耦合** | `src/anatomy/skinStretchCoupling.ts` | `src/anatomy/skinDeformation.ts` | 2 环活跃邻域 Gauss-Seidel PBD 约束与应变牵引 |
 | **自碰撞代理与臀沟贴合** | `src/anatomy/selfCollision.ts` | `src/anatomy/gluteThighContact.ts` | 胶囊体碰撞、脂肪凹陷与姿态驱动臀沟/大腿根内侧贴合开合 |
-| **动画注册与姿态序列（独立单文件）** | `src/anatomy/animations/` | `src/anatomy/index.ts` | 含 `shoulderFlex.ts`（GIF 参考肩臂动作与 activation map）、`static.ts`、`run.ts`、`walk.ts`、跳跃/踢腿动作及公共数学助手 |
+| **动画注册与姿态序列（独立单文件）** | `src/anatomy/animations/` | `src/anatomy/index.ts` | 含 `armSolver.ts`（胸廓坐标系肩带与矢状面手臂链求解）、`shoulderFlex.ts`（GIF 参考肩臂动作与 activation map）、`static.ts`、`run.ts`、`walk.ts`、跳跃/踢腿动作及公共数学助手 |
 | **静态姿势与手动肩臂 posing** | `src/anatomy/staticPoses.ts` | `src/components/ControlDockPoseCheck.tsx`, `src/components/ManualArmPoseControls.tsx` | 左右手臂独立侧举、前后伸与肘屈曲；肩胛／锁骨依照实际 3D 上臂抬升角更新 |
-| **肩臂动作参考 GIF** | `research/animations/arm/` | `research/animations/arm/README.md` | 原始逐帧全身动作与肩部裁切参考动画 |
+| **肩臂动作参考 GIF** | `research/animations/arm/`, `research/ImageReference/側面手臂合成數據/` | `research/animations/arm/README.md` | 原始逐帧全身/肩部裁切动作与侧面抬臂/屈臂（矢状面肘铰链）参考动画 |
 | **视口 3D 场景与光照材质** | `src/scene/viewportSceneSetup.ts` | `src/scene/index.ts` | Three.js WebGLRenderer、舞台、阴影与关节软骨材质 |
 | **视口零堆分配单帧步进** | `src/scene/viewportFrameStep.ts` | `src/scene/index.ts` | 帧率监控、步态/跳跃踢腿动画、肌肉发力、XPBD 求解与网格刷新 |
 | **NeDO 可选软体求解器与实时调参** | `src/scene/viewportNedoStep.ts`, `src/anatomy/nedoPhysics.ts` | `src/hooks/useNedoRuntime.ts`, `src/anatomy/fatTetCage.ts`, `src/scene/nedoFatBackend.ts`, `src/components/ControlDockPreview.tsx` | XPBD 默认；`solver=nedo` 且硬件 WebGPU 可用时，脂肪笼（同骨 tet + 锚点弹簧）离屏 GPU 推进，非阻塞回读并做骨骼旋转输运后写回 `skinDisp`；`NedoPhysicsSettings` 6 项参数经 `backend.setPhysics` 实时更新材质/弹簧（不重建），持久化于 `soma.nedoPhysics`；软件适配器禁用，trip 自动 fallback XPBD |
@@ -196,9 +196,10 @@
 | `src/anatomy/animations/shoulderFlex.ts` | 272 | 🟢 合规 | GIF 参考肩膀/手臂相位姿势、肌肉 activation recruitment 与轴向旋转提示 |
 | `src/anatomy/animations/types.ts` | ~45 | 🟢 合规 | 动画标识 `AnimationId`、元数据 `AnimationMeta` 与骨骼缓存接口 |
 | `src/anatomy/animations/mathHelpers.ts` | 529 | 🟡 临界 | 刚体矩阵、正交基底构建、脊柱/肩带及关节肢体解析辅助函数 |
+| `src/anatomy/animations/armSolver.ts` | 161 | 🟢 合规 | 共用肩带（锁骨/肩胛随胸廓俯仰偏航旋转）与矢状面手臂链求解器（肩屈/外展、上臂局部肘铰链、前沿提示无扭转） |
 | `src/anatomy/animations/static.ts` | ~25 | 🟢 合规 | 静态休止姿态（`static`，标准 A-pose，无步态运动） |
-| `src/anatomy/animations/run.ts` | ~195 | 🟢 合规 | 奔跑周期步态动画（`run`，含腾空浮空期、高抬膝驱动、深后折叠与屈肘摆臂） |
-| `src/anatomy/animations/walk.ts` | ~185 | 🟢 合规 | 行走周期步态动画（`walk`，含双支撑过渡与直立躯干自然摆臂） |
+| `src/anatomy/animations/run.ts` | 234 | 🟢 合规 | 奔跑周期步态动画（`run`，含腾空浮空期、高抬膝驱动、深后折叠与胸廓相对摆臂；后摆时肘伸直整臂成直线） |
+| `src/anatomy/animations/walk.ts` | 156 | 🟢 合规 | 行走周期步态动画（`walk`，含双支撑过渡与直立躯干自然摆臂，复用 `armSolver.ts`） |
 | `src/anatomy/animations/tripleSpinKick.ts` | ~130 | 🟢 合规 | 三段升空回旋高踢（右高踢→左回旋高踢→双腿张开回旋踢，`tripleSpinKick`） |
 | `src/anatomy/animations/aerialSplitJump.ts` | ~100 | 🟢 合规 | 离地腾空 180° 一字马劈叉跳跃（`aerialSplitJump`） |
 | `src/anatomy/animations/airSplitDescent.ts` | ~105 | 🟢 合规 | 空中 180° 劈叉起手并随下落逐渐并拢双腿（`airSplitDescent`） |

@@ -7,6 +7,11 @@
 import { add3, clamp, normalize3, scale3, sub3 } from '../math';
 import type { Vec3 } from '../types';
 import {
+  createTorsoOrientation,
+  solveArmChain,
+  solveShoulderGirdle,
+} from './armSolver';
+import {
   evaluateRestPose,
   finalizeBoneMatrices,
   rotateX,
@@ -70,33 +75,26 @@ export function evaluateWalkPose(
   outJoints.set('neckBase', transformTorso('neckBase', 0.90));
   outJoints.set('neckCut', transformTorso('neckCut', 0.70));
 
+  const torsoOrientation = createTorsoOrientation(torsoForwardPitch, thoraxYaw, 0);
+
   for (const side of ['L', 'R'] as const) {
-    const sign = side === 'L' ? 1 : -1;
     const pArm = side === 'L' ? phase + Math.PI : phase;
     const armForward = Math.cos(pArm);
+    const fwdPos = Math.max(0, armForward);
+    const fwdNeg = Math.max(0, -armForward);
 
-    const clavBase = transformTorso(`clavicle${side}`, 1.0);
-    const clavLift =
-      0.010 * Math.max(0, armForward) - 0.003 * Math.max(0, -armForward) + 0.004 * bounceY;
-    const clavProtract = 0.014 * armForward;
-    const clavRotZ = sign * (0.10 * Math.max(0, armForward) - 0.04 * Math.max(0, -armForward));
-    const relClav = sub3(clavBase, sternumTop);
-    const clavSteered = add3(sternumTop, rotateZ(relClav, clavRotZ));
-    const claviclePos: Vec3 = [
-      clavSteered[0],
-      clavSteered[1] + clavLift,
-      clavSteered[2] + clavProtract,
-    ];
-    outJoints.set(`clavicle${side}`, claviclePos);
-
-    const shRestTransformed = transformTorso(`shoulder${side}`, 1.0);
-    const relScap = rotateZ(sub3(shRestTransformed, clavBase), clavRotZ * 0.55);
-    const shoulderPos: Vec3 = [
-      claviclePos[0] + relScap[0],
-      claviclePos[1] + relScap[1] + 0.006 * Math.max(0, armForward),
-      claviclePos[2] + relScap[2] + 0.010 * armForward,
-    ];
-    outJoints.set(`shoulder${side}`, shoulderPos);
+    solveShoulderGirdle(outJoints, side, {
+      sternumTop,
+      clavicleRest: transformTorso(`clavicle${side}`, 1.0),
+      shoulderRest: transformTorso(`shoulder${side}`, 1.0),
+      torso: torsoOrientation,
+      elevateRad: 0.10 * fwdPos - 0.04 * fwdNeg,
+      liftM: 0.010 * fwdPos - 0.003 * fwdNeg + 0.004 * bounceY,
+      protractM: 0.014 * armForward,
+      scapulaFollow: 0.55,
+      shoulderGlideUpM: 0.006 * fwdPos,
+      shoulderGlideFwdM: 0.010 * armForward,
+    });
 
     const hipRel = sub3(restJointMap.get(`hip${side}`)!, pPelvis);
     let h = rotateY(hipRel, pelvisYaw);
@@ -142,37 +140,13 @@ export function evaluateWalkPose(
 
   const armFrontHints = new Map<string, Vec3>();
   const solveArm = (side: 'L' | 'R', pArm: number) => {
-    const shoulder = outJoints.get(`shoulder${side}`)!;
-    const sign = side === 'L' ? 1 : -1;
     const cArm = Math.cos(pArm);
-
-    const shoulderPitch = -(0.04 + 0.44 * cArm);
-    const elbowFlex = -(0.48 + 0.34 * cArm);
-    const inwardAngle = -sign * 0.05 * cArm;
-
-    let upperDir: Vec3 = [sign * 0.258, -0.966, 0];
-    upperDir = normalize3(
-      rotateY(rotateZ(rotateX(upperDir, shoulderPitch), inwardAngle), thoraxYaw),
-    );
-    const elbow = add3(shoulder, scale3(upperDir, cache.upperArmLen));
-
-    let foreDir: Vec3 = [sign * 0.14, -0.990, 0];
-    foreDir = normalize3(
-      rotateY(rotateZ(rotateX(foreDir, shoulderPitch + elbowFlex), inwardAngle * 1.4), thoraxYaw),
-    );
-    const wrist = add3(elbow, scale3(foreDir, cache.forearmLen));
-
-    armFrontHints.set(
-      `b_upperArm${side}`,
-      normalize3(rotateY(rotateX([0, 0, 1], shoulderPitch), thoraxYaw)),
-    );
-    armFrontHints.set(
-      `b_forearm${side}`,
-      normalize3(rotateY(rotateX([0, 0, 1], shoulderPitch + elbowFlex), thoraxYaw)),
-    );
-
-    outJoints.set(`elbow${side}`, elbow);
-    outJoints.set(`wristCut${side}`, wrist);
+    solveArmChain(cache, outJoints, armFrontHints, side, {
+      torso: torsoOrientation,
+      flexFwdRad: 0.04 + 0.44 * cArm,
+      abductRad: 0.22 - 0.05 * cArm,
+      elbowFlexRad: Math.max(0.08, 0.48 + 0.34 * cArm),
+    });
   };
 
   solveArm('L', phase + Math.PI);

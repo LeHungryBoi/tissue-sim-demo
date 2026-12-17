@@ -463,9 +463,9 @@ async function main() {
 
     if (opts.hideUi && opts.page === 'main') {
       await evalJs(`() => {
-          document.querySelectorAll('header, [aria-label="Anatomy editor controls"]').forEach(el => {
-            el.style.display = 'none';
-          });
+          document
+            .querySelectorAll('header, aside, [data-testid="bottom-control-bar"]')
+            .forEach(el => { el.style.display = 'none'; });
           return true;
         }`);
     }
@@ -492,14 +492,14 @@ async function main() {
         await captureStep(`-arm${deg}`, idx === 0 ? opts.settleMs : Math.min(opts.settleMs, 600));
       }
     } else if (opts.phases?.length && opts.page === 'main') {
+      // Paused scrub replays forward motion in fixed 120 Hz steps; run it at high
+      // speed so each requested phase lands deterministically inside the wait window.
       for (let idx = 0; idx < opts.phases.length; idx++) {
         const ph = opts.phases[idx];
-        if (idx > 0) {
-          await evalJs(
-            `() => window.__somaEditor.setParams({ phase: ${ph}, running: true, speed: ${opts.speed ?? 0} })`,
-          );
-        }
-        await captureStep(`-ph${ph.toFixed(2)}`, idx === 0 ? opts.settleMs : Math.min(opts.settleMs, 500));
+        await evalJs(
+          `() => window.__somaEditor.setParams({ phase: ${ph}, running: false, speed: 2.5 })`,
+        );
+        await captureStep(`-ph${ph.toFixed(2)}`, idx === 0 ? Math.max(opts.settleMs, 1400) : 1400);
       }
     } else {
       await captureStep('', opts.settleMs);

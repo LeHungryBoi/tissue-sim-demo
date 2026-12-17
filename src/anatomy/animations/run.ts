@@ -7,6 +7,11 @@
 import { add3, clamp, normalize3, scale3, sub3 } from '../math';
 import type { Vec3 } from '../types';
 import {
+  createTorsoOrientation,
+  solveArmChain,
+  solveShoulderGirdle,
+} from './armSolver';
+import {
   evalPeriodicCatmull,
   evaluateRestPose,
   finalizeBoneMatrices,
@@ -22,7 +27,7 @@ export const RUN_ANIMATION_META: AnimationMeta = {
   id: 'run',
   label: 'Run Cycle',
   description:
-    'Dynamic forward running gait with true airborne flight phase, deep heel tuck, and bent-arm drive',
+    'Dynamic forward running gait with true airborne flight phase, deep heel tuck, and arm drive (elbows extend on the backswing)',
   basePhaseSpeed: 9.8,
   ovalLocomotion: true,
   ovalSpeed: 0.38,
@@ -66,32 +71,34 @@ const PELVIS_BOUNCE_M_KEYS: readonly (readonly [number, number])[] = [
   [0.88, 0.030],
 ];
 
-// Arm drive indexed by contralateral leg phase uOpp in [0, 1): forward pump aligns with contralateral high knee (uOpp=0.78..0.86)
+// Arm drive indexed by contralateral leg phase uOpp in [0, 1): forward pump aligns with contralateral high knee (uOpp=0.78..0.86).
+// Angles are relative to the forward-leaning thorax frame. On the backswing (uOpp ~0.32) the elbow extends so the whole arm trails straight.
 const ARM_SHOULDER_DEG_KEYS: readonly (readonly [number, number])[] = [
-  [0.00, 24],
-  [0.15, -18],
-  [0.32, -56],
-  [0.50, -28],
-  [0.66, 16],
-  [0.82, 48],
-  [0.92, 38],
+  [0.00, 22],
+  [0.15, -10],
+  [0.32, -42],
+  [0.50, -18],
+  [0.66, 18],
+  [0.82, 52],
+  [0.92, 42],
 ];
 
 const ARM_ELBOW_DEG_KEYS: readonly (readonly [number, number])[] = [
-  [0.00, 102],
-  [0.15, 90],
-  [0.32, 82],
-  [0.50, 92],
-  [0.66, 108],
-  [0.82, 118],
-  [0.92, 110],
+  [0.00, 98],
+  [0.15, 48],
+  [0.32, 4],
+  [0.42, 12],
+  [0.50, 32],
+  [0.66, 78],
+  [0.82, 104],
+  [0.92, 102],
 ];
 
 /**
  * Evaluates a true athletic running stride as `phase` advances:
  * - Spring-mass stance absorption into propulsive rear extension and unmistakable airborne float
  * - Tight heel-to-glute swing tuck passing the stance knee, unfolding from high knee drive
- * - ~16 deg forward trunk lean, synchronized torso counter-twist, and bent-elbow (~82-118 deg) pumping.
+ * - ~16 deg forward trunk lean, synchronized torso counter-twist, and bent-arm pumping that straightens on the backswing.
  */
 export function evaluateRunPose(
   cache: RunRigCache,
@@ -141,35 +148,28 @@ export function evaluateRunPose(
   outJoints.set('neckBase', transformTorso('neckBase', 0.90));
   outJoints.set('neckCut', transformTorso('neckCut', 0.68));
 
+  const torsoOrientation = createTorsoOrientation(torsoForwardPitch, thoraxYaw, 0);
+
   for (const side of ['L', 'R'] as const) {
-    const sign = side === 'L' ? 1 : -1;
     // Left arm drives opposite Right leg (`uR`); Right arm drives opposite Left leg (`uL`)
     const uOpp = side === 'L' ? uR : uL;
     const shDeg = evalPeriodicCatmull(ARM_SHOULDER_DEG_KEYS, uOpp);
     const armFwd = clamp(shDeg / 50, -1.1, 1.0);
+    const fwdPos = Math.max(0, armFwd);
+    const fwdNeg = Math.max(0, -armFwd);
 
-    const clavBase = transformTorso(`clavicle${side}`, 1.0);
-    const clavLift =
-      0.017 * Math.max(0, armFwd) - 0.005 * Math.max(0, -armFwd) + 0.004 * bounceY;
-    const clavProtract = 0.024 * armFwd;
-    const clavRotZ = sign * (0.16 * Math.max(0, armFwd) - 0.07 * Math.max(0, -armFwd));
-    const relClav = sub3(clavBase, sternumTop);
-    const clavSteered = add3(sternumTop, rotateZ(relClav, clavRotZ));
-    const claviclePos: Vec3 = [
-      clavSteered[0],
-      clavSteered[1] + clavLift,
-      clavSteered[2] + clavProtract,
-    ];
-    outJoints.set(`clavicle${side}`, claviclePos);
-
-    const shRestTransformed = transformTorso(`shoulder${side}`, 1.0);
-    const relScap = rotateZ(sub3(shRestTransformed, clavBase), clavRotZ * 0.55);
-    const shoulderPos: Vec3 = [
-      claviclePos[0] + relScap[0],
-      claviclePos[1] + relScap[1] + 0.011 * Math.max(0, armFwd),
-      claviclePos[2] + relScap[2] + 0.018 * armFwd,
-    ];
-    outJoints.set(`shoulder${side}`, shoulderPos);
+    solveShoulderGirdle(outJoints, side, {
+      sternumTop,
+      clavicleRest: transformTorso(`clavicle${side}`, 1.0),
+      shoulderRest: transformTorso(`shoulder${side}`, 1.0),
+      torso: torsoOrientation,
+      elevateRad: 0.16 * fwdPos - 0.07 * fwdNeg,
+      liftM: 0.017 * fwdPos - 0.005 * fwdNeg + 0.004 * bounceY,
+      protractM: 0.024 * armFwd,
+      scapulaFollow: 0.55,
+      shoulderGlideUpM: 0.011 * fwdPos,
+      shoulderGlideFwdM: 0.018 * armFwd,
+    });
 
     const hipRel = sub3(restJointMap.get(`hip${side}`)!, pPelvis);
     let h = rotateX(hipRel, pelvisPitch);
@@ -212,40 +212,19 @@ export function evaluateRunPose(
 
   const armFrontHints = new Map<string, Vec3>();
   const solveArm = (side: 'L' | 'R', uOpp: number) => {
-    const shoulder = outJoints.get(`shoulder${side}`)!;
-    const sign = side === 'L' ? 1 : -1;
     const shDeg = evalPeriodicCatmull(ARM_SHOULDER_DEG_KEYS, uOpp);
     const elbDeg = evalPeriodicCatmull(ARM_ELBOW_DEG_KEYS, uOpp);
-
-    const shoulderPitch = -shDeg * DEG;
-    const elbowFlex = -elbDeg * DEG;
     const fwdNorm = clamp(shDeg / 50, -1.1, 1.0);
-    // Natural cross-chest inward swing on forward pump, tight near ribs on backswing
-    const inwardAngle = -sign * (0.14 * Math.max(0, fwdNorm) - 0.04 * Math.max(0, -fwdNorm));
+    // Tuck the arm slightly inward on the forward pump and let it clear the ribs on the backswing.
+    const abductRad =
+      0.24 - 0.12 * Math.max(0, fwdNorm) + 0.04 * Math.max(0, -fwdNorm);
 
-    let upperDir: Vec3 = [sign * 0.24, -0.971, 0];
-    upperDir = normalize3(
-      rotateY(rotateZ(rotateX(upperDir, shoulderPitch), inwardAngle), thoraxYaw),
-    );
-    const elbow = add3(shoulder, scale3(upperDir, cache.upperArmLen));
-
-    let foreDir: Vec3 = [sign * 0.12, -0.993, 0];
-    foreDir = normalize3(
-      rotateY(rotateZ(rotateX(foreDir, shoulderPitch + elbowFlex), inwardAngle * 1.5), thoraxYaw),
-    );
-    const wrist = add3(elbow, scale3(foreDir, cache.forearmLen));
-
-    armFrontHints.set(
-      `b_upperArm${side}`,
-      normalize3(rotateY(rotateX([0, 0, 1], shoulderPitch), thoraxYaw)),
-    );
-    armFrontHints.set(
-      `b_forearm${side}`,
-      normalize3(rotateY(rotateX([0, 0, 1], shoulderPitch + elbowFlex), thoraxYaw)),
-    );
-
-    outJoints.set(`elbow${side}`, elbow);
-    outJoints.set(`wristCut${side}`, wrist);
+    solveArmChain(cache, outJoints, armFrontHints, side, {
+      torso: torsoOrientation,
+      flexFwdRad: shDeg * DEG,
+      abductRad,
+      elbowFlexRad: Math.max(0, elbDeg) * DEG,
+    });
   };
 
   solveArm('L', uR);
