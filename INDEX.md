@@ -218,6 +218,7 @@
 | `README.md` | 项目介绍、在线演示地址与本地开发/构建命令 |
 | `docs/EDIT_GUIDE.md` | 开发者轻量任务导向编辑路由表（"我想要修改 X → 打开文件 Y"） |
 | `docs/simulation-api.md` | 引擎前端公共 API 契约文档（`src/anatomy` 与 `src/scene`） |
+| `docs/nedo-integration-plan.md` | NeDO（Neural Deformable Optimizer）能力拆解、模块级整合方案、性能预算与分阶段路线（调研文档，未落地代码） |
 | `research/anatomy/AGENT_WORKFLOW_GUIDE.md` | 解剖参考数据坐标系、查询脚本与高效工作流指南 |
 | `research/anatomy/EXTERNAL_BODY_REFERENCES.md` | 人体测量学数据与外部标准参考 |
 | `research/anatomy/README.md` | 解剖系统研发背景与 Z-Anatomy 资料整合说明 |
