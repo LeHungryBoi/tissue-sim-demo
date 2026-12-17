@@ -357,6 +357,26 @@ export interface FatPhysicsSettings {
   couplingCapDrop?: number;
 }
 
+/**
+ * User-tunable NeDO fat-cage solver parameters. These map 1:1 onto live-updatable
+ * NeDO fields (SoftBody material and anchor spring handles) and are applied without
+ * rebuilding the WebGPU World or the tet body.
+ */
+export interface NedoPhysicsSettings {
+  /** Adipose tet-cage Young's modulus in kPa (5 .. 30; default 20 kPa). */
+  stiffnessKPa: number;
+  /** Velocity damping rate in 1/s (0 .. 4; default 1.1). */
+  dampingRate: number;
+  /** Poisson's ratio (0.20 .. 0.46; default 0.44; higher = less compressible). */
+  poissonRatio: number;
+  /** Anchor spring angular frequency in rad/s (90 .. 240; default 120). */
+  tetherOmega: number;
+  /** Anchor spring damping ratio ζ (0 .. 0.4; default 0). */
+  tetherZeta: number;
+  /** Per-vertex readback displacement clamp in meters (0.02 .. 0.15; default 0.10). */
+  maxDisplacementM: number;
+}
+
 export interface PokeSettings {
   preset: PokePreset;
   /** Indentation depth/force in meters (0.02 .. 0.085) */

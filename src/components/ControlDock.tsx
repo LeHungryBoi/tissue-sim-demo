@@ -21,6 +21,7 @@ import type {
   FatSolverMode,
   LayerVisibility,
   MuscleDef,
+  NedoPhysicsSettings,
   NedoUiStatus,
   PokeSettings,
   RunSettings,
@@ -54,6 +55,9 @@ export interface ControlDockProps {
   onChangeFatSolver: (solver: FatSolverMode) => void;
   nedoStatus: NedoUiStatus;
   onRetryNedo: () => void;
+  nedoPhysics: NedoPhysicsSettings;
+  onUpdateNedoPhysics: (patch: Partial<NedoPhysicsSettings>) => void;
+  onResetNedoPhysics: () => void;
   legacyBulge: number;
   onChangeLegacyBulge: (value: number) => void;
   poke: PokeSettings;

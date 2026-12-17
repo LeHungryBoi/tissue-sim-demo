@@ -16,6 +16,7 @@ import type {
   FatVoxel,
   LayerVisibility,
   MuscleDef,
+  NedoPhysicsSettings,
   NedoUiStatus,
   PokeSettings,
   RunSettings,
@@ -92,6 +93,8 @@ export interface Viewport3DProps {
   nedoStatus?: NedoUiStatus;
   /** Live NeDO WebGPU backend, null while off/starting/fallback. */
   nedoBackend?: NedoFatBackend | null;
+  /** Live-tunable NeDO fat-cage material/anchor-spring parameters (defaults when omitted). */
+  nedoPhysics?: NedoPhysicsSettings;
   /** Per-frame telemetry sink for the NeDO stage. */
   onNedoFrame?: (metrics: NedoFrameTelemetry) => void;
   legacyBulge: number;

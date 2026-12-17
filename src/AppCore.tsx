@@ -44,9 +44,11 @@ export default function AppCore({ Viewport }: { Viewport: ViewportComponent }) {
       skinBranches: s.skinBranches,
       solver: s.fatSolver,
       nedo: nedo.status,
+      nedoPhysics: s.nedoPhysics,
     },
     handlers: {
       onSetSolver: s.setFatSolver,
+      onUpdateNedoPhysics: s.handleUpdateNedoPhysics,
       onChangeBodyFat: s.handleChangeBodyFat,
       onChangeFatRounding: s.handleChangeFatRounding,
       onChangeMuscleMass: s.handleChangeMuscleMass,
@@ -128,6 +130,7 @@ export default function AppCore({ Viewport }: { Viewport: ViewportComponent }) {
         fatSolver={s.fatSolver}
         nedoStatus={nedo.status}
         nedoBackend={nedo.backend}
+        nedoPhysics={s.nedoPhysics}
         onNedoFrame={nedo.reportFrame}
         legacyBulge={s.legacyBulge}
         poke={s.poke}
@@ -167,6 +170,9 @@ export default function AppCore({ Viewport }: { Viewport: ViewportComponent }) {
         onChangeFatSolver={s.setFatSolver}
         nedoStatus={nedo.status}
         onRetryNedo={nedo.retry}
+        nedoPhysics={s.nedoPhysics}
+        onUpdateNedoPhysics={s.handleUpdateNedoPhysics}
+        onResetNedoPhysics={s.handleResetNedoPhysics}
         legacyBulge={s.legacyBulge}
         onChangeLegacyBulge={s.setLegacyBulge}
         poke={s.poke}

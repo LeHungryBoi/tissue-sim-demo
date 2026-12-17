@@ -7,6 +7,12 @@
  */
 import type { BodyReadbackStream, SoftBody, SpringHandle, World } from 'nedo-web-sim';
 import type { FatTetCage } from '../anatomy/fatTetCage';
+import {
+  DEFAULT_NEDO_PHYSICS,
+  normalizeNedoPhysics,
+  type NedoPhysicsField,
+} from '../anatomy/nedoPhysics';
+import type { NedoPhysicsSettings } from '../anatomy/types';
 import type { NedoCoreModule } from './nedoLoader';
 import {
   NedoFatMonitor,
@@ -61,6 +67,8 @@ export interface NedoFatBackendInfo {
   solverIterations: number;
   createMs: number;
   rebuildCount: number;
+  /** Effective live-tunable material/spring parameters currently applied to the body. */
+  physics: NedoPhysicsSettings;
 }
 
 const EMPTY_DISPLACEMENT = new Float32Array(0);
@@ -71,17 +79,59 @@ const DEFAULTS = {
   maxSubsteps: 3,
   solverIterations: 4,
   density: 1000,
-  youngModulus: 20_000,
-  poissonRatio: 0.44,
-  dampingRate: 1.1,
   strainDamping: 0.002,
-  springOmega: 120,
-  springZeta: 0,
   springAccelLimit: 1200,
-  maxDisplacementM: 0.1,
   maxSpeedLimit: 60,
   diagnosticsIntervalMs: 1000,
 };
+
+const PHYSICS_FIELDS: NedoPhysicsField[] = [
+  'stiffnessKPa',
+  'dampingRate',
+  'poissonRatio',
+  'tetherOmega',
+  'tetherZeta',
+  'maxDisplacementM',
+];
+
+function samePhysics(a: NedoPhysicsSettings, b: NedoPhysicsSettings): boolean {
+  for (const field of PHYSICS_FIELDS) {
+    if (a[field] !== b[field]) return false;
+  }
+  return true;
+}
+
+/** Seeds live physics from constructor options; explicit dev overrides stay locked against UI updates. */
+function seedPhysics(options: NedoFatBackendOptions): {
+  physics: NedoPhysicsSettings;
+  locked: Record<NedoPhysicsField, boolean>;
+} {
+  const locked = {
+    stiffnessKPa: options.youngModulus !== undefined,
+    dampingRate: options.dampingRate !== undefined,
+    poissonRatio: options.poissonRatio !== undefined,
+    tetherOmega: options.springOmega !== undefined,
+    tetherZeta: options.springZeta !== undefined,
+    maxDisplacementM: options.maxDisplacementM !== undefined,
+  };
+  const raw: NedoPhysicsSettings = {
+    stiffnessKPa:
+      options.youngModulus !== undefined
+        ? options.youngModulus / 1000
+        : DEFAULT_NEDO_PHYSICS.stiffnessKPa,
+    dampingRate: options.dampingRate ?? DEFAULT_NEDO_PHYSICS.dampingRate,
+    poissonRatio: options.poissonRatio ?? DEFAULT_NEDO_PHYSICS.poissonRatio,
+    tetherOmega: options.springOmega ?? DEFAULT_NEDO_PHYSICS.tetherOmega,
+    tetherZeta: options.springZeta ?? DEFAULT_NEDO_PHYSICS.tetherZeta,
+    maxDisplacementM: options.maxDisplacementM ?? DEFAULT_NEDO_PHYSICS.maxDisplacementM,
+  };
+  // Clamp UI-derived defaults, but keep explicit dev overrides verbatim for verification.
+  const clamped = normalizeNedoPhysics(raw);
+  for (const field of PHYSICS_FIELDS) {
+    if (locked[field]) clamped[field] = raw[field];
+  }
+  return { physics: clamped, locked };
+}
 
 export class NedoFatBackend {
   readonly device: GPUDevice;
@@ -93,6 +143,9 @@ export class NedoFatBackend {
   private readonly options: NedoFatBackendOptions;
   private readonly world: World;
   private readonly monitor: NedoFatMonitor;
+
+  private physics: NedoPhysicsSettings;
+  private readonly lockedPhysics: Record<NedoPhysicsField, boolean>;
 
   private cage: FatTetCage | null = null;
   private body: SoftBody | null = null;
@@ -123,6 +176,9 @@ export class NedoFatBackend {
     this.fixedDt = world.fixedDt;
     this.solverIterations = options.solverIterations ?? DEFAULTS.solverIterations;
     this.createMs = createMs;
+    const seeded = seedPhysics(options);
+    this.physics = seeded.physics;
+    this.lockedPhysics = seeded.locked;
     this.monitor = new NedoFatMonitor(world, device, {
       diagnosticsIntervalMs: options.diagnosticsIntervalMs ?? DEFAULTS.diagnosticsIntervalMs,
       maxSpeedLimit: options.maxSpeedLimit ?? DEFAULTS.maxSpeedLimit,
@@ -213,7 +269,67 @@ export class NedoFatBackend {
       solverIterations: this.solverIterations,
       createMs: this.createMs,
       rebuildCount: this.rebuildCount,
+      physics: { ...this.physics },
     };
+  }
+
+  getPhysics(): NedoPhysicsSettings {
+    return { ...this.physics };
+  }
+
+  /**
+   * Applies user tuning live: material fields go straight to `SoftBody.setMaterial` (NeDO
+   * re-uploads tet material buffers on the next step) and spring fields are re-scaled per
+   * vertex via `SpringHandle` setters. Never rebuilds the World or the tet body.
+   */
+  setPhysics(next: NedoPhysicsSettings): void {
+    if (this.disposed) return;
+    const normalized = normalizeNedoPhysics(next);
+    for (const field of PHYSICS_FIELDS) {
+      if (this.lockedPhysics[field]) normalized[field] = this.physics[field];
+    }
+    if (samePhysics(normalized, this.physics)) return;
+    const prev = this.physics;
+    this.physics = normalized;
+    if (this.body) {
+      const patch: {
+        youngModulus?: number;
+        poissonRatio?: number;
+        dampingRate?: number;
+      } = {};
+      if (normalized.stiffnessKPa !== prev.stiffnessKPa) {
+        patch.youngModulus = normalized.stiffnessKPa * 1000;
+      }
+      if (normalized.poissonRatio !== prev.poissonRatio) {
+        patch.poissonRatio = normalized.poissonRatio;
+      }
+      if (normalized.dampingRate !== prev.dampingRate) {
+        patch.dampingRate = normalized.dampingRate;
+      }
+      if (Object.keys(patch).length > 0) this.body.setMaterial(patch);
+    }
+    if (
+      this.springHandles.length > 0 &&
+      (normalized.tetherOmega !== prev.tetherOmega || normalized.tetherZeta !== prev.tetherZeta)
+    ) {
+      this.applySpringTuning(this.springHandles, this.springVertices);
+    }
+  }
+
+  private applySpringTuning(handles: SpringHandle[], vertices: Uint32Array | number[]): void {
+    const cage = this.cage;
+    if (!cage || handles.length === 0) return;
+    const density = this.options.density ?? DEFAULTS.density;
+    const omega = this.physics.tetherOmega;
+    const zeta = this.physics.tetherZeta;
+    const accelLimit = this.options.springAccelLimit ?? DEFAULTS.springAccelLimit;
+    for (let i = 0; i < handles.length; i++) {
+      const mass = Math.max(1e-5, cage.vertexVolumes[vertices[i]] * density);
+      const handle = handles[i];
+      handle.setStiffness(mass * omega * omega);
+      handle.setDamping(2 * zeta * mass * omega);
+      handle.setMaxForce(mass * accelLimit);
+    }
   }
 
   /** Builds or rebuilds the soft body for `cage`, resting it at the supplied current anchors. */
@@ -230,14 +346,15 @@ export class NedoFatBackend {
     this.awaitingSnapshot = false;
 
     const density = this.options.density ?? DEFAULTS.density;
+    const physics = this.physics;
     const material = {
       density,
-      youngModulus: this.options.youngModulus ?? DEFAULTS.youngModulus,
-      poissonRatio: this.options.poissonRatio ?? DEFAULTS.poissonRatio,
+      youngModulus: physics.stiffnessKPa * 1000,
+      poissonRatio: physics.poissonRatio,
       friction: 0.5,
       clothFriction: 0.5,
       lameShift: true,
-      dampingRate: this.options.dampingRate ?? DEFAULTS.dampingRate,
+      dampingRate: physics.dampingRate,
       strainDamping: this.options.strainDamping ?? DEFAULTS.strainDamping,
     };
 
@@ -274,8 +391,8 @@ export class NedoFatBackend {
     this.pinTargets = new Float32Array(cage.pinVertices.length * 3);
 
     // Soft anchor springs tether unpinned vertices to the moving skeleton-muscle-fat frame.
-    const omega = this.options.springOmega ?? DEFAULTS.springOmega;
-    const zeta = this.options.springZeta ?? DEFAULTS.springZeta;
+    const omega = physics.tetherOmega;
+    const zeta = physics.tetherZeta;
     const accelLimit = this.options.springAccelLimit ?? DEFAULTS.springAccelLimit;
     const pinned = new Uint8Array(M);
     for (let i = 0; i < cage.pinVertices.length; i++) pinned[cage.pinVertices[i]] = 1;
@@ -360,7 +477,7 @@ export class NedoFatBackend {
     if (this.awaitingSnapshot) {
       if (this.stream.consumeLatest(snapshot.readbackPositions)) {
         appliedReadback = snapshot.applyReadback(
-          this.options.maxDisplacementM ?? DEFAULTS.maxDisplacementM,
+          this.physics.maxDisplacementM,
           boneSkinMatrices,
         );
         if (!appliedReadback) {

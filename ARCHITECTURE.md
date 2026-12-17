@@ -63,14 +63,14 @@
 
 ### 1. 应用外壳与状态层 (`src/AppCore.tsx`, `src/hooks/`)
 - `AppCore.tsx`：纯 UI 组合壳，组装编辑器核心工作流，串联 `useAnatomyEditorState`、`useGlobalEditorHotkeys` 与视口及控制坞。
-- `useAnatomyEditorState.ts`：编辑器状态中枢，负责比例平滑插值参数、分支拓扑、体型预设原子切换与防抖异步重建、静态姿势检查（`staticPose`）及组织稳定步进触发。
+- `useAnatomyEditorState.ts`：编辑器状态中枢，负责比例平滑插值参数、分支拓扑、体型预设原子切换与防抖异步重建、静态姿势检查（`staticPose`）及组织稳定步进触发；同时持有 NeDO 实时调参状态 `nedoPhysics`（默认 `DEFAULT_NEDO_PHYSICS`，更新/读取经 `normalizeNedoPhysics` 截断，持久化到 `localStorage['soma.nedoPhysics']`，`Reset All` 一并恢复默认）。
 - `useEditorTestBridge.ts` / `useVisualTestBridge.ts`：将状态与相机挂载至 `window.__somaEditor` / `window.__somaVisual`，提供给 CLI 工具和自动化脚本进行零刷新控制。
 - `useNedoRuntime.ts`：持有 NeDO 求解器生命周期（`off / starting / active / fallback`）。按 `fatSolver === 'nedo'` 与硬件能力门控懒加载 `nedo-web-sim`、创建/销毁离屏 WebGPU backend，产出 `NedoUiStatus`（含 `adapterLabel / precision / createMs / avgFrameMs / readbackReady / maxDispM / cageVertices / cageTets / maxSpeed / invertedTetCount / lastError`）。trip 或创建失败只把状态切到 `fallback`、释放 backend 并让 XPBD 接管，不改写用户选择；`retry()` 重新尝试创建。
 
 ### 2. 薄 UI 组件层 (`src/components/`)
 - 左右双侧可折叠控制面板 (`ControlDock.tsx`)：左侧固定承载全局体型、显示图层与相机控制；右侧承载肩膀 GIF 肌肉激活图，以及 8 个独立工具分区。工具分区标题负责切换编辑模式，独立箭头负责展开/收起，不会因当前显示模式而卸载其他控制。左右侧栏可分别折叠，H 快捷键仍可统一显隐两侧；各自只有一个纵向滚动容器，activation 列表维持固定解剖顺序且不嵌套滚动，避免动画刷新时的列表跳位与滚轮边界卡滞。
   - `ControlBottomBar.tsx`：底部常驻工作模式切换与动画控制，集中提供播放/暂停、动画选择、速度、相位、poke 和重置；不随侧栏滚动或折叠。
-  - `ControlDockPreview.tsx`：脂肪组织物理求解器控制；动画播放与相位定位已移至底部常驻栏，全局体成分参数留在左侧 Universal Controls。
+  - `ControlDockPreview.tsx`：脂肪组织物理求解器控制；XPBD 模式下显示 Softness/Damping/Tissue Coupling/Fascia 四项滑杆，NeDO 模式下显示 6 项实时 GPU 调参（Stiffness/Damping/Poisson ν/Tether Strength/Tether Damping/Max Disp，带 tooltip、改动高亮、双击复位与 `Reset NeDO` 按钮，`data-testid="nedo-physics-controls"`）；动画播放与相位定位已移至底部常驻栏，全局体成分参数留在左侧 Universal Controls。
   - `ControlDockSolver.tsx`：组织求解器显式切换（XPBD / Legacy / NeDO）、WebGPU 硬件能力门控与不支持原因、NeDO 实时状态（active/readback live、精度、适配器、笼顶点/tets、CPU ms、最大位移、子步、最大速度、inverted tets）以及 fallback 横幅（`Retry NeDO` / `Switch to XPBD`，软件适配器无 Retry）。`solver` 持久化在 `localStorage['soma.fatSolver']`。
   - `ControlDockSwing.tsx`：脂肪晃动强度热力图（`Swing (mm)` / `Cap Pressure (%)`）与 16 项实时物理调参（4×4 分组）、一键手感预设及悬停/聚焦方向说明浮窗。
   - `ControlDockPoseCheck.tsx`：静态极值姿势检查、组织稳定步进与多图层显隐；`ManualArmPoseControls.tsx` 提供左右手臂独立侧举、前后伸與肘屈曲滑杆。
@@ -89,15 +89,16 @@
 - **骨架与骨科几何** (`armatureGeometry.ts`, `osteologyBuilders.ts`, `syncArmatureRuntime.ts`)：生成包含股骨内外侧髁、胫骨平台/隆突/粗隆、盾形髌骨、半透明软骨帽与 C 形半月板的完整解剖级骨架网格。
 - **图层生命周期同步** (`viewportLayerSync.ts`)：在解剖结构变更时按需重建外皮、肌肉、筋膜、脂肪体素与手柄图层。
 - **NeDO 可选求解器接入点** (`nedoCapability.ts`, `nedoLoader.ts`)：`probeNedoCapability()` 只请求 `GPUAdapter`（不创建设备）并缓存 `{ supported, reason, adapterLabel, vendor, architecture, isSoftwareAdapter, shaderF16, limits }`，SwiftShader / llvmpipe / fallback 适配器判为 `software-adapter` 并禁用；`loadNedoCore()` 通过动态 `import()` 拉取 `nedo-web-sim`（含权重 chunk），不进入首屏 chunk。XPBD 仍是默认求解器；只有 `solver === 'nedo' && supported && backend 存活且未 trip` 时 NeDO 才接管脂肪求解，否则帧循环走 XPBD（包括 `starting` / `fallback`）。
-- **NeDO WebGPU 后端** (`nedoFatBackend.ts`, `nedoFatSnapshot.ts`, `nedoFatMonitor.ts`)：后端创建离屏 `World`（零重力、固定子步 1/180、最多 3 子步、4 次迭代、仅预热 `tet` 管线、`precision: auto`）、`SoftBody`、逐顶点锚点弹簧与 `ringSize=3` 非阻塞回读流；`configureBody` 在体素/骨骼/动画/姿势重置时以当前姿势锚点重建体（不重建 World/Device），`releaseBody` 移除旧体（World 自动清理其弹簧）。回读快照在提交时记录锚点与骨骼旋转，消费时按 `R_cur · R_submitᵀ` 将位移输运到当前骨骼坐标系并按 0.1 m 截断；任意时刻最多一个在途回读，不会重复应用或丢帧。`NedoFatMonitor` 监听 NaN / deviceLost / contactOverflow 并节流读取诊断，在 NaN、速度（默认 60 m/s）或 inverted tets 超过 `max(16, 1.5% × tets)` 时一次性触发 trip，由 `useNedoRuntime` 切到 fallback 并销毁 backend。
-- **NeDO 视口步进** (`viewportNedoStep.ts`)：每帧按「共享 `computeFatAnchorStage` → 笼/体按需构建 → `backend.step`（消费回读 → 更新 pins/springs → `world.advance` → 调度新回读）→ `applyFatCageDisplacement`」执行；笼顶点位移经三线性权重写入 `voxelDisp/skinDisp/voxelWorldPos`，皮肤仍由 CPU `deformSkinMesh` 消费 `skinDisp`（DQS + 肌肉膨起 + 膜拉伸 + 皮肤折痕/臀沟自碰撞），不新增 GPU 蒙皮。静止/暂停姿势在首帧回读落地且位移收敛后停止请求渲染；手动 scrub 结束后仍等待 NeDO 回读与笼稳定。NeDO 模式当前不消费 `activePoke`、`fatPhysics` 晃动参数与皮肤→脂肪应变牵引（这些仍为 XPBD/Legacy 专属）。
+- **NeDO WebGPU 后端** (`nedoFatBackend.ts`, `nedoFatSnapshot.ts`, `nedoFatMonitor.ts`)：后端创建离屏 `World`（零重力、固定子步 1/180、最多 3 子步、4 次迭代、仅预热 `tet` 管线、`precision: auto`）、`SoftBody`、逐顶点锚点弹簧与 `ringSize=3` 非阻塞回读流；`configureBody` 在体素/骨骼/动画/姿势重置时以当前姿势锚点重建体（不重建 World/Device）并读取当前 `physics` 设定材质与弹簧，`releaseBody` 移除旧体（World 自动清理其弹簧）。`setPhysics(settings)` 实时更新：材料经 `SoftBody.setMaterial`（下一步上传材质缓冲），锚点弹簧经 `SpringHandle.setStiffness/setDamping/setMaxForce` 按 `m = vertexVolume × density` 重算（`stiffness = m·ω²`, `damping = 2ζmω`, `maxForce = m·accelLimit`），`maxDisplacementM` 在下一次回读截断时读取；不重建 World/体，显式 `__nedoOverrides` 物理字段保持锁定。回读快照在提交时记录锚点与骨骼旋转，消费时按 `R_cur · R_submitᵀ` 将位移输运到当前骨骼坐标系并按当前 `maxDisplacementM` 截断；任意时刻最多一个在途回读，不会重复应用或丢帧。`NedoFatMonitor` 监听 NaN / deviceLost / contactOverflow 并节流读取诊断，在 NaN、速度（默认 60 m/s）或 inverted tets 超过 `max(16, 1.5% × tets)` 时一次性触发 trip，由 `useNedoRuntime` 切到 fallback 并销毁 backend。
+- **NeDO 视口步进** (`viewportNedoStep.ts`)：每帧按「`resolveNedoPhysics(props.nedoPhysics)` → `backend.setPhysics`（无变化 no-op）→ 共享 `computeFatAnchorStage` → 笼/体按需构建 → `backend.step`（消费回读 → 更新 pins/springs → `world.advance` → 调度新回读）→ `applyFatCageDisplacement`」执行；笼顶点位移经三线性权重写入 `voxelDisp/skinDisp/voxelWorldPos`，皮肤仍由 CPU `deformSkinMesh` 消费 `skinDisp`（DQS + 肌肉膨起 + 膜拉伸 + 皮肤折痕/臀沟自碰撞），不新增 GPU 蒙皮。静止/暂停姿势在首帧回读落地且位移收敛后停止请求渲染；`nedoPhysics` 变化时 `useViewportSyncEffects` 唤醒一帧以应用新参数；手动 scrub 结束后仍等待 NeDO 回读与笼稳定。NeDO 模式使用独立 `nedoPhysics` 面板，不消费 XPBD `fatPhysics`、`activePoke` 与皮肤→脂肪应变牵引（这些仍为 XPBD/Legacy 专属）。
 
 ### 4. 纯领域与物理计算引擎 (`src/anatomy/`)
 纯计算模块，无任何 DOM 或 React 依赖，公共 API 均汇集于 `src/anatomy/index.ts`：
 - **核心装配与数学工具** (`math.ts`, `anatomyBuilder.ts`, `bindPose.ts`, `types.ts`)：
   - `evalProgressBlend`：C1 连续分段平滑插值曲线，支持骨骼尺度、肌肉体量与脂肪堆积在 `0% -> 10% -> 100% -> 150% -> 200%` 间的自然过度。
   - `buildProportionalAnatomy` / `buildAnatomySnapshot`：生成解剖结构并统一转换至 45° 上肢 / ~19° 下肢 A-pose 规范绑定姿势（确保左右大腿与双侧臀部在静态编辑时保持独立分瓣、绝不粘连），一次性生成骨架、肌肉、生成式外皮流形、脂肪体素与筋膜鞘。
-- **NeDO 脂肪四面体笼与耦合** (`fatTetCage.ts`, `fatCageCoupling.ts`)：
+- **NeDO 脂肪四面体笼与耦合** (`fatTetCage.ts`, `fatCageCoupling.ts`, `nedoPhysics.ts`)：
+  - `nedoPhysics.ts` 是 NeDO 实时调参的唯一来源：`NedoPhysicsSettings` 字段、`DEFAULT_NEDO_PHYSICS`、`NEDO_PHYSICS_RANGES`（真机标定的安全范围）与 `normalizeNedoPhysics/resolveNedoPhysics`；`stiffnessKPa` 映射 `youngModulus = kPa×1000`，其余字段与 NeDO 材质/弹簧参数同名或由 `tetherOmega/tetherZeta` 换算。
   - `buildFatTetCage` 将脂肪体素归并到粗格（默认 `voxels > 4200 ? stride 2 : stride 1`），逐格贪心四面体化；tet 仅连接同一主导骨骼的格点，骨骼运动对每个 tet 均为刚体变换（不折叠/翻转），并自动剔除未引用格点（NeDO 要求 `unreferenced = 0`）。体素通过 8 角三线性归一化权重映射到笼位移，缺失笼角的体素回退到优先同主导骨骼的最近笼顶点。
   - `computeFatCageAnchors` 用主导骨骼矩阵刚体变换 bind 格子位置生成当前锚点；`applyFatCageDisplacement` 将笼位移混合写回 `FatSimBuffers.voxelDisp/skinDisp/voxelWorldPos`。`computeFatAnchorStage` 从 XPBD Stage 1 提取，供两条求解路径共用同一套骨-肌-脂锚点（NeDO 只取 `anchorWorldPos` 与 `muscleOffset`）。
 - **骨骼与骨科 SDF** (`skeleton.ts`, `osteologySdf.ts`)：
@@ -199,6 +200,15 @@
 
 5. **物理体成分漂移隔离网 (`tests/fixtures/body-weight-reference.json`, `src/anatomy/anatomy.invariants.test.ts`)**
    - 执行 `npm test`：包含各体型网格点体成分（骨骼/肌肉/脂肪）质量积分校验逻辑；当前按用户要求使用 `test.skip` 禁用体重漂移校验以便自由雕琢体型预设。
+
+6. **常驻浏览器会话桥 (`tools/live-page.mjs`)**
+   - 保持单个 Chrome/Edge 窗口常驻（默认 headed 本机 Chrome 硬件 WebGPU/WebGL；`--headless` 为无头 SwiftShader），在 `127.0.0.1:9333` 暴露命令通道，避免每次检查都重新启动/关闭浏览器：
+     `goto <url>`、`params k=v,k=v`（经 `__somaEditor/__somaVisual.setParams` 原地改参不刷新）、`eval <js>`、`shot <path> [--hide-ui]`、`wait --fn/--selector/ms`、`resize`、`reload`、`errors`/`clear`、`status`/`stop`。
+   - 通过 `node tools/live-page.mjs __serve --url ...` 以后台命令启动（agent Shell 结束时会清理普通子进程）；Vite HMR 会直接刷新同一页面。`SOMA_LIVE_PAGE` 可覆盖默认端口地址。
+
+7. **皮肤拓扑评估实验台 (`tools/skin-topology/`)**
+   - 独立离线工具，不改生产管线：`meshTopology.mjs` / `analyzeRef.mjs`（参考 GLB 与当前 Surface Nets 皮肤拓扑指标）、`dumpCurrentSkin.ts`、`remeshSpike.mjs`（各向同性三角重网格原型）、`templateWarpSpike.mjs`（参考拓扑模板 ICP 变形原型）、`closestPointMesh.mjs`、`viewer.html` + `captureWire.mjs`（离线线框查看/截图）。
+   - 评估结论、候选对比与混合路线建议见 `docs/skin-topology-plan.md`。
 
 ---
 

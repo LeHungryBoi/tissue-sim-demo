@@ -231,4 +231,13 @@ export function useViewportSyncEffects(
     props.nedoStatus?.lastError,
     props.nedoStatus?.supported,
   ]);
+
+  useEffect(() => {
+    const sr = sceneRefs.current;
+    if (!sr) return;
+    // NeDO physics tuning applies live on the next step (and wakes a settled static pose so
+    // the changed stiffness/damping/tether can be observed without pressing play).
+    if (props.fatSolver === 'nedo' && props.nedoBackend) sr.tissueSettling = true;
+    sr.requestRender();
+  }, [props.nedoPhysics, props.fatSolver]);
 }

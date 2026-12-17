@@ -8,6 +8,7 @@ import {
   type EditMode,
   type FatSolverMode,
   type LayerVisibility,
+  type NedoPhysicsSettings,
   type NedoUiStatus,
   type RunSettings,
   type SkinBranch,
@@ -202,6 +203,7 @@ export interface EditorBridgeApi {
     skinWireframe?: boolean;
     skinOpacity?: number;
     solver?: FatSolverMode;
+    nedoPhysics?: Partial<NedoPhysicsSettings>;
     layers?: Partial<LayerVisibility>;
     camera?: CameraPreset;
     region?: string;
@@ -239,6 +241,7 @@ export interface EditorBridgeApi {
     skinBranches: { id: string; rings: number; totalNodes: number }[];
     solver: FatSolverMode;
     nedo: NedoUiStatus;
+    nedoPhysics: NedoPhysicsSettings;
   };
 }
 
@@ -271,9 +274,11 @@ export function useEditorTestBridge(params: {
     skinBranches: SkinBranch[];
     solver: FatSolverMode;
     nedo: NedoUiStatus;
+    nedoPhysics: NedoPhysicsSettings;
   };
   handlers: {
     onSetSolver?: (solver: FatSolverMode) => void;
+    onUpdateNedoPhysics?: (patch: Partial<NedoPhysicsSettings>) => void;
     onChangeBodyFat: (v: number) => void;
     onChangeFatRounding: (v: number) => void;
     onChangeMuscleMass: (v: number) => void;
@@ -378,6 +383,7 @@ export function useEditorTestBridge(params: {
         }
         if (opts.running !== undefined) cur.handlers.onSetRunning(opts.running);
         if (opts.solver !== undefined) cur.handlers.onSetSolver?.(opts.solver);
+        if (opts.nedoPhysics !== undefined) cur.handlers.onUpdateNedoPhysics?.(opts.nedoPhysics);
         if (opts.greySkin !== undefined) cur.handlers.onSetGreySkin(opts.greySkin);
         if (opts.skinWireframe !== undefined) cur.handlers.onSetSkinWireframe(opts.skinWireframe);
         if (opts.skinOpacity !== undefined) cur.handlers.onSetSkinOpacity(opts.skinOpacity);
@@ -442,6 +448,7 @@ export function useEditorTestBridge(params: {
           })),
           solver: s.solver,
           nedo: s.nedo,
+          nedoPhysics: s.nedoPhysics,
         };
       },
     };

@@ -10,7 +10,9 @@ import {
   createDefaultSkinBranches,
   DEFAULT_FAT_PHYSICS,
   DEFAULT_LEGACY_FAT_PHYSICS,
+  DEFAULT_NEDO_PHYSICS,
   getAnimationMeta,
+  normalizeNedoPhysics,
   getVertexInspectInfo,
   resetSingleMusclePair,
   updateMuscleStationRadius,
@@ -25,6 +27,7 @@ import {
   type FatSolverMode,
   type LayerVisibility,
   type MuscleDef,
+  type NedoPhysicsSettings,
   type PokeSettings,
   type RunSettings,
   type SkinBranch,
@@ -71,6 +74,20 @@ function readStoredFatSolver(): FatSolverMode | null {
     return isFatSolverMode(raw) ? raw : null;
   } catch {
     return null;
+  }
+}
+
+/** Persisted NeDO material/anchor-spring tuning; clamped to calibrated spans on read. */
+const NEDO_PHYSICS_STORAGE_KEY = 'soma.nedoPhysics';
+
+function readStoredNedoPhysics(): NedoPhysicsSettings {
+  if (typeof window === 'undefined') return { ...DEFAULT_NEDO_PHYSICS };
+  try {
+    const raw = window.localStorage.getItem(NEDO_PHYSICS_STORAGE_KEY);
+    if (!raw) return { ...DEFAULT_NEDO_PHYSICS };
+    return normalizeNedoPhysics(JSON.parse(raw) as Partial<NedoPhysicsSettings>);
+  } catch {
+    return { ...DEFAULT_NEDO_PHYSICS };
   }
 }
 
@@ -132,6 +149,7 @@ export function useAnatomyEditorState() {
   const [fatSolver, setFatSolver] = useState<FatSolverMode>(
     () => urlDefaults.solver ?? readStoredFatSolver() ?? 'xpbd',
   );
+  const [nedoPhysics, setNedoPhysics] = useState<NedoPhysicsSettings>(readStoredNedoPhysics);
   const [legacyBulge, setLegacyBulge] = useState(DEFAULT_LEGACY_FAT_PHYSICS.bulge);
   const [poke, setPoke] = useState<PokeSettings>({ preset: 'none', force: 0.058 });
 
@@ -142,6 +160,14 @@ export function useAnatomyEditorState() {
       // Private mode / quota errors must not break the editor.
     }
   }, [fatSolver]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(NEDO_PHYSICS_STORAGE_KEY, JSON.stringify(nedoPhysics));
+    } catch {
+      // Private mode / quota errors must not break the editor.
+    }
+  }, [nedoPhysics]);
 
   const [layers, setLayers] = useState<LayerVisibility>(() => ({
     skeleton: !urlDefaults.hiddenLayers.includes('skeleton'),
@@ -456,6 +482,7 @@ export function useAnatomyEditorState() {
     setSkeletonScale(1.0);
     setFatOpacity(defaultFatOpacityForMode(mode));
     setFatPhysics({ ...DEFAULT_FAT_PHYSICS });
+    setNedoPhysics({ ...DEFAULT_NEDO_PHYSICS });
     setPoke({ preset: 'none', force: 0.058 });
     setSkeleton({ joints: def.joints, bones: def.bones });
     setMuscles(def.muscles);
@@ -536,6 +563,12 @@ export function useAnatomyEditorState() {
   const handleResetFatPhysics = useCallback(() => {
     setFatPhysics({ ...DEFAULT_FAT_PHYSICS });
   }, []);
+  const handleUpdateNedoPhysics = useCallback((patch: Partial<NedoPhysicsSettings>) => {
+    setNedoPhysics((prev) => normalizeNedoPhysics({ ...prev, ...patch }));
+  }, []);
+  const handleResetNedoPhysics = useCallback(() => {
+    setNedoPhysics({ ...DEFAULT_NEDO_PHYSICS });
+  }, []);
 
   return {
     urlDefaults,
@@ -568,6 +601,10 @@ export function useAnatomyEditorState() {
     handleSettleStaticPose,
     fatPhysics,
     setFatPhysics,
+    nedoPhysics,
+    setNedoPhysics,
+    handleUpdateNedoPhysics,
+    handleResetNedoPhysics,
     fatSolver,
     setFatSolver,
     legacyBulge,

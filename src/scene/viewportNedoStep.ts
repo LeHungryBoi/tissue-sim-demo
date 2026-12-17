@@ -10,6 +10,7 @@ import {
   computeFatAnchorStage,
   computeFatCageAnchors,
   resolveFatSwingTuning,
+  resolveNedoPhysics,
   syncFatVoxelStiffness,
   type FatTetCage,
   type FatVoxel,
@@ -69,6 +70,9 @@ export function stepNedoSoftStage({
 }: StepNedoSoftStageOptions): number {
   const backend = props.nedoBackend;
   if (!isNedoSoftStepActive(props) || !backend) return 0;
+  // Live UI tuning: material/spring updates apply in place (no World/body rebuild) and are
+  // no-ops when unchanged, so rebuilds below and later configureBody calls use current values.
+  backend.setPhysics(resolveNedoPhysics(props.nedoPhysics));
   const sim = sr.simBuffers;
   const voxels = props.voxels;
   if (voxels.length === 0 || voxels.length !== sim.voxelCount) return 0;

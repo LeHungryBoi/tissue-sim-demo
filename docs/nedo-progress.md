@@ -6,8 +6,10 @@
 
 - `src/anatomy/fatTetCage.ts`（578 行）：脂肪体素 → 粗格四面体笼。格点按主导骨骼分组，**tet 只连接同一主导骨骼的格点**，因此任何姿势下每个 tet 都是刚体运动，不会折叠/翻转；自动剔除未引用格点（NeDO 拒绝零质量顶点）。默认 `stride = voxels > 4200 ? 2 : 1`、`pinFraction = 0`。体素通过 8 角三线性归一化权重映射到笼位移；无笼角可用的体素回退到「优先同主导骨骼」的最近笼顶点。
 - `src/anatomy/fatCageCoupling.ts`：`computeFatCageAnchors` 按主导骨骼矩阵计算笼锚点；`applyFatCageDisplacement` 将笼位移写回 `FatSimBuffers.voxelDisp/skinDisp/voxelWorldPos`。
-- `src/scene/nedoFatBackend.ts`（440 行）：离屏 WebGPU `World`/`SoftBody`/锚点弹簧/`ringSize=3` 回读流；`src/scene/nedoFatSnapshot.ts`（195 行）：快照、trip 数据与骨骼坐标系位移输运；`src/scene/nedoFatMonitor.ts`（126 行）：NaN / deviceLost / contactOverflow / maxSpeed / invertedTets 监控与节流诊断。原 580+ 行后端已拆分，三文件均在 500 行以内。
-- `src/scene/viewportNedoStep.ts`：共享锚点阶段 → 笼/体按需构建 → `backend.step` → 位移写回；仅当 `solver='nedo'`、硬件能力 `supported`、backend 存活且未 trip 时接管脂肪分支，否则帧循环自动走 XPBD。
+- `src/scene/nedoFatBackend.ts`（557 行）：离屏 WebGPU `World`/`SoftBody`/锚点弹簧/`ringSize=3` 回读流，以及 `setPhysics/getPhysics/getInfo().physics` 实时参数接口（材料经 `SoftBody.setMaterial`、弹簧经 `SpringHandle.setStiffness/setDamping/setMaxForce` 原地更新，不重建 World/体）；`src/scene/nedoFatSnapshot.ts`（195 行）：快照、trip 数据与骨骼坐标系位移输运；`src/scene/nedoFatMonitor.ts`（126 行）：NaN / deviceLost / contactOverflow / maxSpeed / invertedTets 监控与节流诊断。
+- `src/anatomy/nedoPhysics.ts`（64 行）：NeDO 可调参数的唯一来源——`DEFAULT_NEDO_PHYSICS`、`NEDO_PHYSICS_RANGES`（经真机标定的安全范围）与 `normalizeNedoPhysics/resolveNedoPhysics`。字段与后端映射：`stiffnessKPa`→`youngModulus = kPa×1000`、`dampingRate`→`dampingRate`、`poissonRatio`→`poissonRatio`、`tetherOmega`→弹簧 `ω`（`stiffness = m·ω²`）、`tetherZeta`→弹簧 `ζ`（`damping = 2ζmω`）、`maxDisplacementM`→回读逐顶点截断。
+- `src/scene/viewportNedoStep.ts`：共享锚点阶段 → 每帧 `backend.setPhysics(resolveNedoPhysics(props.nedoPhysics))`（值未变时为 no-op，绝不触发重建）→ 笼/体按需构建 → `backend.step` → 位移写回；仅当 `solver='nedo'`、硬件能力 `supported`、backend 存活且未 trip 时接管脂肪分支，否则帧循环自动走 XPBD。
+- `src/components/ControlDockPreview.tsx`：`solver='nedo'` 时显示 6 项 NeDO 实时调参滑杆（Stiffness / Damping / Poisson ν / Tether Strength / Tether Damping / Max Disp）+ `Reset NeDO`，带 tooltip 与修改高亮；`xpbd` 时仍显示原 4 项 `fatPhysics` 滑杆。状态在 `useAnatomyEditorState` 中持久化到 `localStorage['soma.nedoPhysics']`（读取/更新均经 `normalizeNedoPhysics` 截断），`window.__somaEditor.setParams({ nedoPhysics })` 与 `getState().nedoPhysics` 同步暴露，用于自动化验证。
 - `src/hooks/useNedoRuntime.ts`：`off / starting / active / fallback` 生命周期、能力门控、trip 自动降级与释放、250ms 节流遥测、Retry。
 - `src/scene/nedoCapability.ts` / `nedoLoader.ts`：只探测 `GPUAdapter`（不创建设备）并拒绝软件适配器；`import('nedo-web-sim')` 按需加载，主包与内嵌权重不进入首屏 chunk。
 - 共享改动：`viewportFrameStep.ts`（NeDO 分支、静止/暂停/scrub 的 settle 逻辑、DEV `__fatDebugLog`）、`useViewportSyncEffects.ts`（暂停时保留 NeDO 首帧回读/settle）、`types.ts`（`NedoUiStatus`）、`AppCore.tsx` / `ControlDockSolver.tsx`（求解器切换与状态 UI）、`useEditorTestBridge.ts`（`setParams({ solver })`、URL `solver` 支持 `nedo`）、`tools/inspect-sim.mjs`（恢复 `--solver nedo` 与 `--nedo-status`）。
@@ -20,6 +22,7 @@
 4. **无笼角体素回退到跨骨骼最近顶点**：0%/0% 体型（stride=1，薄脂肪层）有 613/2527 个体素落到回退路径，原回退可能取到相邻骨骼的笼顶点。现优先同主导骨骼的最近笼顶点（`fatTetCage.ts`），0/0 笼仍为 1914 顶点 / 1962 tets。
 5. **UI 降级操作**：能力不支持时（例如纯软件适配器）fallback 横幅原先不显示“Switch to XPBD”；现在该按钮始终显示，`Retry NeDO` 仅在能力支持时显示。
 6. **清理 dead export**：移除无人引用的 `loadNedoWeightsModule` / `NedoWeightsModule`（`nedo-web-sim` 核心自带权重 chunk）；`FAT_CAGE_LARGE_BODY_VOXELS` 改为模块内部常量。
+7. **NeDO 路径原先无可调参数**：旧实现只显示固定说明文案，材料/弹簧值全部硬编码，`fatPhysics` 滑杆在 NeDO 下隐藏。现新增 `nedoPhysics` 状态、持久化、测试桥字段与 6 项实时滑杆；后端通过 `SoftBody.setMaterial`（材质缓冲在下一步重新上传）与 `SpringHandle` setter（`constraintsDirty` 重建约束缓冲）原地生效，`configureBody` 始终读取当前 `this.physics`（姿势重置/动画/体型重建不会回到旧默认值），静止姿势下调参也会通过 `useViewportSyncEffects` 唤醒一帧结算。显式 `window.__nedoOverrides` 物理字段保持锁定，UI 调参不会覆盖验证用覆盖值。
 
 已确认有效并保留的原实现要点：硬件适配器门控（SwiftShader 被拒绝）、`gravity: [0,0,0]`、`kinematicInterpolation: true`、`contact.selfContact: false`、弹簧质量缩放（`m·ω²` / `2ζmω` / `m·accelLimit`）、单在途回读（`awaitingSnapshot` 保证不重复应用/丢帧）、trip 后自动释放并让 XPBD 接管、下一次 `configureBody` 重建体而不重建 World/Device。
 
@@ -70,6 +73,26 @@
 - trip → XPBD 降级：DEV 下设置 `window.__nedoOverrides = { maxSpeedLimit: 0.05, diagnosticsIntervalMs: 300 }` 并启动 NeDO，约 1s 内 `mode → fallback`，`lastError = "NeDO max vertex speed 7.1 m/s exceeded limit"`，用户选择仍为 `nedo`，UI 显示 “XPBD is driving the skin (NeDO fallback)” 与 `Retry NeDO` / `Switch to XPBD`；清除覆盖后点击 `Retry NeDO` 恢复 active（`createMs ≈ 103 ms`），全程无 console error。
 - `bun run lint`（`tsc --noEmit`）通过；`GITHUB_PAGES=true bun run build` 通过；首屏 `dist/index.html` 的 modulepreload 不含 NeDO chunk，`AppCore-*.js` 仅通过动态 `import('./dist-<hash>.js')` 引用 6.37 MB（gzip 4.26 MB）的 NeDO 核心+权重 chunk；默认 XPBD 页加载期间 0 个 `nedo-web-sim`/weights 请求。
 
+**NeDO 实时调参验证（2026-12-17，真实硬件 WebGPU `amd gcn-4` / fp32，复用常驻会话 `tools/live-page.mjs`，URL `?fat=1&muscle=1&solver=nedo&animation=run`）**：
+- 范围校准：在 0/0、100/100、2/2 三种体型上对每个参数做单独扫描，最终确定安全范围 `stiffnessKPa 5–30`、`dampingRate 0–4`、`poissonRatio 0.20–0.46`、`tetherOmega 90–240 rad/s`、`tetherZeta 0–0.40`、`maxDisplacementM 0.02–0.15 m`。更宽的旧候选范围在 0/0（stride=1 稀疏笼）上会漂移并长期顶到 0.1 m 位移限幅（例如 `stiffness 60 kPa` 59% 帧饱和、`poisson 0.48` 57% 帧饱和、`tetherOmega 40–80` 8–100% 帧饱和），`tetherZeta ≥ 0.75` 则因锚点粘滞滞后导致 100/100 顶到限幅；收窄后所有体型/极值组合均不饱和、无 NaN/trip/inverted。
+- 100/100 实时滑动（每次改动后采样 1.8 s，`rebuildDelta` 恒为 0，`invertedTetCount = 0`、`nonFinite = 0`、`mode = active`、console error 0）：
+  | 配置 | 笼位移 p50 / p95 / max (mm) | 饱和帧比 | 备注 |
+  |---|---|---|---|
+  | default (20 kPa, 1.1, 0.44, 120, 0, 100 mm) | 8.6 / 18.1 / 20.1 | 0 | 基线 |
+  | Stiffness 5 kPa | 9.1 / 21.5 / 25.4 | 0 | 更软，峰值/变化增大 |
+  | Stiffness 30 kPa | 8.6 / 15.6 / 20.8 | 0 | 更硬，p95 下降 |
+  | Damping 0 / 4 | 10.0 / 19.5 / 23.5 vs 8.3 / 22.0 / 23.8 | 0 | 阻尼影响高频/峰值 |
+  | Poisson 0.20 / 0.46 | 9.3 / 18.5 / 21.8 vs 9.3 / 15.6 / 21.2 | 0 | 低泊松更易变形 |
+  | Tether 90 rad/s | 15.4 / 21.8 / 31.8 | 0 | 明显更松、滞后增大 |
+  | Tether 240 rad/s | 3.4 / 7.8 / 11.2 | 0 | 更紧跟随，幅度约降 4.5× |
+  | Zeta 0.40 | 35.0 / 54.5 / 56.1 | 0 | 粘滞阻尼产生更大滞后 |
+  | Max Disp 20 mm | 8.5 / 16.7 / 20.0 | 3% | 限幅生效，最大位移被钳到 20 mm |
+  | combo-soft（5kPa, damp0, ν0.2, ω90, ζ0.4） | 45.9 / 72.5 / 77.7 | 0 | 极端组合仍稳定 |
+  | combo-firm（30kPa, damp4, ν0.46, ω240, ζ0.4） | 16.8 / 31.6 / 37.8 | 0 | 极端组合仍稳定 |
+- 其他体型（同样 13 组极值/组合，全部 `rebuildDelta = 0`、`invertedTetCount = 0`、`nonFinite = 0`、`mode = active`、无饱和（除主动设置 20 mm clamp 时限幅生效），0/0 笼 1914v/1962t、2/2 笼 1712v/2378t）：0/0 默认 p50/p95/max = 22.5/41.1/45.4 mm，`tether 90` 47.7/61.6/76.7 mm、`tether 240` 5.4/12.1/14.5 mm、`combo-soft` 40.1/67.6/78.0 mm、`combo-firm` 15.5/34.5/37.1 mm；2/2 默认 6.0/11.4/13.5 mm，`tether 90` 13.0/27.3/30.4 mm、`tether 240` 2.3/6.2/8.2 mm、`combo-soft` 48.3/68.0/71.6 mm、`combo-firm` 17.1/23.8/28.3 mm。
+- 实时生效证据：`getInfo().physics` 与 `body.material`（`youngModulus = stiffnessKPa×1000`、`poissonRatio`、`dampingRate`）随滑杆即时变化且 `rebuildCount` 不变；DOM 原生 range input 输入（27 kPa、ζ 0.24）同步到 state/localStorage/material；XPBD↔NeDO 切换后 NeDO 面板隐藏/恢复、数值与材质保持；`Reset NeDO` 重置 state、localStorage、slider 与 `body.material` 回默认且不重建；静态姿势收敛后日志帧数为 0，改滑杆唤醒 1 帧更新材质并重新收敛（无重建）；刷新 `/?fat=1&muscle=1` 后从 `soma.nedoPhysics` 恢复全部参数且初始体直接使用恢复后的材质；DEV 下 `window.__nedoOverrides = { springOmega: 90 }` 将 `tetherOmega` 锁定为 90，UI 改为 200 时后端仍保持 90，而 `stiffnessKPa` 仍可实时改为 27（材质 27000）。
+- 视觉对照（同相位 `phase ≈ 1.0`，`.playwright-cli/nedo-tuning/`）：`100-100-run-default.png`、`100-100-run-soft-5kPa.png`、`100-100-run-firm-30kPa.png`、`100-100-run-zeta-0.40.png` 可见胸/上臂轮廓在软硬度与锚点阻尼间的差异（ζ0.40 下垂/滞后最明显）；`ui-nedo-controls.png` 为右侧面板 NeDO 控件截图；`body-0-0-run-default.png`、`body-2-2-run-default.png` 为 0/0 与 2/2 默认截图；完整数据见 `live-verify.json`（以及前期扫描 `live-matrix.json`、`live-bounds.json`）。
+
 **截图与报告（本地验证产物，`.playwright-cli/` 已 gitignore）**：
 - 最终截图：`.playwright-cli/nedo-verify/final/`
   - `nedo-100-100-static.png`、`nedo-100-100-run.png`、`nedo-100-100-walk.png`
@@ -84,10 +107,11 @@
 
 - **冷启动与调节成本**：首次创建世界约 1.15–1.45 s（加载/编译 NeDO 包与权重）；同页再次创建约 57–124 ms。每次体型/骨架/动画/姿势重置会在主线程重建笼并调用 `configureBody`（笼构建约 16–51 ms，另加 GPU 体重建），在高频拖动体型滑杆时可能造成卡顿。
 - **回读延迟与更新频率**：GPU→CPU 回读约 2.7–3.1 帧一次，皮肤脂肪位移以约 20–35 Hz 阶梯更新（骨骼 DQS 仍逐帧平滑）。已用骨骼旋转输运消除方向过期，但跨多帧平移/相位滞后仍是近似；若需更细腻的 60 Hz 手感，可考虑位移插值/外推或 NeDO 侧的更低延迟回读方案。
-- **NeDO 模式暂不支持的功能**：`activePoke`、`fatPhysics`（softness/damping/coupling/fasciaStiffness）、`jiggleScale`、皮肤→脂肪应变牵引（`computeSkinToFatCoupling`）以及脂肪体素的自碰撞/肌肉壁接触仅适用于 XPBD/Legacy；皮肤折痕、臀沟贴合与胶囊体自碰撞仍由 CPU `deformSkinMesh` 执行。`fatPhysics` 面板在 NeDO 下显示说明文案，不参与计算。
-- **幅度标定**：NeDO 与 XPBD 的动态幅度尚未统一（见上表）；0/0 体型因 stride=1 且薄脂肪层有 613/2527 个回退体素，笼较稀疏、位移偏大，可在后续调整 stride/笼构造或弹簧/材料参数。
+- **NeDO 模式暂不支持的功能**：`activePoke`、XPBD `fatPhysics`（softness/damping/coupling/fasciaStiffness）、`jiggleScale`、皮肤→脂肪应变牵引（`computeSkinToFatCoupling`）以及脂肪体素的自碰撞/肌肉壁接触仅适用于 XPBD/Legacy；皮肤折痕、臀沟贴合与胶囊体自碰撞仍由 CPU `deformSkinMesh` 执行。NeDO 下 XPBD `fatPhysics` 滑杆隐藏，改用独立的 6 项 `nedoPhysics` 实时调参（Stiffness/Damping/Poisson/Tether Strength/Tether Damping/Max Disp，持久化于 `soma.nedoPhysics`）。
+- **调参语义与标定范围**：`Tether Damping` 直接驱动 NeDO 弹簧的 `damping = 2ζmω`（局部速度阻尼），在大幅快速骨架运动下会表现为粘滞滞后而非单纯减少回弹，因此上限限制在 0.40；`stiffnessKPa` 上限 30 kPa、`poissonRatio` 上限 0.46、`tetherOmega` 下限 90 rad/s 是为避免 0/0 稀疏笼在 4 次迭代下顶到位移限幅而标定的；`maxDisplacementM` 仍是读回端的硬钳制，若用户调到 20 mm 会主动削平较大幅度。密度、`strainDamping`、`springAccelLimit`、`fixedDt` 固定为内部标定值，暂不暴露。
+- **幅度标定**：NeDO 与 XPBD 的动态幅度尚未统一（见上表）；0/0 体型因 stride=1 且薄脂肪层有 613/2527 个回退体素，笼较稀疏、位移偏大。现在可通过 NeDO 面板实时调节材料/锚点弹簧参数；stride/笼构造与默认标定仍可在后续调整。
 - **精度与验证范围**：本机 Radeon RX 570 不支持 `shader-f16`，仅验证了 `fp32`；f16 路径未在本机验证。浏览器实测在 Vite dev 完成；生产构建仅验证了类型/构建通过与懒加载 chunk 划分，未对 `dist` 预览页重复跑硬件 WebGPU 全套。
-- **临时验证脚本**：本次验证脚本位于 `.playwright-cli/nedo-verify/`（gitignored，未提交）；`tools/inspect-sim.mjs` 已改为进程内直接驱动 Playwright 并新增 `--real-gpu`，实测 `node tools/inspect-sim.mjs --url http://127.0.0.1:3210 --real-gpu --fat 1 --muscle 1 --solver nedo --nedo-status` 在硬件适配器 `amd gcn-4` 上返回 `mode: active / readbackReady: true / invertedTetCount: 0 / cage 1357v 1827 tets`；无头模式（SwiftShader）下同一命令返回 `supported: false / reason: no-adapter` 并走 XPBD。
+- **临时验证脚本**：早期验证脚本位于 `.playwright-cli/nedo-verify/`，调参验证脚本与产物位于 `.playwright-cli/nedo-tuning/`（均 gitignored，未提交）。调参验证复用常驻会话 `tools/live-page.mjs`（`127.0.0.1:9333`，硬件 GPU），未反复启动/关闭 Chrome；`tools/inspect-sim.mjs` 仍保留作为单命令回退工具。
 - `lib/NeDO-Web-Sim`（`574f9d9`）与 `lib/nedo`（`7fdfb8c`）保持只读参考，未改动。
 
 ## 5. 参考

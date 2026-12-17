@@ -19,6 +19,7 @@ export type {
   MuscleDef,
   MuscleRegion,
   MuscleStation,
+  NedoPhysicsSettings,
   NedoUiStatus,
   OsteologyProxy,
   PokePreset,
@@ -51,6 +52,14 @@ export {
 } from './anatomyBuilder';
 
 export { clamp } from './math';
+export {
+  DEFAULT_NEDO_PHYSICS,
+  NEDO_PHYSICS_RANGES,
+  normalizeNedoPhysics,
+  resolveNedoPhysics,
+  type NedoPhysicsField,
+  type NedoPhysicsRange,
+} from './nedoPhysics';
 export { applyMuscleNodeEdit } from './muscles';
 export {
   buildFatTetCage,
