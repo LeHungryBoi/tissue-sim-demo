@@ -47,6 +47,16 @@
 - 动画系统与静态极值姿势检查：`ANIMATION_PRESETS`、`getAnimationMeta(animationId)`、`evaluateAnimationPose(cache, animationId, phase, active)`（支持 `static`、`run`、`walk`、`tripleSpinKick`、`aerialSplitJump`、`airSplitDescent`）及 `evaluateStaticPose(cache, settings)` / `STATIC_POSE_PRESETS`。`manualArms` 姿势可通过 `armRaiseLDeg` / `armRaiseRDeg`（0°垂放、90°水平、180°过顶）、`armForwardLDeg` / `armForwardRDeg`（负值后伸、正值前伸）及 `elbowFlexLDeg` / `elbowFlexRDeg` 独立控制左右手臂。
 - 领域类型：完整类型均从 `../anatomy` 导出（含 `EditMode`、`AnimationId`、`AnimationMeta`、`StaticPoseId`、`StaticPoseSettings`、`BodyWeightBreakdown`、`LayerVisibility`、`RunSettings`、`FatPhysicsSettings`、`PokeSettings`、`BrushSettings`、`CameraPreset`、`SkinInspectMode`、`MuscleDef`、`SkinBranch`、`UnifiedSkinMeshData`、`FasciaMeshData`、`FatVoxel`、`VoxelStats`、`SelfCollisionContext` 等）。
 
+### 5. NeDO 软体（可选 WebGPU 求解器，P1 核心）
+- `buildTetCage(voxels, options): TetCage`：P1-2 双层壳四面体化，保证每个保留体素至少属于一个四面体（`unreferenced = 0`），ghost 顶点追加在锚点之后（`vertexVoxel = -1`）。离线校验：`bun tools/validate-tet-cage.ts`。
+- `planAnchorSpawn(voxels, options): AnchorSpawn` / `verifyAnchorSpawn(spawn)`：P1-1 锚点集合与 `remap`，`keep` 严格升序、与 `remap` 互逆。
+- `buildNedoSoftCage(voxels, options?): NedoSoftCage`：串起 P1-1（剔除孤立体素）+ P1-2（补壳层/ghost），并按刚度阈值选钉扎；默认体型刚度均匀时按最深层补到 10% 锚点（`stats.pinFallback`）。
+- `createNedoSoftLayer({ backend, sim, voxels, cage?, material?, maxDisplacementM? }): NedoSoftLayer`：创建 NeDO 软体，持有 `pins`、`pinTargets`、`anchorAtSubmit`、`readbackPositions`（全部预分配）。
+- `syncNedoPins(layer, sim)`：在锚点阶段之后调用，把 `sim.voxelWorldPos` 同步为钉扎目标并快照整笼锚点。
+- `writeNedoVoxelDisp(layer, sim, positions?)`：消费 1 帧延迟的 NeDO 位置，写回 `voxelDisp` / `skinDisp`（叠加 `muscleOffset`）/ `voxelWorldPos`，单帧位移按 `maxDisplacementM`（默认 80 mm）截断；无新快照时返回 `false`。
+- `disposeNedoSoftLayer(layer)`。
+- 平台窄接口：`NedoBackend`、`NedoSoftBodyHandle`、`NedoSoftBodyDescriptor`、`NedoSoftMaterial`、`NedoBodyDiagnostics`（领域侧不出现 GPU 类型）。
+
 ---
 
 ## 二、Three.js 视口场景接口（`import { ... } from '../scene'`）
@@ -68,6 +78,9 @@
   - `probeNedoCapability(): Promise<NedoCapability>`：只请求 `GPUAdapter`，不创建设备；返回 `{ supported, reason?, adapter?, features, f16, limits, probedAtMs }`，`reason` 取 `no-navigator-gpu` / `no-adapter` / `probe-failed`。
   - `getCachedNedoCapability()` / `clearNedoCapabilityCache()`：读取或清空同一份探测缓存。
   - `loadNedoCore()` / `loadNedoWeights(kind?: 'fp32' | 'fp16')` / `loadNedoWeightsModule()`：动态 `import()`，NeDO 主包不会进入首屏 chunk；`getNedoLoadTimings()` 返回首次加载耗时。
+  - `createNedoViewportBridge({ fixedDt, maxSubsteps, solverIterations, preload }): Promise<NedoViewportBridge>`：离屏世界 + 软体句柄；`addSoftBody` / `advance` / `diagnostics` 实现领域 `NedoBackend`，另暴露 `createMs`、`backend`、`precision`、`lastEncodeMs`、`onTrip`（`nan` / `device-lost` / `contact-overflow`）与 `dispose()`。
+  - 软体句柄的 `scheduleReadback()` / `consumePositions(out)` 组成 **1 帧延迟** 回读环（`ringSize = 2`，in-flight 时不再排队），供 `writeNedoVoxelDisp` 使用。
+  - `NedoBudgetGuard`：`reportFrame(ms)` / `reportDiagnostics({ nanDetected, maxSpeed })` / `reportTrip(kind, detail)` / `consumeTrip()` / `snapshot()` / `reset()`；连续超预算（默认 6 ms × 8 帧）、NaN、最大速度（默认 8 m/s）、设备丢失与接触溢出均只产出一次降级原因，不改 `fatSolver` 选择。
 
 ---
 

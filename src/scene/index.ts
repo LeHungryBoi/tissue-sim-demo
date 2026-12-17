@@ -24,6 +24,19 @@ export {
   type NedoLoadTimings,
   type NedoWeightsModule,
 } from './nedoLoader';
+export {
+  createNedoViewportBridge,
+  type NedoBridgeTrip,
+  type NedoViewportBridge,
+  type NedoViewportBridgeOptions,
+} from './nedoWebGpuBridge';
+export {
+  NedoBudgetGuard,
+  type NedoBudgetGuardOptions,
+  type NedoBudgetSnapshot,
+  type NedoGuardTrip,
+  type NedoGuardTripKind,
+} from './nedoBudgetGuard';
 export type { RunnerViewportControls } from './RunnerViewportControls';
 export { syncArmatureRuntime } from './syncArmatureRuntime';
 export { createFrameStepScratch, stepAnatomyViewportFrame } from './viewportFrameStep';

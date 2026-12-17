@@ -126,6 +126,9 @@ export default function AppCore({ Viewport }: { Viewport: ViewportComponent }) {
         fatPhysics={s.fatPhysics}
         fatSolver={s.fatSolver}
         nedoStatus={nedo.status}
+        nedoBackend={nedo.backend}
+        nedoGuard={nedo.guard}
+        onNedoFrame={nedo.reportFrame}
         legacyBulge={s.legacyBulge}
         poke={s.poke}
         selectedMuscleId={s.selectedMuscleId}

@@ -89,12 +89,16 @@
 - **骨架与骨科几何** (`armatureGeometry.ts`, `osteologyBuilders.ts`, `syncArmatureRuntime.ts`)：生成包含股骨内外侧髁、胫骨平台/隆突/粗隆、盾形髌骨、半透明软骨帽与 C 形半月板的完整解剖级骨架网格。
 - **图层生命周期同步** (`viewportLayerSync.ts`)：在解剖结构变更时按需重建外皮、肌肉、筋膜、脂肪体素与手柄图层。
 - **NeDO 可选求解器接入点** (`nedoCapability.ts`, `nedoLoader.ts`)：`probeNedoCapability()` 只请求 `GPUAdapter` 并缓存 `{ supported, reason, adapter, features, f16, limits }`；`loadNedoCore()` / `loadNedoWeights()` 通过动态 `import()` 拉取 `nedo-web-sim`，主包不进入首屏 chunk。当前仅提供能力与加载链路，`nedo` 模式下 XPBD 仍驱动皮肤。
+- **NeDO 平台桥与预算守卫** (`nedoWebGpuBridge.ts`, `nedoBudgetGuard.ts`)：桥负责离屏世界、软体句柄、`ringSize=2` 的 1 帧延迟回读、`readDiagnostics` 缓存与 `nan/deviceLost/contactOverflow` 事件；守卫把慢帧（默认 6 ms × 8 帧）、NaN、超速、设备丢失收敛成一次性降级原因，由 `useNedoRuntime` 把 `nedoStatus.mode` 降为 `shadow` 并显示横幅，绝不改写用户选择。帧循环接入（P1-5）由渲染侧完成。
 
 ### 4. 纯领域与物理计算引擎 (`src/anatomy/`)
 纯计算模块，无任何 DOM 或 React 依赖，公共 API 均汇集于 `src/anatomy/index.ts`：
 - **核心装配与数学工具** (`math.ts`, `anatomyBuilder.ts`, `bindPose.ts`, `types.ts`)：
   - `evalProgressBlend`：C1 连续分段平滑插值曲线，支持骨骼尺度、肌肉体量与脂肪堆积在 `0% -> 10% -> 100% -> 150% -> 200%` 间的自然过度。
   - `buildProportionalAnatomy` / `buildAnatomySnapshot`：生成解剖结构并统一转换至 45° 上肢 / ~19° 下肢 A-pose 规范绑定姿势（确保左右大腿与双侧臀部在静态编辑时保持独立分瓣、绝不粘连），一次性生成骨架、肌肉、生成式外皮流形、脂肪体素与筋膜鞘。
+- **NeDO 软体笼与锚点** (`anchorSpawn.ts`, `tetCage.ts`, `tetCageValidate.ts`, `nedo/nedoBackend.ts`, `nedo/nedoSoftLayer.ts`)：
+  - `planAnchorSpawn` 先剔除孤立体素并给出 `keep/remap`；`buildTetCage` 用内层 stella-octangula + 壳层 + ghost 碎片补齐，保证 NeDO `validateTetMesh` 的 `unreferenced = 0`；`bun tools/validate-tet-cage.ts` 为离线验收。
+  - `buildNedoSoftCage` 串起两步并按刚度/深度选钉扎；`createNedoSoftLayer` / `syncNedoPins` / `writeNedoVoxelDisp` 负责 NeDO 位置与 `FatSimBuffers.voxelDisp/skinDisp` 的 1 帧延迟对齐，未接入视口步进前不改变皮肤行为。
 - **骨骼与骨科 SDF** (`skeleton.ts`, `osteologySdf.ts`)：
   - 定义 20 个关节与 19 根骨骼；生成胸廓、骨盆、肩胛骨、股骨髁与胫骨平台骨科 SDF；实现胸腹内脏空腔排空。
 - **肌肉系统与动力学** (`muscles.ts`, `muscleGeometry.ts`, `muscleSdf.ts`, `musclePhysics.ts`, `muscleDeformation.ts`, `muscleAxialParam.ts`, `musclePresets*.ts`)：

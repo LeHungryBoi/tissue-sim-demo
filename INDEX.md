@@ -41,6 +41,7 @@
 | **CLI 自动化状态检视工具** | `tools/inspect-sim.mjs` | `docs/simulation-api.md` | 单命令指定体型/动画/多相位/姿势/图层/透明度/部位截图并输出 JSON |
 | **CPU 性能阶段级剖析** | `tools/perf-benchmark.ts` | `package.json` (`npm run bench`) | 解剖构建与帧级模拟阶段耗时基准分析 |
 | **奔跑外皮顶点偏差对比工具** | `tools/compare-skin-run.ts` | `package.json` (`npm run compare-skin`) | 录制/对比奔跑动画外皮网格逐帧顶点位置偏差（默认 ≤10% 门限） |
+| **脂肪双层壳四面体笼离线校验** | `tools/validate-tet-cage.ts` | `docs/tet-cage-p1-2.md` | 三个体型下校验 `unreferenced=0 / inverted=0 / degenerate=0`，输出分层体积与标定建议 |
 
 ---
 
@@ -204,6 +205,7 @@
 | `tools/inspect-sim.mjs` | 471 | 🟢 合规 | 细粒度 CLI 仿真与姿态检视工具（支持体型、姿态、多角度扫掠、部位聚焦、单命令截图） |
 | `tools/perf-benchmark.ts` | 683 | 🟡 临界 | CPU 阶段级性能基准（`npm run bench`），精确测量装配与每帧模拟毫秒数 |
 | `tools/snapshot-body-weight.ts` | 67 | 🟢 合规 | 体成分重量基准网格生成器（生成 `body-weight-reference.json`） |
+| `tools/validate-tet-cage.ts` | 454 | 🟢 合规 | NeDO 脂肪 tet 笼离线校验与标定（P1-2），`bun tools/validate-tet-cage.ts` |
 | `tools/visual-inspector/render.mjs` | 272 | 🟢 合规 | 本地无头浏览器截屏诊断套件 |
 | `tools/visual-inspector/package.json` | 1 | 🟢 合规 | 视觉检视套件包配置 |
 | `tools/visual-inspector/README.md` | 7 | 🟢 合规 | 视觉检视套件说明 |
@@ -218,8 +220,9 @@
 | `README.md` | 项目介绍、在线演示地址与本地开发/构建命令 |
 | `docs/EDIT_GUIDE.md` | 开发者轻量任务导向编辑路由表（"我想要修改 X → 打开文件 Y"） |
 | `docs/simulation-api.md` | 引擎前端公共 API 契约文档（`src/anatomy` 与 `src/scene`） |
-| `docs/nedo-integration-plan.md` | NeDO（Neural Deformable Optimizer）能力拆解、模块级整合方案、性能预算与分阶段路线（调研文档，未落地代码） |
+| `docs/nedo-integration-plan.md` | NeDO（Neural Deformable Optimizer）能力拆解、模块级整合方案、性能预算与分阶段路线（P0/P1 核心已落地） |
 | `docs/nedo-p0-probe-and-tasks.md` | NeDO 软体接入的 P0 WebGPU 探测结果、范围修订与 P0/P1 可执行任务清单（含函数签名与文件级改动点） |
+| `docs/tet-cage-p1-2.md` | P1-2 脂肪双层壳四面体化：构造、分层体积/形状数据、离线校验命令与标定建议 |
 | `research/anatomy/AGENT_WORKFLOW_GUIDE.md` | 解剖参考数据坐标系、查询脚本与高效工作流指南 |
 | `research/anatomy/EXTERNAL_BODY_REFERENCES.md` | 人体测量学数据与外部标准参考 |
 | `research/anatomy/README.md` | 解剖系统研发背景与 Z-Anatomy 资料整合说明 |

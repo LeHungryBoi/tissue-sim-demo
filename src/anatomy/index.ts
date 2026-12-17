@@ -52,6 +52,38 @@ export {
 
 export { clamp } from './math';
 export { applyMuscleNodeEdit } from './muscles';
+export { planAnchorSpawn, verifyAnchorSpawn, type AnchorSpawn, type AnchorSpawnOptions } from './anchorSpawn';
+export {
+  buildTetCage,
+  NEDO_TET_VOLUME_EPS,
+  TET_FAMILY,
+  type TetCage,
+  type TetCageOptions,
+  type TetCageStats,
+  type TetFamilyId,
+} from './tetCage';
+export {
+  buildNedoSoftCage,
+  createNedoSoftLayer,
+  DEFAULT_MAX_DISPLACEMENT_M,
+  DEFAULT_NEDO_FAT_MATERIAL,
+  disposeNedoSoftLayer,
+  inferVoxelPitch,
+  syncNedoPins,
+  writeNedoVoxelDisp,
+  type CreateNedoSoftLayerOptions,
+  type NedoSoftCage,
+  type NedoSoftCageOptions,
+  type NedoSoftCageStats,
+  type NedoSoftLayer,
+} from './nedo/nedoSoftLayer';
+export type {
+  NedoBackend,
+  NedoBodyDiagnostics,
+  NedoSoftBodyDescriptor,
+  NedoSoftBodyHandle,
+  NedoSoftMaterial,
+} from './nedo/nedoBackend';
 export { applySkinNodeEdit, createDefaultSkinBranches } from './skin';
 export {
   buildAdhesionPreviewLines,

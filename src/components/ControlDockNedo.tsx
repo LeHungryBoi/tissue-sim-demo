@@ -99,7 +99,7 @@ export function ControlDockNedo({ solver, status, onChange, onRetry }: ControlDo
         <div className="space-y-1.5 rounded-md border border-sky-400/30 bg-sky-500/10 px-2 py-1.5 text-[10px] text-sky-100">
           <div>
             NeDO shadow mode · world ready in {Math.round(status.createMs ?? 0)} ms. Skin is still driven by
-            XPBD until the NeDO soft-body path lands.
+            XPBD until the NeDO frame step is wired.
           </div>
           <div className="flex gap-1.5">
             <button type="button" onClick={onRetry} className="rounded border border-white/20 px-1.5 py-0.5 hover:bg-white/10">
