@@ -226,7 +226,13 @@
 | `docs/simulation-api.md` | 引擎前端公共 API 契约文档（`src/anatomy` 与 `src/scene`） |
 | `docs/nedo-integration-plan.md` | NeDO（Neural Deformable Optimizer）能力拆解、模块级整合方案、性能预算与分阶段路线（P0/P1 核心已落地） |
 | `docs/nedo-p0-probe-and-tasks.md` | NeDO 软体接入的 P0 WebGPU 探测结果、范围修订与 P0/P1 可执行任务清单（含函数签名与文件级改动点） |
+| `docs/nedo-progress.md` | NeDO 接入当前进度：分支清理记录、P1-5 真机验证结果、已修复问题与 P1-6/P1-8/P1-9/P2 后续计划 |
 | `docs/tet-cage-p1-2.md` | P1-2 脂肪双层壳四面体化：构造、分层体积/形状数据、离线校验命令与标定建议 |
+| `docs/verification-baseline.md` | 主编辑器/视觉诊断台截图确定性与 XPBD CPU 分阶段性能基线 |
+| `docs/nedo-cut-research.md` | NeDO 切割/撕裂源码与论文调研存档（当前暂缓，不排期） |
+| `docs/cut-solver-design.md` | 可切割软组织求解器设计稿存档（当前暂缓，不排期） |
+| `docs/nedo-cloth-integration.md` | NeDO 布料/软体渲染与交互接入设计稿存档（当前暂缓，不排期） |
+| `lib/NeDO-Web-Sim`、`lib/nedo`、`lib/voxel_ray_traversal` | 嵌套普通 git clone 的外部调研仓库（非 submodule） |
 | `research/anatomy/AGENT_WORKFLOW_GUIDE.md` | 解剖参考数据坐标系、查询脚本与高效工作流指南 |
 | `research/anatomy/EXTERNAL_BODY_REFERENCES.md` | 人体测量学数据与外部标准参考 |
 | `research/anatomy/README.md` | 解剖系统研发背景与 Z-Anatomy 资料整合说明 |
