@@ -2,6 +2,8 @@
 
 > 范围：只做调研与方案，不改产品代码。基线事实来自本仓库实测（Bun 1.4 + `tools/perf-benchmark.ts`）与两套 NeDO Web 实现、论文与上游参考实现源码。
 > 结论以实际读到的源码/页面产物为准，未验证处显式标注。
+>
+> **范围修订（2026-12-17，以本条为准）**：产品范围收敛为「NeDO 软体作为可选求解器，XPBD 保持默认与回退，用户可显式选择」。**§3.3 布料层、§3.5 切割（C1/C2/C3）整体暂缓**，等找到可用的切割 demo 后再启动。P0 探测结果与当前 P0/P1 任务清单见 [nedo-p0-probe-and-tasks.md](file:///workspace/tissue-sim-demo-wjkhflap/docs/nedo-p0-probe-and-tasks.md)。
 
 ---
 
@@ -177,7 +179,7 @@ export { stepNedoViewportStage } from './viewportNedoStep';
 
 > 现状说明：`src/scene/*` 已经大量直接 `import '../anatomy/softBody'` 等内部模块（`viewportFrameStep.ts` 有 8 处）。本方案**不发起大规模重构**，新代码沿用既有风格：scene 可直接 import `anatomy/nedo/*` 的实现，但 UI/hooks 只从门面取类型与入口。
 
-### 3.3 线 A：布料层（最低风险，先落地）
+### 3.3 线 A：布料层（暂缓，不排期）
 
 - 载体：手术铺巾 / 弹力绷带 / 皮肤瓣。**不把外皮网格当布料**（外皮是水密闭合流形 + 6 体素绑定，语义冲突）。
 - 网格：`createClothGrid` 或从面板参数生成，2–3 K 顶点；`weldSurfaceMesh` 后 `renderToSim` 回映到渲染网格。
@@ -217,7 +219,7 @@ evaluateAnimationPose → boneSkinMatrices
 5. **耦合**：`skinPullForce`（真皮膜牵引）→ `setVertexForces`（限幅后），肌肉膨起已在锚点阶段进入 `muscleOffset`。**闭合耦合必须限幅**，否则 1/120 下正反馈。
 6. **开关**：`FatSolverMode = 'xpbd' | 'legacy' | 'nedo'`，`compare.html` 已经是双视口 A/B 台，直接作为验收载体；切换时复用现有 `resetFatSimBuffers` + `rebuildSimulationsForRuntime` 路径，避免历史混用。
 
-### 3.5 线 C：可切割（分三级，按代价递增）
+### 3.5 线 C：可切割（暂缓，等切割 demo；以下保留备查）
 
 | 级别 | 做法 | 单次代价 | 适用 |
 |---|---|---|---|
@@ -299,10 +301,10 @@ C2 的节流与体验约束：
 | 阶段 | 目标 | 主要改动文件 | 验收标准 | 回退 |
 |---|---|---|---|---|
 | **P0 能力探测 + 影子模式** | 不改行为，只探测 WebGPU 并暴露诊断 | `src/scene/nedoWebGpuBridge.ts`、`viewportSceneSetup.ts`、`useEditorTestBridge.ts` | 4 个入口页在无 WebGPU 浏览器完全不变；`window.__somaEditor.getState()` 增 `nedo: { supported, adapter, limits }`；`inspect-sim.mjs` 可读该字段 | 删除桥接即恢复 |
-| **P1 布料层 + C1 切割** | 在 `compare.html` 右视口挂布料 | `nedoClothLayer.ts`、`nedoCut.ts`、`viewportNedoStep.ts`、`ControlDockNedo.tsx` | 1.5 K 顶点布料 60 fps；布料帧 p95 ≤ 1.5 ms；预裂缝 20 次切割无卡顿（单次 < 0.5 ms）；无 VT/EE 相交（用 `nedo-web-sim/testing` 的 `countTriangleIntersections` 在 CLI 工具内核验） | 关闭 `nedoMode` |
-| **P2 软体脂肪 NeDO 模式** | `fatSolver: 'nedo'` | `softBody.ts`（抽锚点阶段）、`nedoSoftLayer.ts`、`viewportFrameStep.ts`、`useAnatomyEditorState.ts` | 静止站立/奔跑逐帧与 XPBD 基线比对：静止 RMS ≤ 1 mm，奔跑 RMS ≤ 10%（沿用 `compare-skin-run.ts` 门限）；p95 ≤ 6 ms；连续 10 min 无 NaN、无 `invertedTetCount` 增长 | `fatSolver: 'xpbd'`，缓冲重置路径已存在 |
-| **P3 软组织切口（C2）** | 新 `surgery` 模式 | `nedoCut.ts`、`viewportPointerController.ts`、`ControlDockNedo.tsx` | 单次切口冻结 ≤ 2 帧、重建 ≤ 50 ms；切口边缘无穿插；`getState()` 报告重建耗时 | 退出 `surgery` 模式（不做切割） |
-| **P4 收敛与文档** | 工具、索引、回归 | `tools/inspect-sim.mjs`（`--solver nedo --cut path`）、`docs/simulation-api.md`、`ARCHITECTURE.md`、`INDEX.md` | 单命令可输出「NeDO 模式 + 指定切割路径 + 指定区域特写」截图与 JSON；文档只描述当前状态 | 文档可回滚 |
+| **P1 布料层 + C1 切割（暂缓）** | 布料与切割整体搁置 | — | — | — |
+| **P2 软体脂肪 NeDO 模式（当前主线）** | 用户显式选择 `fatSolver: 'nedo'`；默认仍 XPBD | `softBody.ts`（抽锚点阶段）、`src/anatomy/nedo/tetCage.ts`、`nedoSoftLayer.ts`、`viewportFrameStep.ts`、`useAnatomyEditorState.ts`、`ControlDockNedo.tsx` | 静止 RMS ≤ 1 mm，奔跑 RMS ≤ 10%；软体阶段 p95 ≤ 6 ms（目标设备）；连续 10 min 无 NaN；不支持设备禁用选项；慢/NaN 只暂停 NeDO 并提示 | `fatSolver: 'xpbd'`，缓冲重置路径已存在 |
+| **P3 软组织切口（暂缓）** | 需要切割 demo 后再评估 | — | — | — |
+| **P4 收敛与文档** | 工具、索引、回归 | `tools/inspect-sim.mjs`（`--solver nedo --nedo-status`）、`docs/simulation-api.md`、`ARCHITECTURE.md`、`INDEX.md` | 单命令可输出「NeDO/XPDB + 指定区域特写」截图与状态 JSON；文档只描述当前状态 | 文档可回滚 |
 
 验收工具原则（延续 AGENTS 的调试工具要求）：所有 NeDO 能力必须能**一条命令**指定 `mode / 网格档位 / 迭代数 / 切割路径 / 相机区域 / 图层透明度` 并返回截图 + 状态 JSON，不允许"只能手点 UI"。
 
