@@ -28,7 +28,9 @@ const states = [
   { key: 'fatMuscular', file: '45% Fat 110% Muscle.glb' },
   { key: 'fat', file: '100% Fat 110% Muscle.glb' },
 ];
-const cropPlanes = { yMax: 1.50, yMin: 0.15, absXMax: 0.525 };
+// yMax=1.55: reference neckLower joint sits at y=1.542; 1.50 cuts through the trapezius
+// tops and produces a ~0.45 m wide boundary loop whose cap fans across the shoulders.
+const cropPlanes = { yMax: 1.55, yMin: 0.15, absXMax: 0.525 };
 
 function loadMorphedGlb(file) {
   const buf = fs.readFileSync(file);

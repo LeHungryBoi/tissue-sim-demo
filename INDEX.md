@@ -170,7 +170,7 @@
 | `src/anatomy/skinEnvelope.ts` | 1253 | 🟡 临界 | 连续外皮包络、肌肉表面+体脂皮下脂肪壳（厚度不随肌肉量改变，保留肌肉轮廓与沟槽）、乳房/胸下皱襞分离、双臀/腿根防粘连、腹部下垂脂垫；Surface Nets 抽取后接参考四边面流模板重拓扑 |
 | `src/anatomy/surfaceNets.ts` | 457 | 🟢 合规 | 双线性 Surface Nets 算法，从 3D 标量场抽取平滑等值面网格并返回采样场供模板拟合复用 |
 | `src/anatomy/skinTopologyFit.ts` | 557 | 🟡 临界 | 参考四边面流模板拟合：四态体型混合、骨架对齐 LBS、缓存覆盖拉取 + SDF 网格牛顿投影、切向松弛去褶皱 |
-| `src/anatomy/skinTopologyTemplateData.ts` | 21（生成） | 🟢 合规 | 生成资产：4 态参考模板位置/索引/骨段权重 base64（4,970 顶点 / 9,936 三角面 / 94% valence-4） |
+| `src/anatomy/skinTopologyTemplateData.ts` | 21（生成） | 🟢 合规 | 生成资产：4 态参考模板位置/索引/骨段权重 base64（5,160 顶点 / 10,316 三角面 / 94.2% valence-4） |
 | `src/anatomy/meshClosestPoint.ts` | 88 | 🟢 合规 | 均匀网格最近顶点查询（模板拟合覆盖拉取加速） |
 | `src/anatomy/skinMesh.ts` | 97 | 🟢 合规 | 最终水密人体外皮网格装配与法线平滑 |
 | `src/anatomy/skinMeshVertexBindings.ts` | 558 | 🟡 临界 | 5 区隔严格隔离的骨骼蒙皮权重绑定，48 轮区隔内 Laplacian 扩散 |
