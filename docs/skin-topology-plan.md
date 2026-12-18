@@ -293,3 +293,43 @@ node tools/skin-topology/meshMetrics.mjs .playwright-cli/skin-topology/lab/meshe
 `quadQuality`（quad min-corner p05/median、sharp<45° 占比、edge skew median/p90）现由 `tools/skin-topology/meshTopology.mjs` 的 `computeMeshMetrics` 原生计算（`fitLab` 输出与 `meshMetrics.mjs` 均打印），不再需要临时 `qstats.mjs` / `zigzag.mjs`。
 
 **Still open**: 2/2 residual bunches at the reference's dense loops/armpit (now correctly regular spacing, but small quads remain where the body shape pinches); the 2/2 body shape itself reads lumpy (separate skin-envelope issue, not topology).
+
+---
+
+## 10. 2026-12-18 follow-up: crotch / pubic mound shape (reference sagittal section) + section-view tool
+
+**Reference objects** (in `body-reference-work.blend`): `Base - 0% Fat 0% Muscle` sits at x = 0 (the lean "barbie-doll" reference the user points to); the three `Character - …` objects sit at x = 3 / 6 / 9 and are the same 16,384-vertex rest mesh with `FBMPortly` / `FBMBodybuilderSize` morphs (15/100, 45/110, 100/110). They are the same smooth anatomy — the fat states simply carry a much fuller mons fat pad. Evaluated meshes include `ARMATURE` (a shared reference pose action — thighs apart) + `SUBSURF`, so always section the *evaluated* geometry.
+
+**New tool**: `tools/blender/section_view.py` + `.playwright-cli/blender/section_view.json` — CAD-style planar cut in the live Blender GUI:
+- items from `{"source":"object","name":…}` (evaluated mesh, modifiers/shape keys applied) or `{"source":"file","file":"…json"}` (fitLab mesh, SomaForge → Blender mapping), each recentred on the body midline and offset by `x/y/z`;
+- `plane: {axis, coord, keep}` → `bmesh.ops.bisect_plane` (`clear_outer` drops the negative-normal side), open boundary filled by `holes_fill`, body / cap coloured with two materials;
+- render with `focus_view.py` (now supports `"matcolor": true` and `targets`), section view from the cut side = camera `rot: "left"` (camera on +x looking −x, screen-left = front) with halves placed side by side via `y` offsets; align heights by shifting the fit mesh `z = refCrotchBottom − fitCrotchBottom` (1/1: +0.179).
+
+**Measured sagittal silhouette** (cut at x = 0, heights relative to crotch bottom; `front`/`back` = z toward front/back; values in m):
+
+| preset | height +0.00 front / back / span | +0.08 | +0.16 |
+|---|---|---|---|
+| Base 0/0 (ref) | +0.096 / −0.044 / 0.140 | +0.115 / −0.085 / 0.201 | +0.127 / −0.086 / 0.213 |
+| old gusset (fix3) 1/1 | +0.041 / −0.054 / 0.095 | +0.091 / −0.124 / 0.215 | +0.151 / −0.138 / 0.289 |
+| **v6 1/1** | +0.075 / −0.024 / 0.099 | +0.123 / −0.096 / 0.219 | +0.171 / −0.133 / 0.304 |
+
+Front-across-x profile at the mons (raw height 0.754–0.814, binned every 2 cm in x): old gusset `x=0: +0.091, ±0.04: +0.086, ±0.06: +0.100, ±0.10: +0.126` (ring-shaped: centre lower than the sides); v6 `x=0: +0.121, ±0.06: +0.112, ±0.10: +0.126` (broad dome, no valley; ±0.04: +0.110). Ref 100/110 at the same relative height reaches front ≈ +0.155 at x = 0 and +0.140 at x = ±0.10; Base 0/0 reaches +0.119 / +0.100.
+
+**Change** (`src/anatomy/skinEnvelope.ts`, single teardrop gusset re-parameterised, no extra component):
+- `gussetRx 0.042→0.060`, `gussetRy 0.062→0.072`, `gussetRz 0.060→0.072`, `gussetCy hipY−0.120→hipY−0.110`, `gussetCz −0.018→+0.012`, `taper −0.7→−0.3`, smoothMin k `0.020→0.032` (with the existing fat terms unchanged).
+- Effect: crotch mass moves ~3 cm forward and becomes a broad rounded mound; matched centre depth (+0.028 vs ref base +0.026) and fitted bottom height (raw 0.678 = same as before).
+- **Why not bigger**: a separate forward capsule ("pouch", 88–104 mm max edge, read as a vertical ridge in front view) or a floor-bar + separate mound (162 mm edges) or a single broad ellipsoid rx 0.15 (193 mm edges, fit tangles: some crotch vertices stop on the wrong side) all broke the fit — the 5,351-vertex template can only be stretched so far around the groin before tangential relaxation loses the loop flow. Sticking to the single re-parameterised gusset keeps the fit identical in quality.
+
+**Fit metrics after v6** (fitLab, default options, `--tag v6`, all tested presets rebuilt): 1/1 `max edge 61.8 mm, <15° 0.4%, >120° 1.9%, p95 dihedral 22.3°, quad min-corner med 82.5°, skew 0.073`; 0/0 72.6 mm / 0.0% / 0.9% (same as fix3); 2/2 106.7 mm / 8.5% / 7.7%; no spikes anywhere.
+
+**Visual**: `.playwright-cli/blender/sec_v6_vs_base.png` (sagittal cut: Base 0/0 vs v6 1/1, aligned bottoms), `v6_front.png` (front quad-wire close-up), `.playwright-cli/inspect-sim/v6_app_11_pelvis.png` (in-app). Blender gallery refreshed to `QUAD G4 *` (10 presets, x = 20…38, from `_v6_current.json`).
+
+**Repro**:
+```bash
+bun tools/skin-topology/fitLab.ts --presets "0,0;0.1,0.1;0.5,0.5;0,1;1,0;1,1;0.5,1.5;1.5,0.5;1.5,1.5;2,2" --stages current --tag v6 --rebuild
+node tools/blender/blender-rpc.mjs exec --file tools/blender/section_view.py
+node tools/blender/blender-rpc.mjs exec --file tools/blender/focus_view.py
+node tools/blender/blender-rpc.mjs shot .playwright-cli/blender/sec_v6_vs_base.png
+```
+
+**Still open**: at the very lowest 1 cm the crotch bottom span is 0.099 vs 0.140 (reference base) — the single teardrop cannot make the underside broader without the failing constructs above; the forward bulge at the mons is ~3 cm shallower than the 100/110 reference. Further improvement needs template-aware groin handling (e.g. adjusting LBS placement of the crotch loop before fitting, or extra crotch loops), not more SDF tuning.

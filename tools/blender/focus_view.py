@@ -31,7 +31,9 @@ r.view_distance = p.get('dist', 2.0)
 r.view_rotation = Euler(ROTS[p.get('rot', 'front')], 'XYZ').to_quaternion()
 sp.shading.type = 'SOLID'
 sp.shading.light = p.get('light', 'STUDIO')
-if 'color' in p:
+if p.get('matcolor'):
+    sp.shading.color_type = 'MATERIAL'
+elif 'color' in p:
     sp.shading.color_type = 'SINGLE'
     sp.shading.single_color = p['color']
 sp.overlay.show_wireframes = bool(p.get('wire', False))
