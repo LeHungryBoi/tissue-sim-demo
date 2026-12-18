@@ -529,7 +529,13 @@ export function fitSkinTopologyTemplate(
     projectAll();
     areaNow = updateNormalsAndArea();
     if (debug && (it % 10 === 0 || it === iterations - 1)) {
-      console.log(`fit iter ${it}: area=${areaNow.toFixed(3)} targetArea=${targetArea.toFixed(3)} scale=${areaScale.toFixed(3)}`);
+      let maxDev = 0, farCount = 0;
+      for (let v = 0; v < n; v++) {
+        const ad = Math.abs(sampleGrid(pos[v * 3], pos[v * 3 + 1], pos[v * 3 + 2]));
+        if (ad > maxDev) maxDev = ad;
+        if (ad > 0.03) farCount++;
+      }
+      console.log(`fit iter ${it}: area=${areaNow.toFixed(3)} targetArea=${targetArea.toFixed(3)} scale=${areaScale.toFixed(3)} maxOffSurface=${maxDev.toFixed(4)} far=${farCount}`);
     }
   }
 

@@ -76,12 +76,13 @@ export function extractSurfaceNetsMesh(
   const halfDiag = 0.5 * Math.hypot(BLOCK * dx, BLOCK * dy, BLOCK * dz) * 1.45 + 0.015;
   const evalVoxel = (x: number, y: number, z: number): number => {
     if (
-      x === 0 ||
-      x === nx - 1 ||
-      y === 0 ||
-      y === ny - 1 ||
-      z === 0 ||
-      z === nz - 1
+      !fullField &&
+      (x === 0 ||
+        x === nx - 1 ||
+        y === 0 ||
+        y === ny - 1 ||
+        z === 0 ||
+        z === nz - 1)
     ) {
       return 0.05;
     }
