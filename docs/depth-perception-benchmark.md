@@ -72,3 +72,8 @@ Answer key check: all agents returned the correct nearer landmark for all 10 pai
 # blind folders: .playwright-cli/depth_bench/agents/{a7f3,b2e9,c5d1,d8a4,e1c6,f4b8,g6e2,h3d7}/
 # mapping: .playwright-cli/depth_bench/mapping.json ; scores: results.json ; sheets: make_report_assets.py
 ```
+
+
+## Follow-up (fast A/B glance)
+
+Two user-requested edits to the benchmark winner `viridis`: replace near yellow with red (`redviridis`), then replace the dull teal/slate mid-band between green and purple with vivid cyan/electric blue (`redvivid`). One fast fresh-context subagent saw both side by side: **B = `redvivid` 9/10 vs A = `viridis` 7/10** ("stronger warm/cool contrast; near/far arms and legs easier to distinguish"). **Final depth palette: `redvivid` (default in `depth_perception.py`).** Final render: `.playwright-cli/depth_bench/raw/redvivid.png`.

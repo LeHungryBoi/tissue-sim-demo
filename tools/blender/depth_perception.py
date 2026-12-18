@@ -67,6 +67,22 @@ COLORMAPS = {
         (0.75, (42, 108, 143)),
         (1.00, (68, 1, 84)),
     ],
+    # viridis with the near-end yellow swapped for red (blind test variant)
+    'redviridis': [
+        (0.00, (255, 72, 64)),
+        (0.25, (122, 209, 81)),
+        (0.50, (34, 168, 132)),
+        (0.75, (42, 108, 143)),
+        (1.00, (68, 1, 84)),
+    ],
+    # redviridis with the dull teal/slate mid-band swapped for vivid cyan/electric blue
+    'redvivid': [
+        (0.00, (255, 70, 62)),
+        (0.24, (118, 222, 88)),
+        (0.48, (0, 205, 255)),
+        (0.72, (58, 92, 255)),
+        (1.00, (132, 24, 178)),
+    ],
     'coolwarm': [
         (0.00, (255, 214, 96)),
         (0.22, (248, 134, 74)),
@@ -277,7 +293,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--scene', default='.playwright-cli/blender/depth_scene.json')
     ap.add_argument('--out', default='.playwright-cli/blender/depth_perception.png')
-    ap.add_argument('--colormap', default='thermal', choices=sorted(set(COLORMAPS) | set(QUANT_BANDS)))
+    ap.add_argument('--colormap', default='redvivid', choices=sorted(set(COLORMAPS) | set(QUANT_BANDS)))
     ap.add_argument('--contours', type=float, default=0.0, help='isolines every N metres (e.g. 0.05)')
     ap.add_argument('--title', default='Depth perception view')
     ap.add_argument('--subtitle', default='')
