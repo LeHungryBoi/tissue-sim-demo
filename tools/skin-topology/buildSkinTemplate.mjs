@@ -9,7 +9,8 @@
  *   2. Extract the largest connected body component and crop to SomaForge's body domain
  *      (neck / wrist / ankle cut planes).
  *   3. Keep whole quad pairs (two triangles per quad) and cap the five cut boundary loops
- *      with triangle fans so the result is a closed watertight genus-0 mesh.
+ *      with all-quad a×b Coons grids so the result is a closed watertight genus-0 mesh
+ *      whose interior cap vertices stay valence-4.
  *   4. Emit `src/anatomy/skinTopologyTemplateData.ts` with Float32 state positions and
  *      Uint16 indices, base64-packed for synchronous runtime decode.
  *
@@ -29,7 +30,7 @@ const states = [
   { key: 'fat', file: '100% Fat 110% Muscle.glb' },
 ];
 // yMax=1.55: reference neckLower joint sits at y=1.542; 1.50 cuts through the trapezius
-// tops and produces a ~0.45 m wide boundary loop whose cap fans across the shoulders.
+// tops and produces a ~0.45 m wide boundary loop whose Coons cap has to span the shoulders.
 const cropPlanes = { yMax: 1.55, yMin: 0.15, absXMax: 0.525 };
 
 function loadMorphedGlb(file) {
@@ -208,7 +209,7 @@ function buildStateMesh(ref, crop, capLayout, origEdges) {
         );
       }
     }
-    // All-quad cap cells; winding matches the fan-cap orientation (boundary edges reversed).
+    // All-quad cap cells; winding matches the reference surface quads (boundary edges reversed).
     for (let j = 0; j < b; j++) {
       for (let i = 0; i < a; i++) {
         const A = gid[j * (a + 1) + i];

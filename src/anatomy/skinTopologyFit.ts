@@ -5,10 +5,16 @@
  * quad-flow body template (clean loops, 94% valence-4 quad graph), fitted to the
  * live procedural skin surface:
  *   1. Blend the four reference body states to match current bodyFat / muscleMass.
- *   2. Iterate forward pulls (target skin vertices -> template surface) with a cached
- *      closest-triangle correspondence, and backward pulls (template vertices projected
- *      onto the exact procedural skin SDF via Newton steps, preserving muscle creases).
- *   3. Laplacian-smooth the displacement field so warping stays regular, then apply.
+ *   2. Re-pose the blended template onto SomaForge's A-pose joints with the baked
+ *      reference skin weights (skeleton-aligned linear blend skinning).
+ *   3. Iterate: project every template vertex onto the procedural skin SDF zero level
+ *      (trilinear grid sampling + Newton step, clamped to the SDF domain), then
+ *      redistribute vertices on the surface with tangential Laplacian relaxation over
+ *      the quad-boundary neighbour graph and a compression-only spring along boundary
+ *      edges plus both quad diagonals.
+ *
+ * The quad-grid caps at the neck / wrist / ankle cuts are part of the template asset
+ * (`buildSkinTemplate.mjs`), not built at runtime.
  */
 import { computeVertexNormalsFast } from './surfaceNets';
 import type { Vec3 } from './types';
@@ -341,28 +347,94 @@ export function fitSkinTopologyTemplate(
     return { positions: pos, normals, indices };
   }
 
-  // CSR neighbor lists from triangle connectivity (dedupe) + rest edge lengths.
-  const nbrSets: Set<number>[] = Array.from({ length: n }, () => new Set<number>());
-  for (let t = 0; t < indices.length; t += 3) {
-    const a = indices[t], b = indices[t + 1], c = indices[t + 2];
-    nbrSets[a].add(b); nbrSets[a].add(c);
-    nbrSets[b].add(a); nbrSets[b].add(c);
-    nbrSets[c].add(a); nbrSets[c].add(b);
-  }
-  let totalNbr = 0;
-  for (let v = 0; v < n; v++) totalNbr += nbrSets[v].size;
-  const nbrStart = new Int32Array(n + 1);
-  const nbrList = new Int32Array(totalNbr);
-  const restLen = new Float32Array(totalNbr);
-  for (let v = 0, o = 0; v < n; v++) {
-    nbrStart[v] = o;
-    for (const u of nbrSets[v]) {
-      nbrList[o] = u;
-      restLen[o] = Math.hypot(pos[u * 3] - pos[v * 3], pos[u * 3 + 1] - pos[v * 3 + 1], pos[u * 3 + 2] - pos[v * 3 + 2]);
-      o++;
+  // The mesh is stored as paired triangles: two triangles per quad share the quad's
+  // diagonal, which is a triangulation artifact rather than a grid edge.
+  //  - Relaxation uses only the quad-boundary neighbours. Feeding the diagonal into the
+  //    neighbour centroid would give only the two diagonal-owning corners of each quad an
+  //    extra neighbour, displacing them toward their opposite corner and bending straight
+  //    edge loops into a brick/zigzag pattern.
+  //  - Springs act on boundary edges (rest length x area scale, compression-only) and on
+  //    both quad diagonals, which keeps quads from shearing into rhombi.
+  const relaxSets: Set<number>[] = Array.from({ length: n }, () => new Set<number>());
+  const springSets: Set<number>[] = Array.from({ length: n }, () => new Set<number>());
+  const addRelaxEdge = (a: number, b: number): void => {
+    relaxSets[a].add(b);
+    relaxSets[b].add(a);
+  };
+  const addSpringEdge = (a: number, b: number): void => {
+    springSets[a].add(b);
+    springSets[b].add(a);
+  };
+  const addTriangleEdges = (a: number, b: number, c: number): void => {
+    addRelaxEdge(a, b); addRelaxEdge(b, c); addRelaxEdge(c, a);
+    addSpringEdge(a, b); addSpringEdge(b, c); addSpringEdge(c, a);
+  };
+  let t = 0;
+  for (; t + 5 < indices.length; t += 6) {
+    const picks = [...new Set([
+      indices[t], indices[t + 1], indices[t + 2],
+      indices[t + 3], indices[t + 4], indices[t + 5],
+    ])];
+    // The edge shared by both triangles is the quad diagonal.
+    const shared = [indices[t], indices[t + 1], indices[t + 2]].filter(
+      (v, i, arr) => arr.indexOf(v) === i && (v === indices[t + 3] || v === indices[t + 4] || v === indices[t + 5]),
+    );
+    if (picks.length !== 4 || shared.length !== 2) {
+      addTriangleEdges(indices[t], indices[t + 1], indices[t + 2]);
+      addTriangleEdges(indices[t + 3], indices[t + 4], indices[t + 5]);
+      continue;
     }
-    nbrStart[v + 1] = o;
+    const [d0, d1] = shared;
+    const t1 = [indices[t], indices[t + 1], indices[t + 2]];
+    const t2 = [indices[t + 3], indices[t + 4], indices[t + 5]];
+    const u = t1.find((v) => v !== d0 && v !== d1);
+    const w = t2.find((x) => x !== d0 && x !== d1);
+    if (u === undefined || w === undefined) {
+      addTriangleEdges(t1[0], t1[1], t1[2]);
+      addTriangleEdges(t2[0], t2[1], t2[2]);
+      continue;
+    }
+    // Quad boundary cycle: shared corner -> w -> shared corner -> u -> back.
+    const cycle = [d0, w, d1, u];
+    for (let i = 0; i < 4; i++) {
+      const a = cycle[i], b = cycle[(i + 1) % 4];
+      addRelaxEdge(a, b);
+      addSpringEdge(a, b);
+    }
+    addSpringEdge(d0, d1);
+    addSpringEdge(u, w);
   }
+  for (; t + 2 < indices.length; t += 3) addTriangleEdges(indices[t], indices[t + 1], indices[t + 2]);
+
+  interface EdgeGraph {
+    start: Int32Array;
+    list: Int32Array;
+    rest: Float32Array;
+  }
+  const buildGraph = (sets: Set<number>[]): EdgeGraph => {
+    let total = 0;
+    for (let v = 0; v < n; v++) total += sets[v].size;
+    const start = new Int32Array(n + 1);
+    const list = new Int32Array(total);
+    const rest = new Float32Array(total);
+    for (let v = 0, o = 0; v < n; v++) {
+      start[v] = o;
+      for (const u of sets[v]) {
+        list[o] = u;
+        rest[o] = Math.hypot(pos[u * 3] - pos[v * 3], pos[u * 3 + 1] - pos[v * 3 + 1], pos[u * 3 + 2] - pos[v * 3 + 2]);
+        o++;
+      }
+      start[v + 1] = o;
+    }
+    return { start, list, rest };
+  };
+  const relaxGraph = buildGraph(relaxSets);
+  const springGraph = buildGraph(springSets);
+  const nbrStart = relaxGraph.start;
+  const nbrList = relaxGraph.list;
+  const springStart = springGraph.start;
+  const springList = springGraph.list;
+  const restLen = springGraph.rest;
   const restArea = totalTriangleArea(pos, indices, triCount);
   const targetIndices = options.targetIndices;
   const targetArea = targetIndices ? totalTriangleArea(targetPositions, targetIndices, targetIndices.length / 3) : 0;
@@ -411,6 +483,17 @@ export function fitSkinTopologyTemplate(
   const cellY = (gMax[1] - gMin[1]) / Math.max(1, ny - 1);
   const cellZ = (gMax[2] - gMin[2]) / Math.max(1, nz - 1);
   const eps = 0.6 * Math.min(cellX, cellY, cellZ);
+  // Keep vertices inside the sampled SDF domain: outside it the clamped trilinear
+  // gradient is zero, so a vertex that escapes a boundary can never be projected back.
+  const domMinX = gMin[0] + 1.5 * cellX, domMaxX = gMax[0] - 1.5 * cellX;
+  const domMinY = gMin[1] + 1.5 * cellY, domMaxY = gMax[1] - 1.5 * cellY;
+  const domMinZ = gMin[2] + 1.5 * cellZ, domMaxZ = gMax[2] - 1.5 * cellZ;
+  const clampDomain = (x: number, y: number, z: number): void => {
+    if (x < domMinX) x = domMinX; else if (x > domMaxX) x = domMaxX;
+    if (y < domMinY) y = domMinY; else if (y > domMaxY) y = domMaxY;
+    if (z < domMinZ) z = domMinZ; else if (z > domMaxZ) z = domMaxZ;
+    g3[0] = x; g3[1] = y; g3[2] = z;
+  };
   const inv4e = 1 / (4 * eps);
   const g3 = new Float32Array(3);
   const grad = (x: number, y: number, z: number, out: Float32Array): void => {
@@ -438,9 +521,10 @@ export function fitSkinTopologyTemplate(
       const k = maxLen / l;
       mx *= k; my *= k; mz *= k;
     }
-    pos[v3] = x + mx;
-    pos[v3 + 1] = y + my;
-    pos[v3 + 2] = z + mz;
+    clampDomain(x + mx, y + my, z + mz);
+    pos[v3] = g3[0];
+    pos[v3 + 1] = g3[1];
+    pos[v3 + 2] = g3[2];
   };
   const projectAll = (): void => {
     for (let s = 0; s < projectSubsteps; s++) {
@@ -493,9 +577,15 @@ export function fitSkinTopologyTemplate(
         let fx = 0, fy = 0, fz = 0;
         for (let k = s0; k < s1; k++) {
           const u = nbrList[k] * 3;
-          const dx = pos[u] - px, dy = pos[u + 1] - py, dz = pos[u + 2] - pz;
           bx += pos[u]; by += pos[u + 1]; bz += pos[u + 2];
-          if (springStrength > 0) {
+        }
+        // Tangential Laplacian part (toward quad-boundary neighbour centroid).
+        let tx = bx / (s1 - s0) - px, ty = by / (s1 - s0) - py, tz = bz / (s1 - s0) - pz;
+        if (springStrength > 0) {
+          const e0 = springStart[v], e1 = springStart[v + 1];
+          for (let k = e0; k < e1; k++) {
+            const u = springList[k] * 3;
+            const dx = pos[u] - px, dy = pos[u + 1] - py, dz = pos[u + 2] - pz;
             const l = Math.hypot(dx, dy, dz);
             if (l > 1e-6) {
               const target = springTarget === 'uniform' ? uniformEdge : restLen[k] * scale;
@@ -505,12 +595,10 @@ export function fitSkinTopologyTemplate(
               }
             }
           }
+          // Rest-length spring part.
+          const kSpring = 0.5 / Math.max(1, e1 - e0);
+          fx *= kSpring; fy *= kSpring; fz *= kSpring;
         }
-        const cnt = s1 - s0;
-        // Tangential Laplacian part (toward neighbor centroid, projected onto tangent plane).
-        let tx = bx / cnt - px, ty = by / cnt - py, tz = bz / cnt - pz;
-        // Rest-length edge spring part (scaled rest edge lengths).
-        fx *= 0.5 / cnt; fy *= 0.5 / cnt; fz *= 0.5 / cnt;
         let mx = relaxStrength * tx + springStrength * fx;
         let my = relaxStrength * ty + springStrength * fy;
         let mz = relaxStrength * tz + springStrength * fz;
@@ -522,7 +610,8 @@ export function fitSkinTopologyTemplate(
           const k = cap / l;
           mx *= k; my *= k; mz *= k;
         }
-        pos[v3] = px + mx; pos[v3 + 1] = py + my; pos[v3 + 2] = pz + mz;
+        clampDomain(px + mx, py + my, pz + mz);
+        pos[v3] = g3[0]; pos[v3 + 1] = g3[1]; pos[v3 + 2] = g3[2];
       }
     }
 

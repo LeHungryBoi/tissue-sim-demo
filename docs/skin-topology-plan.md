@@ -147,11 +147,11 @@ The project-owned reference body model solves the template-authoring/licensing b
 2. **Runtime fit** (`src/anatomy/skinTopologyFit.ts`, called from `skinEnvelope.ts` right after Surface Nets extraction, with `targetIndices` for the target area estimate):
    - Blend the four evaluated reference shapes for current `bodyFat` / `muscleMass` (RBF weights over the four reference states);
    - Apply skeleton-aligned linear blend skinning from baked reference segment weights onto SomaForge's A-pose joints (maps limb angles/proportions such as the wider SomaForge leg abduction without bridging at knees/ankles);
-   - Iterate `iterations` (default 200): project every vertex onto the target SDF zero level (`extractSurfaceNetsMesh(..., fullField=true)` now evaluates a true SDF everywhere, including boundary voxels, so deep-interior starting shapes such as 2/2 project correctly), then run `relaxPasses` (3) tangential-Laplacian redistribution passes and a compression-only rest-length edge spring toward `restLen × sqrt(targetArea / restArea)` (strength 0.6), re-projecting after each round;
+   - Iterate `iterations` (default 200): project every vertex onto the target SDF zero level (`extractSurfaceNetsMesh(..., fullField=true)` now evaluates a true SDF everywhere, including boundary voxels, so deep-interior starting shapes such as 2/2 project correctly; every projection and relaxation move is clamped inside the sampled SDF domain so a vertex cannot escape into the zero-gradient region), then run `relaxPasses` (3) tangential-Laplacian redistribution passes over the **quad-boundary neighbour graph only** (the triangulation diagonal is excluded: only the two diagonal-owning corners of a quad would otherwise get a fifth neighbour, displacing them toward the opposite corner and bending straight edge loops into a zigzag) and a compression-only rest-length edge spring toward `restLen × sqrt(targetArea / restArea)` (strength 0.6) along boundary edges **and both quad diagonals** (keeps quads from shearing into rhombi), re-projecting after each round;
    - The nearest-vertex forward pulls and displacement-field smoothing of the first iteration were removed (they clustered vertices into creases and collapsed limbs at high fat/muscle).
    - Cost is ~1–2 s in Node/V8 under contention (200 iterations × 5,351 verts); SDF residual after fit is at grid noise level (max |d| ≈ 0.0002 m).
 3. **Downstream**: zone classification, binding, voxel/fascia builders all consume the new `positions/indices` unchanged (fascia now shares the same clean topology; skin vertex count drops from ~14.5k Surface Nets verts to 5,351 template verts, which also reduces physics/memory cost).
-4. **Known remaining issue**: at extreme 200% fat / 200% muscle the reference template's intentionally dense loops (nipples, navel, groin) stay locally dense on the swollen target and the armpit/groin concave regions still hold small bunches (≈4.8% triangles <15°, 7.8% >120° at 2/2); no global collapse, spikes or fold-over remain. Normal 0–150% presets are clean (≤1.4% triangles <15°, p95 dihedral ≤26°).
+4. **Known remaining issue**: at extreme 200% fat / 200% muscle the reference template's intentionally dense loops (nipples, navel, groin) stay locally dense on the swollen target and the neck/armpit concave regions still hold small bunches (≈8.5% triangles <15°, 7.4% >120° at 2/2 after the quad-graph relaxation of §9; the quad lattice itself is now regular there too — quad min-corner median 77°, edge skew 0.107); no global collapse, spikes or fold-over remain. Normal presets are clean (≤1.2% triangles <15° up to 1.5/0.5; p95 dihedral ≤28°).
 
 **Do not pursue** QEF/higher-res isosurface as a topology fix (resolution-invariant irregularity).
 
@@ -253,3 +253,43 @@ In-app screenshots at 0/0, 1/1, 2/2 were verified with `tools/inspect-sim.mjs` (
 - Baselines assuming 5,160 verts (`compare-skin` `.sksn`, `tests/fixtures/body-weight-reference.json`) need re-recording when those checks are used again.
 - `tools/skin-topology/fitLab.ts` + `tools/blender/*` are dev-only tools (not imported by the app).
 - **Wireframe display (2026-12-18 follow-up)**: the skin mesh is stored as paired triangles (100% paired = 5,349 quads), so a raw `wireframe` material draws every quad diagonal and reads as triangle soup. App skin wireframe overlay now uses `src/scene/skinQuadWire.ts` + `LineSegments` sharing the dynamic position attribute and drawing only the 4 quad-boundary edges per pair; `tools/blender/import_quads.py` merges paired triangles back to quads in Blender so fitted meshes can be inspected with the same quad wireframe as the reference models. Reference quad-wire comparisons live in `.playwright-cli/blender/q_ref_*_torso.png`, `q_new_*_torso.png`, composite `quad_wire_compare.png`.
+
+---
+
+## 9. 2026-12-18 follow-up: quad-graph relaxation (zigzag loops) + domain clamp
+
+**What was wrong**: the fitted mesh showed vertical/horizontal edge loops zigzagging left-right (a "brick"/diamond lattice) on torso and legs even though the skinned template is a clean square grid.
+1. **Relaxation included the triangulation diagonal.** Each quad is stored as two triangles sharing its diagonal; the neighbour set built from triangle edges gave only the two diagonal-owning corners 5 neighbours (edge neighbours + opposite corner), so Laplacian relaxation displaced exactly those vertices toward the opposite corner every pass. The other two corners had 4 neighbours. The alternating per-vertex bias is the zigzag.
+2. **Springs along one diagonal only** could not penalise shear: a sheared quad has one short and one long diagonal; the sheared state is an equilibrium of the 4-neighbour Laplacian.
+3. **Escaping the SDF domain**: a vertex pushed outside the sampled SDF grid landed where the clamped trilinear gradient is zero, so projection could never pull it back (0/1 with the new relax: one vertex stuck 0.18 m behind the buttock, 190 mm edges).
+
+**What changed** (`src/anatomy/skinTopologyFit.ts`):
+- Neighbour graph construction now decodes the paired triangles: quad-boundary cycle (`d0 → w → d1 → u`) drives relaxation; springs act on the 4 boundary edges **plus both diagonals** of each quad (rest lengths from the skinned template, target `restLen × areaScale`, still compression-only).
+- Every relaxation and projection move is clamped to the SDF grid interior (`1.5 × cell` margin) via `clampDomain`, applied inside `projectVertex` and the relaxation update.
+- Stale header/comment text removed (old forward-pull/displacement-smooth description in `skinTopologyFit.ts`; "triangle fan" cap wording in `buildSkinTemplate.mjs`).
+
+**Measured** (fitLab `--stages current`, default options; `quad` metrics computed on the decoded quad cycles, `turn` = change of direction at a vertex between its two opposite quad edges; `bad` = turn < 135°):
+
+| preset | fit | quad min-corner p05 / med | quad edge skew med / p90 | vertical turn bad | tri <15° | tri >120° | p95 dih | longest quad edge |
+|---|---|---|---|---|---|---|---|---|
+| initial 1/1 | skinned template | 42.2° / 76.1° | 0.144 / 0.375 | 2.3% | 4.2% | 6.5% | 31.9° | — |
+| 1/1 | before (g2) | 45.8° / 62.0° | 0.299 / 0.467 | 17.5% | 0.2% | 0.7% | 19.4° | — |
+| 1/1 | **after (fix3)** | **60.1° / 82.5°** | **0.072 / 0.226** | **3.3%** | 0.4% | 1.8% | 22.5° | 48 mm |
+| 2/2 | before (g2) | 25.1° / 56.6° | 0.319 / 0.534 | 33.2% | 4.8% | 7.8% | 35.5° | — |
+| 2/2 | **after (fix3)** | **39.0° / 77.3°** | **0.107 / 0.338** | **6.0%** | 8.5% | 7.4% | 31.0° | 76 mm |
+| 0/1 | before (g2) | — | — | — | 0.0% | 0.1% | 24.1° | ~56 mm |
+| 0/1 | **after (fix3)** | — | — | — | 0.0% | 1.1% | 27.4° | 65 mm |
+
+Triangle-angle fractions rose slightly because the old zigzag happened to align many quads favourably for the fixed triangulation diagonal; the quad lattice itself is much closer to the skinned template (skew 0.30→0.07 at 1/1, 0.32→0.11 at 2/2, vertical turn regressions 17.5%→3.3% and 33.2%→6.0%).
+Other presets (fix3, tri <15° / >120° / p95 dihedral): 0/0 0.0/0.9/27.8, 0.1/0.1 0.0/1.1/24.0, 0.5/0.5 0.0/1.1/22.1, 1/0 0.0/1.1/21.3, 0.5/1.5 0.1/1.7/25.0, 1.5/0.5 1.2/2.8/21.0, 1.5/1.5 1.8/4.0/24.2. Longest quad edge at 2/2 is 76 mm (hip side), no spike outliers.
+
+**Visual**: Blender quad-wire close-ups `.playwright-cli/blender/zz_fit_close.png` (before, brick lattice) vs `zz_fix2_close.png` (after, straight loops), 2/2 full/torso/legs `f3_22_full.png`, `f3_22_torso.png`, `f3_22_legs.png`; in-app captures `.playwright-cli/inspect-sim/f3_app_11_torso.png`, `f3_app_11_pelvis.png`, `f3_app_22_torso.png`. Blender gallery re-imported as `QUAD F3 *` (10 presets, x = 20…38).
+
+**Repro**:
+```bash
+bun tools/skin-topology/fitLab.ts --presets "0,0;0.1,0.1;0.5,0.5;0,1;1,0;1,1;0.5,1.5;1.5,0.5;1.5,1.5;2,2" --stages current --tag fix3
+node .playwright-cli/qstats.mjs .playwright-cli/skin-topology/lab/meshes/f100_m100_zz_initial.json .playwright-cli/skin-topology/lab/meshes/f100_m100_g2_current.json .playwright-cli/skin-topology/lab/meshes/f100_m100_fix3_current.json
+```
+(`qstats.mjs` / `zigzag.mjs` are ad-hoc dev scripts under `.playwright-cli/`.)
+
+**Still open**: 2/2 residual bunches at the reference's dense loops/armpit (now correctly regular spacing, but small quads remain where the body shape pinches); the 2/2 body shape itself reads lumpy (separate skin-envelope issue, not topology).
