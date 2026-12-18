@@ -17,6 +17,25 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 COLORMAPS = {
+    # multi-hue prism ramp (default): near cream -> yellow -> green -> teal -> blue ->
+    # violet -> magenta -> red -> dark red far. Many distinct hues across the body depth.
+    'spectrum': [
+        (0.00, (255, 247, 212)),
+        (0.07, (255, 229, 92)),
+        (0.14, (197, 236, 84)),
+        (0.21, (108, 224, 120)),
+        (0.28, (48, 214, 180)),
+        (0.35, (40, 196, 236)),
+        (0.43, (52, 150, 245)),
+        (0.51, (78, 104, 232)),
+        (0.59, (124, 84, 224)),
+        (0.67, (176, 76, 214)),
+        (0.75, (222, 74, 182)),
+        (0.82, (245, 72, 124)),
+        (0.89, (246, 78, 66)),
+        (0.95, (214, 52, 44)),
+        (1.00, (150, 24, 30)),
+    ],
     # near = bright warm, far = deep cool (monotonic luminance)
     'thermal': [
         (0.00, (255, 246, 190)),
@@ -215,7 +234,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--scene', default='.playwright-cli/blender/depth_scene.json')
     ap.add_argument('--out', default='.playwright-cli/blender/depth_perception.png')
-    ap.add_argument('--colormap', default='thermal', choices=sorted(COLORMAPS))
+    ap.add_argument('--colormap', default='spectrum', choices=sorted(COLORMAPS))
     ap.add_argument('--title', default='Depth perception view')
     ap.add_argument('--subtitle', default='')
     ap.add_argument('--supersample', type=int, default=2)

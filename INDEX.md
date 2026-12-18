@@ -226,7 +226,7 @@
 | `tools/perf-benchmark.ts` | 683 | 🟡 临界 | CPU 阶段级性能基准（`npm run bench`），精确测量装配与每帧模拟毫秒数 |
 | `tools/snapshot-body-weight.ts` | 67 | 🟢 合规 | 体成分重量基准网格生成器（生成 `body-weight-reference.json`） |
 | `tools/visual-inspector/render.mjs` | 272 | 🟢 合规 | 本地无头浏览器截屏诊断套件（`SOMA_REAL_GPU=1` 使用 headed 真实 GPU） |
-| `tools/blender/*` | — | 🟢 合规 | 本地 Blender 5.3 桥接与诊断脚本：`blender-rpc.mjs`（MCP addon 9877 端口直连 CLI）、`import_meshes.py`/`import_live_skin.py`（导入拟合网格 JSON）、`import_quads.py`（成对三角合并回四边面）、`focus_view.py`（相机/线框/材质色/完整 solid shading 参数/截图）、`section_view.py`（CAD 式平面剖切 + 封盖着色）、`shading_sheet.mjs`（Studio/MatCap/Flat 全明暗模式对比接触表）、`dump_depth_scene.py` + `depth_perception.py`（视口相机欧氏距离假彩色深度图 + 顶部图例条） |
+| `tools/blender/*` | — | 🟢 合规 | 本地 Blender 5.3 桥接与诊断脚本：`blender-rpc.mjs`（MCP addon 9877 端口直连 CLI）、`import_meshes.py`/`import_live_skin.py`（导入拟合网格 JSON）、`import_quads.py`（成对三角合并回四边面）、`focus_view.py`（相机/线框/材质色/完整 solid shading 参数/截图）、`section_view.py`（CAD 式平面剖切 + 封盖着色）、`shading_sheet.mjs`（Studio/MatCap/Flat 明暗对比接触表；内置 `check_normal+y` 法线可视化亦已记录）、`dump_depth_scene.py` + `depth_perception.py`（视口相机欧氏距离多色相假彩色深度图 + 顶部图例条） |
 | `tools/visual-inspector/package.json` | 1 | 🟢 合规 | 视觉检视套件包配置 |
 | `tools/visual-inspector/README.md` | 7 | 🟢 合规 | 视觉检视套件说明 |
 
