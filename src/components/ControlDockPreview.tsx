@@ -30,7 +30,7 @@ const NEDO_SLIDERS: readonly NedoSliderSpec[] = [
     label: 'Damping',
     ariaLabel: 'NeDO Tissue Damping',
     title:
-      'Velocity damping rate (0–4 1/s, default 1.1). Higher = swings settle faster with less rebound.',
+      'Velocity damping rate (0–2 1/s, default 0.45). Higher = swings settle faster with less rebound.',
     format: (v) => `${v.toFixed(2)}/s`,
     displayWidth: 'w-14',
   },
@@ -48,7 +48,7 @@ const NEDO_SLIDERS: readonly NedoSliderSpec[] = [
     label: 'Tether Strength',
     ariaLabel: 'NeDO Tether Strength',
     title:
-      'Anchor spring angular frequency ω (90–240 rad/s, default 120). Higher = cage follows the skeleton pose more tightly; lower = looser, larger lag.',
+      'Base anchor spring angular frequency ω (10–90 rad/s, default 36). Higher = tighter, smaller lag; lower = looser, larger swing. Per-vertex fat depth tightens shallow limb fat and lets deep chest/glute fat swing more.',
     format: (v) => `${v.toFixed(0)} rad/s`,
     displayWidth: 'w-14',
   },
@@ -57,7 +57,7 @@ const NEDO_SLIDERS: readonly NedoSliderSpec[] = [
     label: 'Tether Damping',
     ariaLabel: 'NeDO Tether Damping',
     title:
-      'Anchor spring damping ratio ζ (0–0.40, default 0). Higher = heavier viscous drag on the cage (smoother, more lag under fast motion).',
+      'Anchor spring damping ratio ζ (0–0.40, default 0.18). Higher = heavier viscous drag on the cage (smoother, more lag under fast motion).',
     format: (v) => v.toFixed(2),
     displayWidth: 'w-9',
   },
@@ -66,7 +66,7 @@ const NEDO_SLIDERS: readonly NedoSliderSpec[] = [
     label: 'Max Disp',
     ariaLabel: 'NeDO Max Displacement',
     title:
-      'Safety clamp on per-vertex cage displacement (20–150 mm, default 100 mm).',
+      'Displacement clamp for the thickest fat (20–150 mm, default 100 mm); shallow limb fat is clamped to its own smaller local cap automatically.',
     format: (v) => `${Math.round(v * 1000)} mm`,
     displayWidth: 'w-12',
   },

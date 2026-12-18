@@ -12,6 +12,9 @@ export const FAT_CAGE_INVALID_INDEX = 0xffffffff;
 export const FAT_CAGE_DEFAULT_STRIDE = 1;
 const FAT_CAGE_LARGE_BODY_VOXELS = 4200;
 export const FAT_CAGE_DEFAULT_PIN_FRACTION = 0;
+/** Fat-depth normalization matching the XPBD anchor compliance ramp: tNorm = (muscleDist - 4mm) / 110mm. */
+const FAT_DEPTH_OFFSET_M = 0.004;
+const FAT_DEPTH_SPAN_M = 0.11;
 
 /** Corner index bits: bit0 = +X, bit1 = +Y, bit2 = +Z. */
 const CORNER_X = [0, 1, 0, 1, 0, 1, 0, 1] as const;
@@ -65,6 +68,10 @@ export interface FatTetCage {
   readonly voxelCageWeights: Float32Array;
   /** Hard-pinned cage vertex indices (deep / stiff tissue tethered directly to the skeleton). */
   readonly pinVertices: Uint32Array;
+  /** Mean normalized fat depth tNorm in [0, 1] over all voxels (0.06 thin 0/0 .. 0.40 at 2/2). */
+  readonly meanDepthT: number;
+  /** Per cage-vertex normalized fat depth tNorm (weighted mean of mapped voxels, 0..1). */
+  readonly vertexDepthT: Float32Array;
   readonly stats: FatTetCageStats;
 }
 
@@ -171,6 +178,8 @@ function createEmptyCage(voxelCount: number, buildMs: number): FatTetCage {
     voxelCageIndices: new Uint32Array(voxelCount * 8).fill(FAT_CAGE_INVALID_INDEX),
     voxelCageWeights: new Float32Array(voxelCount * 8),
     pinVertices: new Uint32Array(0),
+    meanDepthT: 0,
+    vertexDepthT: new Float32Array(0),
     stats: {
       buildMs,
       stride: FAT_CAGE_DEFAULT_STRIDE,
@@ -389,6 +398,7 @@ export function buildFatTetCage(
   };
   const positions = new Float32Array(vertexCount * 3);
   const cageRepBone = new Uint16Array(vertexCount);
+  const vertexDepthT = new Float32Array(vertexCount);
   for (let i = 0; i < origCount; i++) {
     if (used[i] === 0) continue;
     const j = mapGroup(i);
@@ -408,6 +418,9 @@ export function buildFatTetCage(
   const localIdx = new Int32Array(8);
   const localW = new Float32Array(8);
   let fallbackVoxels = 0;
+  let depthTSum = 0;
+  const depthTSumPerVertex = new Float32Array(origCount);
+  const depthTWeightPerVertex = new Float32Array(origCount);
 
   const nearestCageForCoarse = (
     cx: number,
@@ -439,6 +452,8 @@ export function buildFatTetCage(
 
   for (let v = 0; v < nVox; v++) {
     const vox = voxels[v];
+    const voxDepthT = Math.min(1, Math.max(0, (vox.muscleDist - FAT_DEPTH_OFFSET_M) / FAT_DEPTH_SPAN_M));
+    depthTSum += voxDepthT;
     const fx = vox.ix / stride;
     const fy = vox.iy / stride;
     const fz = vox.iz / stride;
@@ -488,6 +503,13 @@ export function buildFatTetCage(
           anchorCage = localIdx[c];
         }
       }
+      for (let c = 0; c < 8; c++) {
+        const gi = localIdx[c];
+        if (gi < 0) continue;
+        const w = localW[c];
+        depthTSumPerVertex[gi] += w * voxDepthT;
+        depthTWeightPerVertex[gi] += w;
+      }
     } else {
       fallbackVoxels++;
       const ci = nearestCageForCoarse(Math.round(fx), Math.round(fy), Math.round(fz), vox.boneIndex);
@@ -495,6 +517,8 @@ export function buildFatTetCage(
         voxelCageIndices[v * 8] = ci;
         voxelCageWeights[v * 8] = 1;
         anchorCage = ci;
+        depthTSumPerVertex[ci] += voxDepthT;
+        depthTWeightPerVertex[ci] += 1;
       }
     }
     if (anchorCage < 0) {
@@ -503,6 +527,15 @@ export function buildFatTetCage(
     if (anchorCage < 0) anchorCage = 0;
     pinScoreCount[anchorCage]++;
     pinScoreSum[anchorCage] += vox.muscleDist - 0.035 * vox.stiffness;
+  }
+
+  // 5b) Per-cage-vertex mean fat depth from the voxel mapping weights just built.
+  const meanDepthTAll = nVox > 0 ? depthTSum / nVox : 0;
+  for (let i = 0; i < origCount; i++) {
+    if (used[i] === 0) continue;
+    const j = mapGroup(i);
+    const dw = depthTWeightPerVertex[i];
+    vertexDepthT[j] = dw > 0 ? depthTSumPerVertex[i] / dw : meanDepthTAll;
   }
 
   // 6) Volumes, pin selection and stats.
@@ -559,6 +592,8 @@ export function buildFatTetCage(
     voxelCageIndices,
     voxelCageWeights,
     pinVertices,
+    meanDepthT: meanDepthTAll,
+    vertexDepthT,
     stats: {
       buildMs,
       stride,

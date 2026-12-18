@@ -8,6 +8,7 @@
 import type { BodyReadbackStream, SoftBody, SpringHandle, World } from 'nedo-web-sim';
 import type { FatTetCage } from '../anatomy/fatTetCage';
 import {
+  computeNedoTetherOmega,
   DEFAULT_NEDO_PHYSICS,
   normalizeNedoPhysics,
   type NedoPhysicsField,
@@ -69,6 +70,8 @@ export interface NedoFatBackendInfo {
   rebuildCount: number;
   /** Effective live-tunable material/spring parameters currently applied to the body. */
   physics: NedoPhysicsSettings;
+  /** Effective per-vertex anchor-spring frequency range (rad/s) of the current cage. */
+  tetherOmegaRange: { min: number; max: number; mean: number };
 }
 
 const EMPTY_DISPLACEMENT = new Float32Array(0);
@@ -146,6 +149,9 @@ export class NedoFatBackend {
 
   private physics: NedoPhysicsSettings;
   private readonly lockedPhysics: Record<NedoPhysicsField, boolean>;
+  /** Per-cage-vertex effective anchor-spring frequency (rad/s, depth-adaptive). */
+  private vertexOmega = new Float32Array(0);
+  private omegaRange = { min: 0, max: 0, mean: 0 };
 
   private cage: FatTetCage | null = null;
   private body: SoftBody | null = null;
@@ -270,6 +276,7 @@ export class NedoFatBackend {
       createMs: this.createMs,
       rebuildCount: this.rebuildCount,
       physics: { ...this.physics },
+      tetherOmegaRange: { ...this.omegaRange },
     };
   }
 
@@ -309,6 +316,12 @@ export class NedoFatBackend {
       if (Object.keys(patch).length > 0) this.body.setMaterial(patch);
     }
     if (
+      this.cage &&
+      normalized.tetherOmega !== prev.tetherOmega
+    ) {
+      this.recomputeVertexOmega(this.cage);
+    }
+    if (
       this.springHandles.length > 0 &&
       (normalized.tetherOmega !== prev.tetherOmega || normalized.tetherZeta !== prev.tetherZeta)
     ) {
@@ -316,15 +329,36 @@ export class NedoFatBackend {
     }
   }
 
+  /** Recomputes per-vertex tether frequencies from the current base tetherOmega and cage depth fields. */
+  private recomputeVertexOmega(cage: FatTetCage): void {
+    const n = cage.vertexCount;
+    if (this.vertexOmega.length !== n) this.vertexOmega = new Float32Array(n);
+    const base = this.physics.tetherOmega;
+    const meanDepthT = cage.meanDepthT;
+    const depth = cage.vertexDepthT;
+    let min = Infinity;
+    let max = 0;
+    let sum = 0;
+    for (let c = 0; c < n; c++) {
+      const w = computeNedoTetherOmega(base, meanDepthT, depth.length === n ? depth[c] : meanDepthT);
+      this.vertexOmega[c] = w;
+      if (w < min) min = w;
+      if (w > max) max = w;
+      sum += w;
+    }
+    this.omegaRange = n > 0 ? { min, max, mean: sum / n } : { min: 0, max: 0, mean: 0 };
+  }
+
   private applySpringTuning(handles: SpringHandle[], vertices: Uint32Array | number[]): void {
     const cage = this.cage;
     if (!cage || handles.length === 0) return;
     const density = this.options.density ?? DEFAULTS.density;
-    const omega = this.physics.tetherOmega;
     const zeta = this.physics.tetherZeta;
     const accelLimit = this.options.springAccelLimit ?? DEFAULTS.springAccelLimit;
     for (let i = 0; i < handles.length; i++) {
-      const mass = Math.max(1e-5, cage.vertexVolumes[vertices[i]] * density);
+      const c = vertices[i];
+      const omega = this.vertexOmega[c] ?? this.physics.tetherOmega;
+      const mass = Math.max(1e-5, cage.vertexVolumes[c] * density);
       const handle = handles[i];
       handle.setStiffness(mass * omega * omega);
       handle.setDamping(2 * zeta * mass * omega);
@@ -344,6 +378,7 @@ export class NedoFatBackend {
     this.cage = cage;
     this.snapshot = new NedoFatSnapshot(cage);
     this.awaitingSnapshot = false;
+    this.recomputeVertexOmega(cage);
 
     const density = this.options.density ?? DEFAULTS.density;
     const physics = this.physics;
@@ -391,7 +426,7 @@ export class NedoFatBackend {
     this.pinTargets = new Float32Array(cage.pinVertices.length * 3);
 
     // Soft anchor springs tether unpinned vertices to the moving skeleton-muscle-fat frame.
-    const omega = physics.tetherOmega;
+    // Each vertex uses its depth-adaptive frequency (thin limb fat tight, thick chest fat loose).
     const zeta = physics.tetherZeta;
     const accelLimit = this.options.springAccelLimit ?? DEFAULTS.springAccelLimit;
     const pinned = new Uint8Array(M);
@@ -399,6 +434,7 @@ export class NedoFatBackend {
     const springVerts: number[] = [];
     const springHandles: SpringHandle[] = [];
     for (let c = 0; c < M; c++) {
+      const omega = this.vertexOmega[c] ?? physics.tetherOmega;
       if (pinned[c] || omega <= 0) continue;
       const mass = Math.max(1e-5, cage.vertexVolumes[c] * density);
       const stiffness = mass * omega * omega;

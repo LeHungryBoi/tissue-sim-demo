@@ -53,6 +53,9 @@ export {
 
 export { clamp } from './math';
 export {
+  computeNedoBodyTetherScale,
+  computeNedoLocalDispCap,
+  computeNedoTetherOmega,
   DEFAULT_NEDO_PHYSICS,
   NEDO_PHYSICS_RANGES,
   normalizeNedoPhysics,
