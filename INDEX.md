@@ -26,7 +26,7 @@
 | **骨科 SDF 与内脏空腔排空** | `src/anatomy/osteologySdf.ts` | `src/scene/osteologyBuilders.ts` | 胸廓、骨盆、肩胛骨、股骨髁/胫骨平台骨科 SDF |
 | **外皮截面环与多段变形预设** | `src/anatomy/skinPresets.ts` | `src/anatomy/skinMorphTargets.ts` | 各体型外皮截面预设与 `[0%, 10%, 100%, 150%, 200%]` 截面环多节点偏移变形 |
 | **外皮生成式包络与脂肪堆积** | `src/anatomy/skinEnvelope.ts` | `skinEnvelopeMounds.ts`, `skinTorsoSlice.ts` | 连续外皮包络、基于肌肉表面外扩的皮下脂肪壳（厚度仅随体脂变化）、8 向躯干切片插值、乳房/胸下皱襞与下垂脂垫（pannus） |
-| **水密皮肤网格抽取与四边面流重拓扑** | `src/anatomy/surfaceNets.ts` | `src/anatomy/skinTopologyFit.ts`, `src/anatomy/skinTopologyTemplateData.ts`, `src/anatomy/meshClosestPoint.ts`, `src/anatomy/skinMesh.ts` | Surface Nets 等值面抽取 + 参考模板骨架对齐 LBS / SDF 牛顿拟合重拓扑 |
+| **水密皮肤网格抽取与四边面流重拓扑** | `src/anatomy/surfaceNets.ts` | `src/anatomy/skinTopologyFit.ts`, `src/anatomy/skinTopologyTemplateData.ts`, `src/anatomy/meshClosestPoint.ts`, `src/anatomy/skinMesh.ts` | Surface Nets 全字段 SDF 抽取（fullField）+ 参考模板骨架对齐 LBS / 牛顿投影 + 切向松弛 + 静止边长弹簧拟合重拓扑 |
 | **蒙皮 5 分区权重与体素绑定** | `src/anatomy/skinMeshVertexBindings.ts` | `src/anatomy/skinZoneRules.ts` | 躯干/双臂/双腿隔离绑定、48 轮扩散与 C0 软阈值 |
 | **真皮膜拉伸与脂肪耦合** | `src/anatomy/skinStretchCoupling.ts` | `src/anatomy/skinDeformation.ts` | 2 环活跃邻域 Gauss-Seidel PBD 约束与应变牵引 |
 | **自碰撞代理与臀沟贴合** | `src/anatomy/selfCollision.ts` | `src/anatomy/gluteThighContact.ts` | 胶囊体碰撞、脂肪凹陷与姿态驱动臀沟/大腿根内侧贴合开合 |
@@ -166,10 +166,10 @@
 | `src/anatomy/skinMorphTargets.ts` | 348 | 🟢 合规 | `[0%, 10%, 100%, 150%, 200%]` 多节点皮肤笼形变（center / 4 向 radii / 8 向 diagDelta + 100% 协同） |
 | `src/anatomy/skinEnvelopeMounds.ts` | 289 | 🟢 合规 | 多节点胸大肌、臀部与腹壁包络隆起及褶皱参数曲线 |
 | `src/anatomy/skinTorsoSlice.ts` | 209 | 🟢 合规 | 躯干单调切片表、8 向 `diagRadii` SDF 求值与泪滴形颊部隆起 SDF |
-| `src/anatomy/skinEnvelope.ts` | 1253 | 🟡 临界 | 连续外皮包络、肌肉表面+体脂皮下脂肪壳（厚度不随肌肉量改变，保留肌肉轮廓与沟槽）、乳房/胸下皱襞分离、双臀/腿根防粘连、腹部下垂脂垫；Surface Nets 抽取后接参考四边面流模板重拓扑 |
-| `src/anatomy/surfaceNets.ts` | 457 | 🟢 合规 | 双线性 Surface Nets 算法，从 3D 标量场抽取平滑等值面网格并返回采样场供模板拟合复用 |
-| `src/anatomy/skinTopologyFit.ts` | 557 | 🟡 临界 | 参考四边面流模板拟合：四态体型混合、骨架对齐 LBS、缓存覆盖拉取 + SDF 网格牛顿投影、切向松弛去褶皱 |
-| `src/anatomy/skinTopologyTemplateData.ts` | 21（生成） | 🟢 合规 | 生成资产：4 态参考模板位置/索引/骨段权重 base64（5,160 顶点 / 10,316 三角面 / 94.2% valence-4） |
+| `src/anatomy/skinEnvelope.ts` | 1279 | 🟡 临界 | 连续外皮包络、肌肉表面+体脂皮下脂肪壳（厚度不随肌肉量改变，保留肌肉轮廓与沟槽）、乳房/胸下皱襞分离、双臀/腿根防粘连、腹部下垂脂垫；全字段 SDF Surface Nets 抽取后接参考四边面流模板重拓扑（含 `debugTargetMesh` 阶段诊断输出） |
+| `src/anatomy/surfaceNets.ts` | 459 | 🟢 合规 | 双线性 Surface Nets 算法，从 3D 标量场抽取平滑等值面网格并返回采样场供模板拟合复用；`fullField` 模式评估全网格真实 SDF（含边界体素） |
+| `src/anatomy/skinTopologyFit.ts` | 558 | 🟡 临界 | 参考四边面流模板拟合：四态体型 RBF 混合、骨架对齐 LBS、全字段 SDF 零等值面投影 + 切向拉普拉斯再分布 + 仅压缩方向静止边长弹簧（目标面积比例缩放） |
+| `src/anatomy/skinTopologyTemplateData.ts` | 21（生成） | 🟢 合规 | 生成资产：4 态参考模板位置/索引/骨段权重 base64（5,351 顶点 / 10,698 三角面 / 94.8% valence-4 / 5 个全四边面 Coons 网格封盖，最高 valence 5） |
 | `src/anatomy/meshClosestPoint.ts` | 88 | 🟢 合规 | 均匀网格最近顶点查询（模板拟合覆盖拉取加速） |
 | `src/anatomy/skinMesh.ts` | 97 | 🟢 合规 | 最终水密人体外皮网格装配与法线平滑 |
 | `src/anatomy/skinMeshVertexBindings.ts` | 558 | 🟡 临界 | 5 区隔严格隔离的骨骼蒙皮权重绑定，48 轮区隔内 Laplacian 扩散 |
@@ -221,10 +221,11 @@
 | `tools/inspect-sim.mjs` | 523 | 🟡 临界 | 细粒度 CLI 仿真与姿态检视工具（支持体型、姿态、多角度扫掠、部位聚焦、`--solver nedo`、`--nedo-status`、`--real-gpu`、单命令截图；进程内驱动 Playwright，复用 `tools/visual-inspector` 的依赖） |
 | `tools/visual-inspector/capture.mjs` | 251 | 🟢 合规 | 批量多状态截图 CLI：单浏览器会话依次切换体型/图层/视图/姿态，输出 PNG 与状态 JSON（`--real-gpu` 启用硬件 GPU） |
 | `tools/live-page.mjs` | 426 | 🟢 合规 | 常驻浏览器会话桥：单 Chrome 窗口 + 本地 HTTP 命令通道（`goto`/`params` 原地改参/`eval`/`shot`/`wait`/`errors`），避免反复启停浏览器 |
-| `tools/skin-topology/*` | — | 🟢 合规 | 皮肤拓扑实验台（8 文件）：参考 GLB/当前网格拓扑指标、各向同性 remesh 原型、参考模板 warp 原型、离线线框 viewer |
+| `tools/skin-topology/*` | — | 🟢 合规 | 皮肤拓扑实验台（9 文件）：参考 GLB/当前网格拓扑指标、各向同性 remesh 原型、参考模板 warp 原型、离线线框 viewer、`fitLab.ts`（分阶段拟合缓存/实验台） |
 | `tools/perf-benchmark.ts` | 683 | 🟡 临界 | CPU 阶段级性能基准（`npm run bench`），精确测量装配与每帧模拟毫秒数 |
 | `tools/snapshot-body-weight.ts` | 67 | 🟢 合规 | 体成分重量基准网格生成器（生成 `body-weight-reference.json`） |
 | `tools/visual-inspector/render.mjs` | 272 | 🟢 合规 | 本地无头浏览器截屏诊断套件（`SOMA_REAL_GPU=1` 使用 headed 真实 GPU） |
+| `tools/blender/*` | — | 🟢 合规 | 本地 Blender 5.3 桥接与诊断脚本：`blender-rpc.mjs`（MCP addon 9877 端口直连 CLI）、`import_meshes.py`/`import_live_skin.py`（导入拟合网格 JSON）、`focus_view.py`（相机/线框截图参数） |
 | `tools/visual-inspector/package.json` | 1 | 🟢 合规 | 视觉检视套件包配置 |
 | `tools/visual-inspector/README.md` | 7 | 🟢 合规 | 视觉检视套件说明 |
 
@@ -260,7 +261,7 @@
 依据工程规范（**单文件建议 500 行以内，硬上限 1200 行**），对接近或超出上限的文件特别标注：
 
 - 🟡 **超出软上限（建议注意职责隔离）**：
-  - `src/anatomy/skinEnvelope.ts` (1253 行)
+  - `src/anatomy/skinEnvelope.ts` (1279 行)
   - `src/anatomy/skinStretchCoupling.ts` (1114 行)
   - `src/anatomy/selfCollision.ts` (1101 行)
   - `src/anatomy/simWasmKernels.ts` (1069 行)
