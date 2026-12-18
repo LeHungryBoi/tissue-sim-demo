@@ -6,6 +6,7 @@
  * Outputs: Cage-relative displacement field (clamped) and its max magnitude.
  * To change world/body/stream lifecycle, edit nedoFatBackend.ts; this module has no GPU types.
  */
+import { computeNedoLocalDispCap } from '../anatomy/nedoPhysics';
 import type { FatTetCage } from '../anatomy/fatTetCage';
 
 /** Copy tets with positive winding for the supplied vertex positions (keeps rest/current consistent). */
@@ -86,10 +87,15 @@ export class NedoFatSnapshot {
     const deltaRot = this.deltaBoneRot;
     const deltaBones = this.deltaBoneCount;
     const repBone = cage.cageRepBone;
-    const maxSq = maxDisplacementM * maxDisplacementM;
+    const depthT = cage.vertexDepthT;
+    const perVertexCap = depthT.length === count;
     let maxDispSq = 0;
     for (let i = 0; i < count; i++) {
       const o = i * 3;
+      const cap = perVertexCap
+        ? computeNedoLocalDispCap(maxDisplacementM, depthT[i])
+        : maxDisplacementM;
+      const maxSq = cap * cap;
       let dx = pos[o] - anchor[o];
       let dy = pos[o + 1] - anchor[o + 1];
       let dz = pos[o + 2] - anchor[o + 2];
@@ -106,7 +112,7 @@ export class NedoFatSnapshot {
       }
       let d2 = dx * dx + dy * dy + dz * dz;
       if (d2 > maxSq) {
-        const s = maxDisplacementM / Math.sqrt(d2);
+        const s = cap / Math.sqrt(d2);
         dx *= s;
         dy *= s;
         dz *= s;

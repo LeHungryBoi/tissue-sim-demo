@@ -48,7 +48,7 @@ const NEDO_SLIDERS: readonly NedoSliderSpec[] = [
     label: 'Tether Strength',
     ariaLabel: 'NeDO Tether Strength',
     title:
-      'Base anchor spring angular frequency ω (25–90 rad/s, default 55). Higher = cage follows the skeleton pose more tightly; lower = looser, larger lag. Thin fat layers are tightened automatically.',
+      'Base anchor spring angular frequency ω (10–90 rad/s, default 36). Higher = tighter, smaller lag; lower = looser, larger swing. Per-vertex fat depth tightens shallow limb fat and lets deep chest/glute fat swing more.',
     format: (v) => `${v.toFixed(0)} rad/s`,
     displayWidth: 'w-14',
   },
@@ -66,7 +66,7 @@ const NEDO_SLIDERS: readonly NedoSliderSpec[] = [
     label: 'Max Disp',
     ariaLabel: 'NeDO Max Displacement',
     title:
-      'Safety clamp on per-vertex cage displacement (20–150 mm, default 100 mm).',
+      'Displacement clamp for the thickest fat (20–150 mm, default 100 mm); shallow limb fat is clamped to its own smaller local cap automatically.',
     format: (v) => `${Math.round(v * 1000)} mm`,
     displayWidth: 'w-12',
   },

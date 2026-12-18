@@ -122,34 +122,43 @@
 - 切割/布料调研存档（暂缓）：`docs/nedo-cut-research.md`、`docs/cut-solver-design.md`、`docs/nedo-cloth-integration.md`
 
 
-## 6. 2026-12-18 手感标定：让 NeDO 脂肪像 XPBD 一样摆动与回弹（并行分支 `nedo-feel`）
+## 6. 2026-12-18 手感标定：NeDO 脂肪的幅度、深度分布与回弹（并行分支 `nedo-feel`）
 
-> 分支 `nedo-feel`（worktree `D:/Project/tissue-sim-demo-nedo`），与拓扑工作并行。问题：选择 NeDO 求解器后身体几乎不动、没有 XPBD 的抖动/回弹（旧默认 100/100 run 位移 p50 10.1 / p95 19.1 / max 28.3 mm；同机 XPBD 61.6 / 69.9 / 71.7 mm）。
+> 分支 `nedo-feel`（worktree `D:/Project/tissue-sim-demo-nedo`）。现场反馈：① 选 NeDO 后身体几乎不动、没有 XPBD 的弹跳；② 加载后前几秒胸在晃，随后胸变僵、四肢反而更晃（swing 热力图可见）；③ 把参数拉到最软也到不了热力图的红色段。
 
-### 6.1 原因（本地源码 + 上游资料）
+### 6.1 根因
 
-1. **锚点系绳过紧**：旧默认 `tetherOmega 120 rad/s`（19 Hz）+ `ζ 0`。隐式欧拉对无阻尼振子每步幅值因子 `1/sqrt(1+ω²dt²)=0.83`（dt=1/180），且 NeDO 每子步迭代从 `log_scale=ln(1e-4)` 起步、每次迭代最多 +1（`nnFinish.wgsl`/`network.py`），4 次迭代单子步修正上限约 8.5 mm；笼几乎被钉在骨骼上，只剩 mm 级高频抖动，回弹在 30 Hz 回读下不可见。
-2. **缺少 XPBD 的厚度依赖顺应性**：XPBD 每体素 `complianceGain ∝ (0.18 + depthSwing·tNorm)·(1 − 0.88·stiffness)`、`ω_xpbd=(28+48·stiffness)·scale·(1−0.34·tNorm)`，所以 0/0 薄脂几乎不动（p50 14.5 mm）、100/100 约 62 mm、2/2 约 71 mm。NeDO 旧实现对全部笼顶点用同一 `ω`：统一调软会让 0/0 涨到 90 mm+ 并顶限幅，统一调硬则厚脂不动。
-3. **弹簧阻尼是「绝对速度」拖拽**：`energyConstraints.wgsl` 为 `f = k·(p−target) + damping·(p−pPrev)/dt`，不含目标速度项；主运动下 ζ 越大滞后反而线性增大（ω=70：ζ0→28.8 mm，ζ0.5→87 mm 顶限幅），因此 ζ 只适合做小幅回弹控制（默认 0.18），主杠杆是 ω。
-4. **上游资料**：NeDO = Neural Deformable Optimizer（Jingyu Zhou / Chenyang Zhou / Junjie Cao，大连理工；Miles Macklin / Anka He Chen，NVIDIA）；经 `newton-physics/newton-neural` PR #8 以 `SolverNeDO` 接入 Newton（未合并）。软体推荐 `fixedDt 1/300`、`solverIterations 5–8`、E 10–500 kPa、`dampingRate 0.1–1.0`、`strainDamping 0.0005–0.004`；权重只用 15 件单层衣物 + 56 段人体动作自监督训练（默认阻尼率 0），体四面体软体属零样本泛化。
-5. **重体型的回读吞吐**：2/2 笼（2363v / 3412t）在本机（RX 570）每帧 2 子步 × 4 迭代已使 GPU 队列饱和，回读间隔约 100–300 ms（~3–10 Hz），外观呈台阶式更新；迭代加到 6（@1/180）或 5（@1/300）在 100/100 可跑，但 2/2 会把回读卡死（`awaitingSnapshot` 一直为真、`consumeLatest` 永不返回），所以继续保留 `fixedDt 1/180`、`maxSubsteps 3`、`solverIterations 4`。
+1. **系绳过紧**：旧默认 `tetherOmega 120 rad/s`（19 Hz）+ `ζ 0`。隐式欧拉幅值因子 `1/sqrt(1+ω²dt²)=0.83`，且 NeDO 每子步从 `log_scale=ln(1e-4)` 起步、每次迭代最多 +1（`nnFinish.wgsl` / `network.py`），4 次迭代单子步修正上限约 8.5 mm；笼被钉死在骨骼上（100/100 run p50 10 mm，XPBD 62 mm）。
+2. **“前几秒正常、之后突变”= XPBD→NeDO 交接**：`solver=nedo` 时 `useNedoRuntime` 先异步加载 `nedo-web-sim` 权重并 `createWorld`（实测 createMs≈1.25 s，加模块加载约 1–3 s），期间 `isNedoSoftStepActive` 为 false，帧循环照常跑 XPBD（胸厚脂晃、四肢薄脂紧，符合直觉）；backend 就绪后切到 NeDO。不是运行几秒后 NeDO 内部发生重建（`rebuildCount` 始终为 1）。
+3. **NeDO 之前对所有笼顶点用同一 ω**：肢体锚点线速度远高于躯干，统一下四肢滞后反而最大（ω52 实测速度 1：torso 均 14.1 mm，arms 28.2 mm，legs 24.7 mm；速度 0.4：torso 3.8 / arms 8.7 / legs 7.7 mm），交接后热力图从“胸热”翻成“四肢热”。XPBD 不是这样：它有 ① 随深度增大的顺应性 `complianceGain=(1−0.88s)(0.18+1.25·tNorm)·jScale` 与 `ω_xpbd=(28+48s)(1−0.34·tNorm)`；② 逐体素局部摆动上限 `rawCap = 6mm + 0.78·muscleDist ≈ 9 + 86·tNorm mm`（薄脂 1–2 cm、厚脂 6–8 cm）——实测 XPBD 100/100 速度 1 体素均位移 torso 8.1 / arms 9.4 / legs 9.7 mm、峰值 torso 67 / arms 27 / legs 71 mm，速度 0.4 峰值仍 52/18/51 mm。
+4. **慢放（speed 0.4）下 NeDO 衰减更狠**：统一下速度 0.4 的 lag 只剩 0.27×（3.8 vs 14.1 mm），所以热力图几乎全蓝；此时即便把 `tetherOmega` 拉到下限 25 也只有 max 67 mm（< 红色阈值约 75 mm，图例 80 mm 满量程 × 0.94）。
+5. **弹簧阻尼是“绝对速度”拖拽**：`energyConstraints.wgsl` 的 `f = k·(p−target) + damping·(p−pPrev)/dt` 不含目标速度项，主运动下 ζ 越大会线性增加滞后（ω70：ζ0→28.8 mm，ζ0.5→87 mm 顶限幅），因此 ζ 只作小幅回弹控制（默认 0.18），主杠杆是 ω 与局部限幅。
+6. **上游资料**：NeDO = Neural Deformable Optimizer（Jingyu Zhou / Chenyang Zhou / Junjie Cao，大连理工；Miles Macklin / Anka He Chen，NVIDIA），经 `newton-physics/newton-neural` PR #8 以 `SolverNeDO` 接入 Newton（未合并）；软体推荐 `fixedDt 1/300`、`solverIterations 5–8`、E 10–500 kPa、`dampingRate 0.1–1.0`；权重只用 15 件单层衣物 + 56 段人体动作自监督训练（训练阻尼率 0），体四面体软体为零样本泛化。本机 RX 570 上 2/2 笼（2363v/3412t）4 次迭代/1/180 已吃满 GPU 队列（回读约 10 Hz），6 次迭代会把回读卡死，维持 `1/180 + 3 子步 + 4 迭代`。
 
-### 6.2 改动
+### 6.2 改动（全部在 `nedo-feel` 分支）
 
-- `src/anatomy/nedoPhysics.ts`：默认 `{ stiffnessKPa: 20, dampingRate: 0.45, poissonRatio: 0.44, tetherOmega: 55, tetherZeta: 0.18, maxDisplacementM: 0.10 }`；范围 `dampingRate 0–2`、`tetherOmega 25–90`、`tetherZeta 0–0.40`（其余不变）；新增 `computeNedoDepthTetherScale(meanDepthT) = clamp(1 + 16·(0.2 − meanDepthT), 1, 3.3)`（0/0→3.3×，100/100→1.03×，200/200→1.0×）。
-- `src/anatomy/fatTetCage.ts`：新增 `FatTetCage.meanDepthT`（按体素 `tNorm = clamp((muscleDist − 4mm)/110mm, 0, 1)` 求均值；0/0 0.063、100/100 0.198、200/200 0.401）。
-- `src/scene/nedoFatBackend.ts`：建体与 `setPhysics` 实时更新统一使用 `ω_eff = tetherOmega × computeNedoDepthTetherScale(cage.meanDepthT)` 计算 `stiffness = m·ω_eff²`、`damping = 2ζm·ω_eff`；`getInfo()` 增加 `tetherFreqScale`。`applySpringTuning` 在笼重建后的实时调参同样乘该倍率。
-- `src/anatomy/index.ts` 导出 `computeNedoDepthTetherScale`；`types.ts`、`ControlDockPreview.tsx` tooltip 同步新默认值/语义。
+- `fatTetCage.ts`：新增 `FatTetCage.meanDepthT`（全体素均值）与 `FatTetCage.vertexDepthT`（逐笼顶点按体素→笼权重加权的 tNorm，tNorm = clamp((muscleDist − 4mm)/110mm, 0, 1)）。实测 100/100 区域中位数：torso 0.169、arms 0.182、legs 0.164（p90 0.41/0.25/0.36）。
+- `nedoPhysics.ts`：新默认 `{ stiffnessKPa: 20, dampingRate: 0.45, poissonRatio: 0.44, tetherOmega: 36, tetherZeta: 0.18, maxDisplacementM: 0.10 }`；范围 `tetherOmega 10–90`、`tetherZeta 0–0.40`、`dampingRate 0–2`（其余不变）。新增：
+  - `computeNedoBodyTetherScale(meanT)`：meanT≤0.2 时 `clamp(1+16(0.2−meanT),1,3.3)`，否则 `1+2.8(meanT−0.2)`（0/0→3.2，100/100→1.03，200/200→1.56）。
+  - `computeNedoTetherOmega(base, meanT, localT)`：`min(190, base × body × local)`，`local = clamp(max(sqrt(0.495 / xpbdWeight(t)), 1+16(0.24−t)), 0.35, 3.2)`，`xpbdWeight=(0.18+1.25t)/(1−0.34t)²`：浅层（<0.24）收紧至 3.2×，深层按 XPBD 顺应性反平方根放松（0.24→1×，0.6→0.58×，1→0.39×）。
+  - `computeNedoLocalDispCap(maxDisp, localT) = maxDisp × clamp(0.11+0.85·t, 0.12, 1)`：复现 XPBD `rawCap` 的逐顶点回读限幅（`maxDisplacementM` 现在是最厚脂肪的限幅）。
+- `nedoFatBackend.ts`：`configureBody` / `setPhysics` 逐顶点重算有效 ω（`recomputeVertexOmega`），弹簧 `k=m·ω_c²`、`c=2ζm·ω_c` 实时生效；`getInfo().tetherOmegaRange` 暴露 min/max/mean。
+- `nedoFatSnapshot.ts`：`applyReadback` 的逐顶点截断改用 `computeNedoLocalDispCap(maxDisplacementM, cage.vertexDepthT[i])`。
+- `index.ts`、`types.ts`、`ControlDockPreview.tsx` tooltip 同步。XPBD/Legacy 路径零改动。
 
-### 6.3 实测（硬件 WebGPU `amd gcn-4` fp32，run 4.5 s 采样，位移 = 笼顶点最大 mm）
+### 6.3 实测（硬件 WebGPU `amd gcn-4` fp32，100/100 run，位移 mm；XPBD 为同机对照）
 
-| 体型 | XPBD mean / p50 / p95 / max | NeDO 新默认 applied / mean / p50 / p95 / max | 有效 ω（倍率） |
+| 场景 | XPBD（体素均/峰值） | NeDO 新默认（笼顶点均/峰值） | 总体 maxDisp p50/p95/max |
 |---|---|---|---|
-| 0/0 | 13.9 / 14.5 / 17.9 / 18.3 | 184 / 12.7 / 11.3 / 23.3 / 27.8 | 181.5（3.3×） |
-| 100/100 | 61.5 / 61.6 / 69.9 / 71.7 | 147 / 54.7 / 53.3 / 80.7 / 97.1 | 57.4（1.04×） |
-| 200/200 | 70.4 / 70.6 / 72.7 / 73.2 | 54（~10 Hz 回读）/ 60.2 / 60.1 / 78.2 / 100 | 55.0（1.0×） |
+| 100/100 speed1 | 均 8.1/9.4/9.7，峰 67/27/71 | torso 8.8 / arms 16.1 / legs 14.6，峰 56/39/79（ω 15–127） | 45 / 79 / 79（XPBD 均 61.6、峰 71.7） |
+| 100/100 speed0.4 | 均 4.6/3.5/3.7，峰 52/18/51 | 2.5 / 5.5 / 4.8，峰 25/23/24 | 15 / 23 / 25 |
+| 100/100 最软 speed0.4（ω10、ζ0、E5、damping0，MaxDisp 150） | — | 26.7 / 28.2 / 28.8，峰 126/58/118（ω 4–33） | 98 / 118 / 126 → 胸/腿触发红色段（≥75 mm） |
+| 同上但 MaxDisp 默认 100 | — | 22.3 / 22.5 / 23.8，峰 96/39/79 | 79 / 96 / 96 → 胸口等厚脂点变红 |
+| 0/0 speed1 | mean 13.9 / p50 14.5 / p95 17.9 / max 18.3 | 峰 14/17/23（ω 104–190） | p50 12 / p95 18 / max 23 |
+| 200/200 speed1 | mean 70.4 / p50 70.6 / p95 72.7 / max 73.2 | 峰 56/73/96（ω 23–190） | p50 72 / p95 96 / max 96 |
 
-- walk（100/100）：NeDO mean 20.9 / p50 20.1 / p95 34.2 / max 41.6，XPBD 29.9 / 28.3 / 47.2 / 50.4（约 0.7×，偏克制）。
-- 回弹（100/100 run 暂停瞬间，ω_eff 57.4 / ζ0.18，采样为位移与初始位移场的方向余弦）：53.4 mm(0.61) → 56.9(−0.93，约 50 ms 后反号过冲) → 22.0(−0.13) → 19.5(0.32) → 25.4(0.36) → 6.6(0.01) → …约 0.3 s 衰减；旧 ω120/ζ0 无可见低频回弹。
-- 稳定性：所有场景 `nonFiniteDisp=0`、无 trip、`invertedTetCount=0`、console error 0；`tsc --noEmit` 通过。0/0 未顶限幅；100/100/200/200 偶发触顶（p95 仍 < 81）。
-- 未改动：`solverIterations 4`、`fixedDt 1/180`、`maxSubsteps 3`、`density 1000`、`strainDamping 0.002`、回读环形缓冲与位移输运逻辑；XPBD/Legacy 路径零改动。
+- 区域行为与 XPBD 同向：胸/臀（深层 tNorm 大）峰值 56–79 mm 明显高于手臂（39 mm 且受局部限幅 ~14–24 mm 压制），不再出现“四肢比胸还晃”的反转。
+- 极端设置：新增 `tetherOmega` 下限 10 后，speed 0.4 慢放也能顶到 96–126 mm，热力图红色段（75–80 mm）会出现；`maxDisplacementM=150` 时覆盖更广。
+- 回弹：100/100 run 暂停瞬间位移方向余弦 53.4mm(0.61)→56.9(−0.93, ≈50ms 反号过冲)→22.0(−0.13)→19.5(0.32)→25.4(0.36)→6.6→…约 0.3 s 衰减。
+- 稳定性：全场景 `nonFiniteDisp=0`、无 trip、`invertedTetCount=0`、console error 0；`tsc --noEmit` 与 `vite build` 通过。
+- 已知限制：① 交接窗口（首次加载约 1–3 s 的 XPBD 预热）仍在，之后物理特性已与 XPBD 同向，但幅度/相位仍不完全相同；② 2/2 回读受本机 GPU 限制约 10 Hz，画面呈台阶更新；③ `Max Disp` 现在语义是“最厚脂肪的限幅”，薄脂自动取更小局部限幅。
