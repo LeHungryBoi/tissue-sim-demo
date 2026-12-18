@@ -47,6 +47,19 @@ COLORMAPS = {
         (0.90, (60, 64, 150)),
         (1.00, (26, 38, 92)),
     ],
+    # classic jet/rainbow near red -> ... -> deep blue far
+    'turbo': [
+        (0.00, (255, 86, 66)),
+        (0.12, (255, 140, 50)),
+        (0.24, (255, 200, 60)),
+        (0.36, (248, 238, 80)),
+        (0.48, (130, 220, 90)),
+        (0.60, (40, 195, 170)),
+        (0.72, (40, 170, 235)),
+        (0.84, (70, 110, 235)),
+        (0.93, (105, 65, 190)),
+        (1.00, (55, 35, 115)),
+    ],
     'viridis': [
         (0.00, (253, 231, 37)),
         (0.25, (122, 209, 81)),
@@ -54,18 +67,42 @@ COLORMAPS = {
         (0.75, (42, 108, 143)),
         (1.00, (68, 1, 84)),
     ],
-    'turbo': [
-        (0.00, (180, 20, 20)),
-        (0.20, (250, 120, 20)),
-        (0.40, (255, 225, 80)),
-        (0.60, (90, 220, 120)),
-        (0.80, (40, 130, 230)),
-        (1.00, (40, 30, 140)),
+    'coolwarm': [
+        (0.00, (255, 214, 96)),
+        (0.22, (248, 134, 74)),
+        (0.42, (236, 92, 84)),
+        (0.50, (242, 238, 224)),
+        (0.62, (138, 196, 236)),
+        (0.80, (64, 116, 212)),
+        (1.00, (26, 46, 124)),
+    ],
+    'gray': [
+        (0.00, (255, 255, 255)),
+        (0.50, (160, 160, 166)),
+        (1.00, (72, 74, 82)),
+    ],
+}
+
+# Hard-band palettes: each color covers an equal slice of the legend range.
+QUANT_BANDS = {
+    'bands8': [
+        (255, 229, 92),   # yellow
+        (180, 234, 84),   # lime
+        (60, 220, 150),   # teal-green
+        (40, 196, 236),   # cyan
+        (52, 150, 245),   # blue
+        (124, 84, 224),   # violet
+        (222, 74, 182),   # magenta
+        (200, 45, 52),    # red
     ],
 }
 
 
 def make_lut(name, n=1024):
+    if name in QUANT_BANDS:
+        cols = np.array(QUANT_BANDS[name], dtype=np.uint8)
+        k = len(cols)
+        return cols[np.minimum(k - 1, (np.arange(n) * k) // n)]
     stops = COLORMAPS[name]
     xs = np.array([s[0] for s in stops])
     cs = np.array([s[1] for s in stops], dtype=float)
@@ -171,7 +208,7 @@ def render_depth(scene, ss=2):
     return dbuf, W0, H0
 
 
-def compose(scene, dbuf, colormap, title, subtitle, bg=(24, 26, 31), ss=2):
+def compose(scene, dbuf, colormap, title, subtitle, bg=(24, 26, 31), ss=2, contour_step=0.0):
     H, W = dbuf.shape
     covered = np.isfinite(dbuf)
     samples = dbuf[covered]
@@ -181,8 +218,14 @@ def compose(scene, dbuf, colormap, title, subtitle, bg=(24, 26, 31), ss=2):
     t = np.clip((dbuf - lo) / (hi - lo), 0.0, 1.0)
     idx = np.nan_to_num(t, nan=0.0)
     idx = np.round(idx * (len(lut) - 1)).astype(np.int32)
-    rgb = lut[idx]
+    rgb = lut[idx].astype(float)
     rgb[~covered] = bg
+    if contour_step > 0:
+        bi = np.floor(dbuf / contour_step)
+        edge = np.zeros_like(covered)
+        edge[:, :-1] |= covered[:, :-1] & covered[:, 1:] & (bi[:, :-1] != bi[:, 1:])
+        edge[:-1, :] |= covered[:-1, :] & covered[1:, :] & (bi[:-1, :] != bi[1:, :])
+        rgb[edge] = rgb[edge] * 0.28 + np.array([10, 12, 16]) * 0.72
     # downsample supersampled RGB
     if ss > 1:
         rgb = rgb.reshape(H // ss, ss, W // ss, ss, 3).mean(axis=(1, 3))
@@ -234,7 +277,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--scene', default='.playwright-cli/blender/depth_scene.json')
     ap.add_argument('--out', default='.playwright-cli/blender/depth_perception.png')
-    ap.add_argument('--colormap', default='spectrum', choices=sorted(COLORMAPS))
+    ap.add_argument('--colormap', default='thermal', choices=sorted(set(COLORMAPS) | set(QUANT_BANDS)))
+    ap.add_argument('--contours', type=float, default=0.0, help='isolines every N metres (e.g. 0.05)')
     ap.add_argument('--title', default='Depth perception view')
     ap.add_argument('--subtitle', default='')
     ap.add_argument('--supersample', type=int, default=2)
@@ -245,7 +289,7 @@ def main():
     if not sub:
         names = ', '.join(o['name'] for o in scene.get('objects', []))
         sub = f'{names}  ·  perspective  ·  colour = Euclidean distance from camera'
-    canvas, info = compose(scene, dbuf, args.colormap, args.title, sub, ss=args.supersample)
+    canvas, info = compose(scene, dbuf, args.colormap, args.title, sub, ss=args.supersample, contour_step=args.contours)
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
     canvas.save(args.out)
     print(f'wrote {args.out} {canvas.size} legend={info[0]:.2f}..{info[1]:.2f}m step={info[2]} data={info[3]:.3f}..{info[4]:.3f}m')

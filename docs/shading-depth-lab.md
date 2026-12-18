@@ -36,11 +36,11 @@ Blender ships **`check_normal+y.exr`**, a MatCap that renders **view-space surfa
 
 Pipeline: `tools/blender/dump_depth_scene.py` (live viewport `view_matrix`, lens, viewport size, visible world-space triangles → `.playwright-cli/blender/depth_scene.json`) → `tools/blender/depth_perception.py` (numpy z-buffer, 2× supersample, perspective-correct barycentrics, **Euclidean distance from camera in metres**; legend strip added above the image, never overlaid).
 
-**New default colormap `spectrum`** (14 hue stops): near cream → yellow → green → teal → cyan → blue → indigo → violet → purple → magenta → pink-red → red → dark red far. This replaces the two-tone look of the earlier thermal ramp: the body now spans yellow/green near-left arm → teal/cyan/blue torso and legs → violet/magenta right side → red far arm/leg, with 0.1 m legend ticks and `NEAR`/`FAR` labels. (`thermal`, `viridis`, `turbo` remain selectable via `--colormap`.)
+Colormaps available: `thermal` (default — first version, near warm cream → amber → coral → magenta → violet → deep blue far), `viridis`, `turbo`, `coolwarm`, `spectrum` (14-stop prism), `bands8`, `gray`; optional `--contours 0.05` adds depth isolines. A blind subagent benchmark (8 fresh agents, one per variant) found all encodings 10/10 on coarse relative pairs; absolute estimates/ratings favoured `viridis` (MAE 2.22 cm, overall 8/10), while the first `thermal` ramp stayed human-preferred (intuitive near-warm/far-cool order; overall 7/10). `gray` and `bands8` were filtered out (few levels / worst error 5.92 cm). See `docs/depth-perception-benchmark.md` and `.playwright-cli/depth_bench/` (`benchmark_sheet.png`, `shortlist_sheet.png`).
 
-- Reference render: `.playwright-cli/blender/shading/depth_spectrum.png` (1574×1022, legend `2.10–2.90 m`, step 0.1 m, measured surface range 2.13–2.875 m).
+- Reference renders: `.playwright-cli/blender/shading/depth_spectrum.png` (spectrum variant, legend `2.10–2.90 m`, measured surface range 2.13–2.875 m); shortlist sheet `.playwright-cli/depth_bench/shortlist_sheet.png`.
 - What it does well: global depth layering, occlusion order, which limb is front/back, quantitative distance reading from the top strip.
-- Limitation: cm-scale local relief is still only a few percent of a 0.8 m range; even with the richer hue ramp, abs/creases are subtle compared with shading. Keep it as a complementary quantitative depth check alongside a shading mode, not a replacement. A contour/relief hybrid would be the next step if local depth relief must be read from depth alone.
+- Limitation: cm-scale local relief is still only a few percent of a 0.8 m range; even rich hue ramps leave abs/creases subtle. Use `--contours 0.05` or shading alongside for local form; keep depth as a complementary quantitative check.
 
 ## Tooling / repro
 

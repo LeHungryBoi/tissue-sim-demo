@@ -216,7 +216,7 @@
 8. **Blender 明暗与深度检视工具 (`tools/blender/`)**
    - `focus_view.py` 除相机/线框/材质色外支持 solid shading 参数（`light`、`studio_light`、`color_type`、`cavity`/`cavity_type`、`shadow`、`specular`、`outline`、`xray`、`background` 等）。
    - `shading_sheet.mjs` + `.playwright-cli/blender/shade_lab.json` / `shade_curated.json`：按同一机位批量捕获 Studio 灯（6）/MatCap（全部 27）/Flat 及 cavity+shadow 组合，并生成带标注的接触表。**当前推荐**：默认静态检视用 **MatCap `clay_studio`**（中性柔和泥塑感、无眩光），运动/细微高光检视用 **MatCap `basic_dark`**（暗底高光抓细微晃动与起伏）；`clay_warm/brown/green`、`ceramic_dark`、`basic_side/grey/bright` 可作备选。已移除不用：toon、pearl、check_*、rim.sl、studio.sl、paint.sl、金属/高光玩具类及 cavity+shadow 组合（见 `docs/shading-depth-lab.md`）。另记录内置 **MatCap `check_normal+y`** 存在（视空间法线 RGB 可视化，用于法线朝向/翻转/接缝诊断，不用于深度；截图为 `.playwright-cli/blender/shading/matcap_check_normal_y.png`）。
-   - `dump_depth_scene.py` + `depth_perception.py`：导出实时 3D 视口相机与可见网格三角形，numpy z-buffer 光栅化（2× 超采样、透视校正）生成按**相机欧氏距离**着色的假彩色深度图，默认多色相 `spectrum` 色带（14 色停：近端米黄→绿→青→蓝→紫→品红→红→暗红远端），并在图像上方另加不遮挡画面的图例条（米制刻度、NEAR/FAR、自动整范围）；注意 Blender 3D 视口将 36 mm 传感器高度映射到视口高度（`f_px = lens/36 × H`）。
+   - `dump_depth_scene.py` + `depth_perception.py`：导出实时 3D 视口相机与可见网格三角形，numpy z-buffer 光栅化（2× 超采样、透视校正）生成按**相机欧氏距离**着色的假彩色深度图（默认 `thermal` 第一版：近暖米黄→琥珀→珊瑚→品红→紫→深蓝远端；可选 `viridis`/`turbo`/`coolwarm`/`spectrum`/`bands8`/`gray` 及 `--contours 0.05` 等深线），并在图像上方另加不遮挡画面的图例条（米制刻度、NEAR/FAR、自动整范围）；盲测报告见 `docs/depth-perception-benchmark.md`（viridis 估计误差最低 2.22 cm，thermal 人类直觉偏好；gray/bands8 已过滤）。注意 Blender 3D 视口将 36 mm 传感器高度映射到视口高度（`f_px = lens/36 × H`）。
 
 ---
 
