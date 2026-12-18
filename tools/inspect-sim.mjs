@@ -12,6 +12,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
 
 // Playwright is installed under tools/visual-inspector (package.json devDependency).
 const requireFromInspector = createRequire(new URL('./visual-inspector/package.json', import.meta.url));
@@ -338,10 +339,14 @@ async function isReachable(url) {
 }
 
 async function startBootServer(port) {
+  // Spawn the project's local Vite CLI with the current Node binary (no shell/npx on Windows).
+  // --bypass-lock lets this tool start beside an already-running dev server.
+  const repoDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const viteBin = path.join(repoDir, 'node_modules', 'vite', 'bin', 'vite.js');
   const proc = spawn(
-    'npx',
-    ['vite', '--host=127.0.0.1', `--port=${port}`, '--strictPort'],
-    { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, CI: '1' } },
+    process.execPath,
+    [viteBin, '--host=127.0.0.1', `--port=${port}`, '--strictPort', '--bypass-lock'],
+    { cwd: repoDir, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, CI: '1' } },
   );
   const url = `http://127.0.0.1:${port}`;
   const deadline = Date.now() + 45_000;

@@ -147,11 +147,11 @@ The project-owned reference body model solves the template-authoring/licensing b
 2. **Runtime fit** (`src/anatomy/skinTopologyFit.ts`, called from `skinEnvelope.ts` right after Surface Nets extraction, with `targetIndices` for the target area estimate):
    - Blend the four evaluated reference shapes for current `bodyFat` / `muscleMass` (RBF weights over the four reference states);
    - Apply skeleton-aligned linear blend skinning from baked reference segment weights onto SomaForge's A-pose joints (maps limb angles/proportions such as the wider SomaForge leg abduction without bridging at knees/ankles);
-   - Iterate `iterations` (default 200): project every vertex onto the target SDF zero level (`extractSurfaceNetsMesh(..., fullField=true)` now evaluates a true SDF everywhere, including boundary voxels, so deep-interior starting shapes such as 2/2 project correctly; every projection and relaxation move is clamped inside the sampled SDF domain so a vertex cannot escape into the zero-gradient region), then run `relaxPasses` (3) tangential-Laplacian redistribution passes over the **quad-boundary neighbour graph only** (the triangulation diagonal is excluded: only the two diagonal-owning corners of a quad would otherwise get a fifth neighbour, displacing them toward the opposite corner and bending straight edge loops into a zigzag) and a compression-only rest-length edge spring toward `restLen × sqrt(targetArea / restArea)` (strength 0.6) along boundary edges **and both quad diagonals** (keeps quads from shearing into rhombi), re-projecting after each round;
+   - Iterate `iterations` (default 320, originally 200; raised in §11): project every vertex onto the target SDF zero level (`extractSurfaceNetsMesh(..., fullField=true)` now evaluates a true SDF everywhere, including boundary voxels, so deep-interior starting shapes such as 2/2 project correctly; every projection and relaxation move is clamped inside the sampled SDF domain so a vertex cannot escape into the zero-gradient region), then run `relaxPasses` (3) tangential-Laplacian redistribution passes over the **quad-boundary neighbour graph only** (the triangulation diagonal is excluded: only the two diagonal-owning corners of a quad would otherwise get a fifth neighbour, displacing them toward the opposite corner and bending straight edge loops into a zigzag) and a compression-only rest-length edge spring toward `restLen × sqrt(targetArea / restArea)` (strength 0.6) along boundary edges **and both quad diagonals** (keeps quads from shearing into rhombi), re-projecting after each round;
    - The nearest-vertex forward pulls and displacement-field smoothing of the first iteration were removed (they clustered vertices into creases and collapsed limbs at high fat/muscle).
-   - Cost is ~1–2 s in Node/V8 under contention (200 iterations × 5,351 verts); SDF residual after fit is at grid noise level (max |d| ≈ 0.0002 m).
+   - Cost is ~2–3 s in Node/V8 under contention (320 iterations × 5,351 verts); SDF residual after fit is at grid noise level (max |d| ≈ 0.0002 m).
 3. **Downstream**: zone classification, binding, voxel/fascia builders all consume the new `positions/indices` unchanged (fascia now shares the same clean topology; skin vertex count drops from ~14.5k Surface Nets verts to 5,351 template verts, which also reduces physics/memory cost).
-4. **Known remaining issue**: at extreme 200% fat / 200% muscle the reference template's intentionally dense loops (nipples, navel, groin) stay locally dense on the swollen target and the neck/armpit concave regions still hold small bunches (≈8.5% triangles <15°, 7.4% >120° at 2/2 after the quad-graph relaxation of §9; the quad lattice itself is now regular there too — quad min-corner median 77°, edge skew 0.107); no global collapse, spikes or fold-over remain. Normal presets are clean (≤1.2% triangles <15° up to 1.5/0.5; p95 dihedral ≤28°).
+4. **Known remaining issue**: at extreme 200% fat / 200% muscle the reference template's intentionally dense loops (nipples, navel, groin) stay locally dense on the swollen target and the neck/armpit concave regions still hold small bunches (≈4.9% triangles <15° at 2/2 after the 320-iteration fit of §11; down from 8.5% at 200 iterations); no global collapse, spikes or fold-over remain. Normal presets are clean (≤0.7% triangles <15° up to 1.5/0.5; p95 dihedral ≤28°).
 
 **Do not pursue** QEF/higher-res isosurface as a topology fix (resolution-invariant irregularity).
 
@@ -212,7 +212,7 @@ Artifacts index (`.playwright-cli/skin-topology/`): `ref-topology.json`, `curren
 
 **Changes** (commit history `3e9e0d1` → `40fcfde` → `99d5dc5`):
 - `surfaceNets.ts`: optional `fullField` mode — evaluates the true SDF at every voxel and at boundary voxels (no `0.05` boundary forcing), so the returned `field` is a valid global SDF for projection.
-- `skinTopologyFit.ts`: rewritten fit — skeletal-blend initial guess → 200 × {project to SDF zero level} with 3 tangential relaxation passes and a compression-only rest-length edge spring (`restLen × sqrt(targetArea/restArea)`, strength 0.6; target area from target Surface Nets indices passed via `options.targetIndices`). No forward pulls, no displacement smoothing. Emits per-iteration diagnostics when `options.debug`.
+- `skinTopologyFit.ts`: rewritten fit — skeletal-blend initial guess → 320 × {project to SDF zero level} (200 at the time of §8; raised in §11) with 3 tangential relaxation passes and a compression-only rest-length edge spring (`restLen × sqrt(targetArea/restArea)`, strength 0.6; target area from target Surface Nets indices passed via `options.targetIndices`). No forward pulls, no displacement smoothing. Emits per-iteration diagnostics when `options.debug`.
 - `skinEnvelope.ts`: calls `extractSurfaceNetsMesh(..., fullField=true)` and passes `targetIndices`; optional `debugTargetMesh` returns the pre-fit target mesh + grid for tooling.
 - `buildSkinTemplate.mjs`: replaces fan caps with a×b Coons quad-grid caps (loop 44 → 11×11, 28 → 7×7, 18 → 4×5), interior vertices valence-4, quad-pair triangles emitted with diagonal-conflict avoidance; cap vertices inherit averaged loop segment weights.
 - Tooling: `tools/skin-topology/fitLab.ts` (caches target mesh + SDF grid + joints per preset, dumps stages), `tools/blender/blender-rpc.mjs` + `import_meshes.py` / `focus_view.py` (bridge into live Blender), `import_live_skin.py`.
@@ -333,3 +333,36 @@ node tools/blender/blender-rpc.mjs shot .playwright-cli/blender/sec_v6_vs_base.p
 ```
 
 **Still open**: at the very lowest 1 cm the crotch bottom span is 0.099 vs 0.140 (reference base) — the single teardrop cannot make the underside broader without the failing constructs above; the forward bulge at the mons is ~3 cm shallower than the 100/110 reference. Further improvement needs template-aware groin handling (e.g. adjusting LBS placement of the crotch loop before fitting, or extra crotch loops), not more SDF tuning.
+
+
+---
+
+## 11. 2026-12-18 v11: crotch / pubic mound anchored to the pelvic-floor torso cap
+
+**What was wrong with v6 (visible immediately in the Blender `QUAD G4` gallery)**: the single teardrop gusset was parameterised by absolute sizes (`rx 0.060→0.094`, `ry 0.072→0.084`, `rz 0.072→0.126`, `cz 0.012→0.039`). The torso cross-section changes far more than that across presets (pelvis front `rF` 0.071 → 0.161 → 0.247 m at 0/1/2), so:
+- **0/0**: the fixed-size gusset poked out of a very slim pelvis as a literal hanging sphere/knob at the front of the crotch (`frontMidZ 84 mm` vs torso floor 59 mm; half-width 60 mm, bottom 0.688 m = 160 mm below the pelvis floor ring);
+- **1/1** happened to match because v6 was tuned against that preset;
+- **2/2**: the gusset was buried ~80 mm inside the fat torso/thighs — the crotch had no front mons at all, only a vertical slit between the touching thighs (and the visible "crotch bottom" was the thigh-contact point at y = 0.546 m, not the mons).
+
+**Fix** (`src/anatomy/skinEnvelope.ts`):
+- Remove the separate teardrop gusset (`dGusset`) entirely; the crotch is now the **torso-slice ellipsoid cap itself**, deepened by body fat: `torsoCapH = evalProgressBlend(bodyFat, [[0,0.130],[0.10,0.137],[1.0,0.160],[2.0,0.120]]) * sf.pelvisScaleX`. Cap bottom = pelvis-floor ring `yMin` (0.846) − capH → crotch apex ≈ 0.716 / 0.686 / 0.726 m at 0/0 / 1/1 / 2/2.
+- Because the cap is the same SDF field as the torso, its radius front/back/side is exactly the local pelvis slice (`rFront/rBack/rSideL/rSideR`), so the lower abdomen flows into the mons and tapers to the perineum with no seam/crease/floating ball at any fat preset. The existing `monsPubis → perineumMid` capsule and glute mounds are unchanged.
+- `src/anatomy/skinTopologyFit.ts`: default fit iterations raised 200 → 320. The deeper 2/2 cap needed more projection rounds (200 left a few under-converged inner-thigh vertices that read as a small flap; 320 removes them and also improves 1/1: `<15° 0.4% → 0.2%`, max edge 61.8 mm).
+
+**Fit metrics after v11** (fitLab default options, all 10 presets rebuilt `--tag v11`):
+- 0/0: max edge 67.5 mm, <15° 0.0%, >120° 0.9%, quad min-corner med 85.1°, skew 0.047
+- 1/1: max edge 61.8 mm, <15° 0.2%, >120° 1.7%, quad min-corner med 82.5°, skew 0.071
+- 2/2: max edge 106.6 mm, <15° 4.9% (was 8.5%), >120° 5.6%, quad min-corner med 77.7°, skew 0.107
+- intermediate presets: <15° ≤ 1.7% (1.5/1.5), all others ≤ 0.7%.
+
+**Visual verification** (Blender `QUAD G4 *` gallery refreshed to `_v11_current.json`):
+- front close-ups `v11_front_{0_0,0.1_0.1,0.5_0.5,0_1,1_0,1_1,0.5_1.5,1.5_0.5,1.5_1.5,2_2}.png`, side/three-quarter/back `v11_pelvis_*_{left,threeq,back}.png`, in-app `.playwright-cli/inspect-sim/v11app_{00,11,22}.png`. 0/0 crotch is now a smooth continuation of the lower abdomen between the thighs; 2/2 retains a soft forward mons above the slit; 1/1 unchanged or smoother.
+- Raw target meshes (`--stages target`) were used to tune cap depth without fitting: 2/2 capH ≥ 0.15 made the template fit spike/fold at the thigh junction even at 320 iterations (max edge 140.7 mm), 0.12 is clean; 1/1 0.16 and 0/0 0.13 are clean.
+
+**Repro**:
+```bash
+rm -rf .playwright-cli/skin-topology/lab/cache_f*
+bun tools/skin-topology/fitLab.ts --presets "0,0;0.1,0.1;0.5,0.5;0,1;1,0;1,1;0.5,1.5;1.5,0.5;1.5,1.5;2,2" --stages current --tag v11 --rebuild
+node .playwright-cli/gallery.mjs v11
+node tools/blender/blender-rpc.mjs exec --file .playwright-cli/blender/import_quads.py
+```

@@ -582,7 +582,18 @@ export function buildEnvelopedSkinSurface(
   const proxyById = new Map<string, SkinBranchSDFProxy>();
   for (const sp of skinProxies) proxyById.set(sp.id, sp);
   const torsoBranch = skinBranches.find((b) => b.id === 'skin_torso');
-  const torsoCapH = 0.019 * sf.pelvisScaleX + Math.min(fatExtra, 2.2) * 0.0045;
+  // Pelvic floor / crotch depth below the lowest torso ring (yMin = pelvis ring, ~hipY - 0.022).
+  // The torso-slice ellipsoid cap itself becomes the mons -> perineum apron: it narrows the
+  // whole pelvis cross-section smoothly down to the crotch apex, staying flush with the
+  // lower abdomen at every fat preset (a separate fixed ellipsoid floats as a ball at 0/0
+  // and gets swallowed at 2/2).
+  const torsoCapH =
+    evalProgressBlend(bodyFat, [
+      [0.0, 0.130],
+      [0.10, 0.137],
+      [1.0, 0.160],
+      [2.0, 0.120],
+    ]) * sf.pelvisScaleX;
   const torsoSlices = torsoBranch ? buildTorsoSliceTable(torsoBranch, torsoCapH, 64) : null;
   const sculpt = buildSkinSculptField({
     torsoSlices,
@@ -883,17 +894,6 @@ export function buildEnvelopedSkinSurface(
       // Smooth neutral mons pubis -> perineum bridge blended unconditionally (zero horizontal seam)
       const dPerineum = capsuleSDF(p, monsPubis, perineumMid, perineumR);
       dEnv = smoothMin(dEnv, dPerineum, 0.032);
-      // Crotch / pubic mound: a rounded forward-shifted mound rather than a narrow lobe
-      // hanging between the legs (compare reference sagittal section: crotch bottom spans
-      // ~0.14-0.17 m front-back and the front bulges forward at the mons).
-      const fatG = Math.min(fatExtra, 2.4);
-      const gussetRx = 0.060 + fatG * 0.014;
-      const gussetRy = 0.072 + Math.min(fatExtra, 2.0) * 0.006;
-      const gussetRz = 0.072 + fatG * 0.024;
-      const gussetCy = hipY - 0.110 - Math.min(fatExtra, 2.0) * 0.002;
-      const gussetCz = 0.012 + fatG * 0.012;
-      const dGusset = evalTeardropCheekSDF(px, py, pz, 0, gussetCy, gussetCz, gussetRx, gussetRy, gussetRz, -0.3);
-      dEnv = smoothMin(dEnv, dGusset, 0.032 + Math.min(fatExtra, 2.0) * 0.008);
       // Bilateral rounded gluteal cheeks (merge each side into torso, keeping midline separation)
       const dCheekL = evalTeardropCheekSDF(px, py, pz, gluteX, gluteY, gluteCenterZ, gluteRx, gluteRy, gluteRz, -0.06);
       const dCheekR = evalTeardropCheekSDF(px, py, pz, -gluteX, gluteY, gluteCenterZ, gluteRx, gluteRy, gluteRz, -0.06);

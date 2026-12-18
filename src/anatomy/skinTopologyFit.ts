@@ -330,7 +330,7 @@ export function fitSkinTopologyTemplate(
   const indices = template.indices;
   const n = template.vertexCount;
   const triCount = indices.length / 3;
-  const iterations = Math.max(0, Math.floor(options.iterations ?? 200));
+  const iterations = Math.max(0, Math.floor(options.iterations ?? 320));
   const maxStep = options.maxStep ?? 0.06;
   const projectSubsteps = Math.max(1, Math.floor(options.projectSubsteps ?? 1));
   const relaxPasses = Math.max(0, Math.floor(options.relaxPasses ?? 3));
