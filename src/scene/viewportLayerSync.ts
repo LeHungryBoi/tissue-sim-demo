@@ -14,6 +14,7 @@ import { buildAdhesionPreviewLines } from '../anatomy/fatDistribution';
 import { writeSwingHeatmapLinearRgb } from '../anatomy/skinSwingHeatmap';
 import { createFatSimBuffers, deformSkinMesh } from '../anatomy/softBody';
 import { stiffnessToRgb } from '../anatomy/voxelizer';
+import { buildQuadWireSegmentIndices } from './skinQuadWire';
 import {
   syncSkinMaterialForMode,
   updateSkinInspectColorBuffer,
@@ -249,6 +250,7 @@ export function rebuildSkinMeshForRuntime(
 ): void {
   if (sr.skinWireMesh) {
     sr.skinGroup.remove(sr.skinWireMesh);
+    sr.skinWireMesh.geometry.dispose();
     sr.skinWireMesh = null;
   }
   if (sr.skinMesh) {
@@ -292,7 +294,13 @@ export function rebuildSkinMeshForRuntime(
   mesh.renderOrder = props.skinOpacity < 0.99 ? 3 : 0;
   mesh.frustumCulled = false;
 
-  const wireMesh = new THREE.Mesh(geo, sr.skinWireMat);
+  // Quad-only wireframe: share the dynamic position attribute with the skin surface, with
+  // line-segment indices that skip each paired triangle's shared diagonal.
+  const wireGeo = new THREE.BufferGeometry();
+  wireGeo.setAttribute('position', posAttr);
+  wireGeo.setIndex(new THREE.BufferAttribute(buildQuadWireSegmentIndices(indices), 1));
+  wireGeo.computeBoundingSphere();
+  const wireMesh = new THREE.LineSegments(wireGeo, sr.skinWireMat);
   wireMesh.renderOrder = 4;
   wireMesh.frustumCulled = false;
   wireMesh.visible = Boolean(

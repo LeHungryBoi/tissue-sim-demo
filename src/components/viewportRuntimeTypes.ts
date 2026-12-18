@@ -71,12 +71,12 @@ export interface AnatomyViewportSceneRuntime {
   fasciaNormBuffer: Float32Array | null;
   fasciaMat: THREE.MeshPhysicalMaterial;
   skinMesh: THREE.Mesh | null;
-  skinWireMesh: THREE.Mesh | null;
+  skinWireMesh: THREE.LineSegments | null;
   skinPosBuffer: Float32Array | null;
   skinNormBuffer: Float32Array | null;
   skinColorAttr: THREE.BufferAttribute | null;
   skinMat: THREE.MeshPhysicalMaterial;
-  skinWireMat: THREE.MeshBasicMaterial;
+  skinWireMat: THREE.LineBasicMaterial;
   inspectMarker: THREE.Mesh;
   boneMatBase: THREE.MeshStandardMaterial;
   boneMatSelected: THREE.MeshStandardMaterial;

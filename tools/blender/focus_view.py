@@ -39,4 +39,12 @@ sp.overlay.wireframe_threshold = 1.0
 sp.overlay.show_floor = False
 sp.overlay.show_axis_x = False
 sp.overlay.show_axis_y = False
+try:
+    r.update()
+except Exception:
+    pass
+try:
+    bpy.ops.wm.redraw_timer(type='DRAW', iterations=1)
+except Exception:
+    pass
 print('view', r.view_location[:], r.view_distance)

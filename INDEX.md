@@ -112,7 +112,7 @@
 | 路径 | 行数 | 状态 | 职责描述 |
 |---|---|---|---|
 | `src/scene/index.ts` | 57 | 🟢 合规 | **场景公共门面**：统一向外暴露场景构造、单帧步进、手柄、控制器与 NeDO API |
-| `src/scene/viewportSceneSetup.ts` | 440 | 🟢 合规 | Three.js 渲染器、主灯光、阴影、地台网格、透明软骨材质与初始场景 |
+| `src/scene/viewportSceneSetup.ts` | 476 | 🟢 合规 | Three.js 渲染器、主灯光、阴影、地台网格、透明软骨材质、外皮线框 `LineBasicMaterial` 与初始场景 |
 | `src/scene/viewportFrameStep.ts` | 573 | 🟡 临界 | 单帧步进主循环：动画姿态与 activation、CPU/WASM 组织求解及网格写回；NeDO 激活时切换脂肪分支，DEV 记录 `__fatDebugLog` |
 | `src/scene/viewportNedoStep.ts` | 275 | 🟢 合规 | NeDO 视口步进：每帧 `setPhysics` 实时同步、共享锚点、笼/体按需重建、回读消费与位移写回、DEV 连续性日志 |
 | `src/scene/nedoFatBackend.ts` | 514 | 🟡 临界 | 离屏 WebGPU World/软体/锚点弹簧/ringSize=3 回读流、重建与释放；`setPhysics/getPhysics` 实时更新材料与弹簧句柄（不重建） |
@@ -122,7 +122,8 @@
 | `src/scene/nedoLoader.ts` | 37 | 🟢 合规 | `nedo-web-sim` 动态 import 懒加载与耗时记录 |
 | `src/scene/viewportPointerController.ts` | 342 | 🟢 合规 | 指针拾取、射线投射、手柄拖拽与笔刷交互控制器 |
 | `src/scene/viewportHandles.ts` | 187 | 🟢 合规 | 关节、肌肉站位与截面环 3D 拖拽手柄及笔刷 gizmo 构建与同步 |
-| `src/scene/viewportLayerSync.ts` | 544 | 🟡 临界 | 骨架、肌肉、外皮、筋膜、体素网格的图层按需增量重建与材质同步 |
+| `src/scene/viewportLayerSync.ts` | 552 | 🟡 临界 | 骨架、肌肉、外皮、筋膜、体素网格的图层按需增量重建与材质同步；外皮线框为共享动态位置的 `LineSegments`（仅四边面边线） |
+| `src/scene/skinQuadWire.ts` | 52 | 🟢 合规 | 成对三角索引 → 四边面线框线段索引（跳过共享对角线，仅保留每个四边面的 4 条边；未成对三角回退三边） |
 | `src/scene/armatureGeometry.ts` | 544 | 🟡 临界 | 骨架骨骼解剖 3D 网格生成（含内外侧髁、胫骨平台、髌骨、半月板与软骨帽） |
 | `src/scene/osteologyBuilders.ts` | 298 | 🟢 合规 | 骨科专用辅助网格构建器（髌骨盾、关节腔软骨层） |
 | `src/scene/syncArmatureRuntime.ts` | 128 | 🟢 合规 | 骨骼姿态变换矩阵写回 Three.js 骨架运行时网格 |
@@ -280,7 +281,7 @@
   - `src/components/ControlDock.tsx` (504 行)
   - `src/scene/armatureGeometry.ts` (544 行)
   - `src/anatomy/muscles.ts` (704 行)
-  - `src/scene/viewportLayerSync.ts` (522 行)
+  - `src/scene/viewportLayerSync.ts` (552 行)
   - `src/anatomy/simWasmMeshKernels.ts` (511 行)
   - `src/scene/viewportFrameStep.ts` (605 行)
   - `src/anatomy/fatTetCage.ts` (550 行)

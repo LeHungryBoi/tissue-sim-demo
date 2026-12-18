@@ -219,9 +219,8 @@ export function createAnatomyViewportScene({
     depthWrite: initialSkinOpacity >= 0.95,
     side: THREE.FrontSide,
   });
-  const skinWireMat = new THREE.MeshBasicMaterial({
+  const skinWireMat = new THREE.LineBasicMaterial({
     color: new THREE.Color('#0f172a'),
-    wireframe: true,
     transparent: true,
     opacity: 0.30,
     depthWrite: false,

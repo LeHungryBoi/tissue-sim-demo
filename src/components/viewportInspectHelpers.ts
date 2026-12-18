@@ -30,8 +30,8 @@ export function updateSkinInspectColorBuffer(
 /** Synchronize skin material appearance between natural PBR skin, grey clay skin, Weight Inspect, and wireframe overlay. */
 export function syncSkinMaterialForMode(
   skinMat: THREE.MeshPhysicalMaterial,
-  skinWireMat: THREE.MeshBasicMaterial,
-  skinWireMesh: THREE.Mesh | null,
+  skinWireMat: THREE.LineBasicMaterial,
+  skinWireMesh: THREE.LineSegments | null,
   isInspect: boolean,
   greySkin: boolean,
   skinOpacity: number,
