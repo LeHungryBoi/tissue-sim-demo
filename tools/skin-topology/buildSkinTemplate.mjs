@@ -158,18 +158,70 @@ function buildCanonicalCrop(ref) {
   return { keptSourceIds, outIdx, loops };
 }
 
-function buildStateMesh(ref, crop) {
+/**
+ * Quad-grid cap layout for a boundary loop of even length L: an a x b grid of quads mapped
+ * onto the loop perimeter (2*(a+b) boundary vertices), filled with a Coons patch. Interior
+ * grid vertices stay valence-4 instead of a triangle-fan pole.
+ */
+function capGridDims(L) {
+  if (L < 8 || L % 2 !== 0) throw new Error('loop length must be even and >= 8, got ' + L);
+  const a = Math.floor(L / 4);
+  const b = L / 2 - a;
+  return { a, b };
+}
+
+function buildStateMesh(ref, crop, capLayout, origEdges) {
   const pos = [];
   for (const id of crop.keptSourceIds) pos.push(ref.pos[id * 3], ref.pos[id * 3 + 1], ref.pos[id * 3 + 2]);
   const idx = crop.outIdx.slice();
-  for (const loop of crop.loops) {
-    let cx = 0, cy = 0, cz = 0;
-    for (const v of loop) { cx += pos[v * 3]; cy += pos[v * 3 + 1]; cz += pos[v * 3 + 2]; }
-    const center = pos.length / 3;
-    pos.push(cx / loop.length, cy / loop.length, cz / loop.length);
-    for (let i = 0; i < loop.length; i++) {
-      const a = loop[i], b = loop[(i + 1) % loop.length];
-      idx.push(b, a, center);
+  for (let c = 0; c < crop.loops.length; c++) {
+    const loop = crop.loops[c];
+    const { a, b } = capLayout[c];
+    const L = loop.length;
+    const gid = new Array((a + 1) * (b + 1));
+    // Perimeter of the (a x b)-cell vertex grid mapped to loop order.
+    for (let i = 0; i <= a; i++) gid[i] = loop[i];
+    for (let j = 1; j <= b; j++) gid[j * (a + 1) + a] = loop[a + j];
+    for (let i = a - 1; i >= 0; i--) gid[b * (a + 1) + i] = loop[2 * a + b - i];
+    for (let j = b - 1; j >= 1; j--) gid[j * (a + 1)] = loop[L - j];
+    // Boundary gid entries hold cropped vertex indices; read their already-filled positions.
+    const P = (i, j, k) => pos[gid[j * (a + 1) + i] * 3 + k];
+    const P00x = P(0, 0, 0), P00y = P(0, 0, 1), P00z = P(0, 0, 2);
+    const Pa0x = P(a, 0, 0), Pa0y = P(a, 0, 1), Pa0z = P(a, 0, 2);
+    const Pabx = P(a, b, 0), Paby = P(a, b, 1), Pabz = P(a, b, 2);
+    const P0bx = P(0, b, 0), P0by = P(0, b, 1), P0bz = P(0, b, 2);
+    // Interior vertices (sequential order matches capLayout start offsets): Coons patch blend.
+    for (let j = 1; j < b; j++) {
+      for (let i = 1; i < a; i++) {
+        const vi = pos.length / 3;
+        gid[j * (a + 1) + i] = vi;
+        const u = i / a, v = j / b;
+        const Cbx = P(i, 0, 0), Cby = P(i, 0, 1), Cbz = P(i, 0, 2);
+        const Ctx = P(i, b, 0), Cty = P(i, b, 1), Ctz = P(i, b, 2);
+        const Clx = P(0, j, 0), Cly = P(0, j, 1), Clz = P(0, j, 2);
+        const Crx = P(a, j, 0), Cry = P(a, j, 1), Crz = P(a, j, 2);
+        const bx = (1 - u) * (1 - v), ax = u * (1 - v), ab = u * v, lx = (1 - u) * v;
+        pos.push(
+          (1 - v) * Cbx + v * Ctx + (1 - u) * Clx + u * Crx - (bx * P00x + ax * Pa0x + ab * Pabx + lx * P0bx),
+          (1 - v) * Cby + v * Cty + (1 - u) * Cly + u * Cry - (bx * P00y + ax * Pa0y + ab * Paby + lx * P0by),
+          (1 - v) * Cbz + v * Ctz + (1 - u) * Clz + u * Crz - (bx * P00z + ax * Pa0z + ab * Pabz + lx * P0bz),
+        );
+      }
+    }
+    // All-quad cap cells; winding matches the fan-cap orientation (boundary edges reversed).
+    for (let j = 0; j < b; j++) {
+      for (let i = 0; i < a; i++) {
+        const A = gid[j * (a + 1) + i];
+        const D = gid[(j + 1) * (a + 1) + i];
+        const C = gid[(j + 1) * (a + 1) + i + 1];
+        const B = gid[j * (a + 1) + i + 1];
+        // Two triangles per quad; avoid a diagonal that duplicates an existing surface edge
+        // (a cropped corner cell can sit right against a surface quad diagonal).
+        const kAC = A < C ? A * 100003 + C : C * 100003 + A;
+        const kBD = B < D ? B * 100003 + D : D * 100003 + B;
+        if (origEdges.has(kAC) && !origEdges.has(kBD)) idx.push(A, D, B, D, C, B);
+        else idx.push(A, D, C, A, C, B);
+      }
     }
   }
   return { positions: Float32Array.from(pos), indices: idx };
@@ -177,7 +229,34 @@ function buildStateMesh(ref, crop) {
 
 const loaded = states.map((s) => ({ ...s, ref: loadCenteredComponent(path.join(refDir, s.file)) }));
 const crop = buildCanonicalCrop(loaded[0].ref);
-const stateMeshes = loaded.map((s) => buildStateMesh(s.ref, crop));
+const capLayout = [];
+{
+  let next = crop.keptSourceIds.length;
+  for (const loop of crop.loops) {
+    const { a, b } = capGridDims(loop.length);
+    const count = (a - 1) * (b - 1);
+    capLayout.push({ a, b, start: next, count });
+    next += count;
+  }
+}
+const origEdges = new Set();
+for (let t = 0; t < crop.outIdx.length; t += 3) {
+  const tri = [crop.outIdx[t], crop.outIdx[t + 1], crop.outIdx[t + 2]];
+  for (let e = 0; e < 3; e++) {
+    const a = tri[e], b = tri[(e + 1) % 3];
+    origEdges.add(a < b ? a * 100003 + b : b * 100003 + a);
+  }
+}
+const stateMeshes = loaded.map((s) => buildStateMesh(s.ref, crop, capLayout, origEdges));
+if (process.env.SKIN_TEMPLATE_DEBUG) {
+  const tp = stateMeshes[0].positions;
+  const bbox = (ids) => { let mn=[1e9,1e9,1e9], mx=[-1e9,-1e9,-1e9]; for (const v of ids) for (let k=0;k<3;k++){ const x=tp[v*3+k]; if(x<mn[k])mn[k]=x; if(x>mx[k])mx[k]=x;} return mn.map((x)=>+x.toFixed(3)).join(',')+' .. '+mx.map((x)=>+x.toFixed(3)).join(','); };
+  for (let c=0;c<crop.loops.length;c++) {
+    const {a,b,start,count}=capLayout[c];
+    const ids=[]; for(let v=start;v<start+count;v++) ids.push(v);
+    console.log('cap',c,'L',crop.loops[c].length,'grid',a,'x',b,'loop bbox',bbox(crop.loops[c]),'| cap interior bbox',bbox(ids));
+  }
+}
 const template = stateMeshes[0];
 const vertexCount = template.positions.length / 3;
 const triangleCount = template.indices.length / 3;
@@ -292,10 +371,10 @@ for (let v = 0; v < crop.keptSourceIds.length; v++) {
     segWeightOut[v * 4 + k] = p ? p[1] / sum : 0;
   }
 }
-// Cap vertices inherit averaged segment weights of their boundary loop.
+// Quad-cap interior vertices inherit averaged segment weights of their boundary loop.
 for (let c = 0; c < crop.loops.length; c++) {
   const loop = crop.loops[c];
-  const v = crop.keptSourceIds.length + c;
+  const { start, count } = capLayout[c];
   const acc = new Float64Array(11);
   for (const lv of loop) {
     for (let k = 0; k < 4; k++) acc[segIndexOut[lv * 4 + k]] += segWeightOut[lv * 4 + k];
@@ -309,10 +388,12 @@ for (let c = 0; c < crop.loops.length; c++) {
   const kept = pairs.slice(0, 4);
   let sum2 = 0;
   for (const [, w] of kept) sum2 += w;
-  for (let k = 0; k < 4; k++) {
-    const p = kept[k];
-    segIndexOut[v * 4 + k] = p ? p[0] : 0;
-    segWeightOut[v * 4 + k] = p ? p[1] / sum2 : 0;
+  for (let v = start; v < start + count; v++) {
+    for (let k = 0; k < 4; k++) {
+      const p = kept[k];
+      segIndexOut[v * 4 + k] = p ? p[0] : 0;
+      segWeightOut[v * 4 + k] = p ? p[1] / sum2 : 0;
+    }
   }
 }
 // Reference segment endpoints in order [torso, collarL, upperArmL, forearmL, thighL, shinL, collarR, upperArmR, forearmR, thighR, shinR]
@@ -386,12 +467,16 @@ console.log(JSON.stringify({
   triangleCount,
   quads: triangleCount,
   boundaryLoops: crop.loops.length,
+  boundaryLoopLengths: crop.loops.map((l) => l.length),
   dataUrlsBytes: Buffer.byteLength(posB64) + Buffer.byteLength(idxB64) + Buffer.byteLength(segIdxB64) + Buffer.byteLength(segWeightB64),
   metrics: {
     weldedVertices: metrics.weldedVertices,
     duplicateVertices: metrics.duplicateVertices,
     nonManifoldEdges: metrics.nonManifoldEdges,
     boundaryEdges: metrics.boundaryEdges,
+    misorientedEdges: metrics.misorientedEdges,
+    degenerateTriangles: metrics.degenerateTriangles,
+    quadValenceHist: metrics.quadGraphValenceHistogram,
     quad4: metrics.quadGraphValence4Fraction,
     edgeMm: metrics.edgeLengthMm.mean,
     minAngleDegMedian: metrics.angles.minAngleDegMedian,
