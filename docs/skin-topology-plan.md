@@ -288,8 +288,8 @@ Other presets (fix3, tri <15° / >120° / p95 dihedral): 0/0 0.0/0.9/27.8, 0.1/0
 **Repro**:
 ```bash
 bun tools/skin-topology/fitLab.ts --presets "0,0;0.1,0.1;0.5,0.5;0,1;1,0;1,1;0.5,1.5;1.5,0.5;1.5,1.5;2,2" --stages current --tag fix3
-node .playwright-cli/qstats.mjs .playwright-cli/skin-topology/lab/meshes/f100_m100_zz_initial.json .playwright-cli/skin-topology/lab/meshes/f100_m100_g2_current.json .playwright-cli/skin-topology/lab/meshes/f100_m100_fix3_current.json
+node tools/skin-topology/meshMetrics.mjs .playwright-cli/skin-topology/lab/meshes/f100_m100_g2_current.json .playwright-cli/skin-topology/lab/meshes/f100_m100_fix3_current.json
 ```
-(`qstats.mjs` / `zigzag.mjs` are ad-hoc dev scripts under `.playwright-cli/`.)
+`quadQuality`（quad min-corner p05/median、sharp<45° 占比、edge skew median/p90）现由 `tools/skin-topology/meshTopology.mjs` 的 `computeMeshMetrics` 原生计算（`fitLab` 输出与 `meshMetrics.mjs` 均打印），不再需要临时 `qstats.mjs` / `zigzag.mjs`。
 
 **Still open**: 2/2 residual bunches at the reference's dense loops/armpit (now correctly regular spacing, but small quads remain where the body shape pinches); the 2/2 body shape itself reads lumpy (separate skin-envelope issue, not topology).

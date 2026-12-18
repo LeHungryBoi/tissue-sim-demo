@@ -222,7 +222,7 @@
 | `tools/inspect-sim.mjs` | 523 | 🟡 临界 | 细粒度 CLI 仿真与姿态检视工具（支持体型、姿态、多角度扫掠、部位聚焦、`--solver nedo`、`--nedo-status`、`--real-gpu`、单命令截图；进程内驱动 Playwright，复用 `tools/visual-inspector` 的依赖） |
 | `tools/visual-inspector/capture.mjs` | 251 | 🟢 合规 | 批量多状态截图 CLI：单浏览器会话依次切换体型/图层/视图/姿态，输出 PNG 与状态 JSON（`--real-gpu` 启用硬件 GPU） |
 | `tools/live-page.mjs` | 426 | 🟢 合规 | 常驻浏览器会话桥：单 Chrome 窗口 + 本地 HTTP 命令通道（`goto`/`params` 原地改参/`eval`/`shot`/`wait`/`errors`），避免反复启停浏览器 |
-| `tools/skin-topology/*` | — | 🟢 合规 | 皮肤拓扑实验台（10 文件）：参考 GLB/当前网格拓扑指标、各向同性 remesh 原型、参考模板 warp 原型、离线线框 viewer、`fitLab.ts`（分阶段拟合缓存/实验台） |
+| `tools/skin-topology/*` | — | 🟢 合规 | 皮肤拓扑实验台（11 文件）：参考 GLB/当前网格拓扑指标（`meshTopology.mjs` 含四边形角度/对角线偏斜 quadQuality）、`meshMetrics.mjs`（任意网格 JSON 指标打印）、各向同性 remesh 原型、参考模板 warp 原型、离线线框 viewer、`fitLab.ts`（分阶段拟合缓存/实验台） |
 | `tools/perf-benchmark.ts` | 683 | 🟡 临界 | CPU 阶段级性能基准（`npm run bench`），精确测量装配与每帧模拟毫秒数 |
 | `tools/snapshot-body-weight.ts` | 67 | 🟢 合规 | 体成分重量基准网格生成器（生成 `body-weight-reference.json`） |
 | `tools/visual-inspector/render.mjs` | 272 | 🟢 合规 | 本地无头浏览器截屏诊断套件（`SOMA_REAL_GPU=1` 使用 headed 真实 GPU） |

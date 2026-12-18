@@ -118,6 +118,9 @@ export function computeMeshMetrics(positions, indices, options = {}) {
   // Weld index array for true topology (duplicate verts collapse).
   const tri = new Uint32Array(triCount * 3);
   for (let i = 0; i < triCount * 3; i++) tri[i] = remap[indices[i]];
+  // Representative original vertex for each welded id (geometry of welded quads).
+  const weldRep = new Int32Array(weldedCount).fill(-1);
+  for (let v = 0; v < vertexCount; v++) if (weldRep[remap[v]] < 0) weldRep[remap[v]] = v;
 
   // Edge map: key lo * (weldedCount) + hi -> {count, faces:[], dirFwd}
   const edgeMap = new Map();
@@ -263,6 +266,15 @@ export function computeMeshMetrics(positions, indices, options = {}) {
   let pairedTris = 0;
   const quadVertQuadCount = new Map(); // quad-graph valence per welded vertex
   const quadEdgeFaces = new Map(); // detects quad-graph non-manifoldness (T-junctions)
+  const quadMinCorners = []; // minimum 3D corner angle of each quad (deg) — square = 90
+  const quadSkews = []; // |d1 - d2| / max(d1, d2) of the two quad diagonals — shear proxy
+  const cornerAngleDeg = (ax, ay, az, bx, by, bz, cx, cy, cz) => {
+    const ux = ax - bx, uy = ay - by, uz = az - bz;
+    const vx = cx - bx, vy = cy - by, vz = cz - bz;
+    const den = Math.hypot(ux, uy, uz) * Math.hypot(vx, vy, vz);
+    if (den < 1e-20) return 90;
+    return (Math.acos(Math.max(-1, Math.min(1, (ux * vx + uy * vy + uz * vz) / den))) * 180) / Math.PI;
+  };
   for (let t = 0; t + 1 < triCount; t += 2) {
     const a0 = tri[t * 3], b0 = tri[t * 3 + 1], c0 = tri[t * 3 + 2];
     const a1 = tri[(t + 1) * 3], b1 = tri[(t + 1) * 3 + 1], c1 = tri[(t + 1) * 3 + 2];
@@ -285,6 +297,31 @@ export function computeMeshMetrics(positions, indices, options = {}) {
       const key = lo * weldedCount + hi;
       quadEdgeFaces.set(key, (quadEdgeFaces.get(key) || 0) + 1);
     }
+    // Quad geometry quality (corner angles + diagonal skew) on original positions.
+    const qv = quad.map((v) => weldRep[v]);
+    let minC = Infinity;
+    for (let k = 0; k < 4; k++) {
+      const b = qv[k] * 3, p = qv[(k + 3) % 4] * 3, n = qv[(k + 1) % 4] * 3;
+      const a = cornerAngleDeg(
+        positions[p], positions[p + 1], positions[p + 2],
+        positions[b], positions[b + 1], positions[b + 2],
+        positions[n], positions[n + 1], positions[n + 2],
+      );
+      if (a < minC) minC = a;
+    }
+    if (minC < Infinity) quadMinCorners.push(minC);
+    const d02 = Math.hypot(
+      positions[qv[0] * 3] - positions[qv[2] * 3],
+      positions[qv[0] * 3 + 1] - positions[qv[2] * 3 + 1],
+      positions[qv[0] * 3 + 2] - positions[qv[2] * 3 + 2],
+    );
+    const d13 = Math.hypot(
+      positions[qv[1] * 3] - positions[qv[3] * 3],
+      positions[qv[1] * 3 + 1] - positions[qv[3] * 3 + 1],
+      positions[qv[1] * 3 + 2] - positions[qv[3] * 3 + 2],
+    );
+    const dmax = Math.max(d02, d13);
+    if (dmax > 1e-9) quadSkews.push(Math.abs(d02 - d13) / dmax);
   }
   const quadCount = pairedTris / 2;
   let quadIrregularEdges = 0;
@@ -403,6 +440,19 @@ export function computeMeshMetrics(positions, indices, options = {}) {
       median: median(dihedrals), p95: quantile(dihedrals, 0.95), p99: quantile(dihedrals, 0.99), max: dihedrals[dihedrals.length - 1] ?? 0,
       fractionOver30Deg: dihedrals.length ? dihedrals.filter((d) => d > 30).length / dihedrals.length : 0,
     },
+    quadQuality: buildQuadQuality(quadMinCorners, quadSkews),
+  };
+}
+
+function buildQuadQuality(minCorners, skews) {
+  const minSorted = minCorners.slice().sort((a, b) => a - b);
+  const skewSorted = skews.slice().sort((a, b) => a - b);
+  return {
+    minCornerDegP05: quantile(minSorted, 0.05),
+    minCornerDegMedian: median(minSorted),
+    fractionMinCornerUnder45Deg: minSorted.length ? minSorted.filter((a) => a < 45).length / minSorted.length : 0,
+    edgeSkewMedian: median(skewSorted),
+    edgeSkewP90: quantile(skewSorted, 0.9),
   };
 }
 
@@ -568,6 +618,13 @@ export function summarizeMetrics(label, m, extra = {}) {
     dihedralDeg: {
       median: round(m.dihedralDeg.median, 2), p95: round(m.dihedralDeg.p95, 2), p99: round(m.dihedralDeg.p99, 2),
       max: round(m.dihedralDeg.max, 2), fractionOver30Deg: round(m.dihedralDeg.fractionOver30Deg, 3),
+    },
+    quadQuality: {
+      minCornerDegP05: round(m.quadQuality.minCornerDegP05, 2),
+      minCornerDegMedian: round(m.quadQuality.minCornerDegMedian, 2),
+      fractionMinCornerUnder45Deg: round(m.quadQuality.fractionMinCornerUnder45Deg, 3),
+      edgeSkewMedian: round(m.quadQuality.edgeSkewMedian, 3),
+      edgeSkewP90: round(m.quadQuality.edgeSkewP90, 3),
     },
     ...extra,
   };

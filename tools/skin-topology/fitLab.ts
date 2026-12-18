@@ -142,11 +142,12 @@ function report(label: string, positions: Float32Array | number[], indices: Uint
   const idx = indices instanceof Uint32Array ? indices : Uint32Array.from(indices);
   const m = computeMeshMetrics(pos, idx);
   const summary = summarizeMetrics(label, m, extra) as any;
-  const e = summary.edgeLengthMm, a = summary.angles, d = summary.dihedralDeg;
+  const e = summary.edgeLengthMm, a = summary.angles, d = summary.dihedralDeg, q = summary.quadQuality;
   console.log(
     `${label.padEnd(30)} v=${summary.vertices} t=${summary.triangles} edge mean/p95/max=${e.mean}/${e.p95}/${e.max} cv=${e.cv} ` +
       `minAng med/p05=${a.minAngleDegMedian}/${a.minAngleDegP05} <15=${(a.fractionUnder15Deg * 100).toFixed(1)}% >120=${(a.fractionOver120Deg * 100).toFixed(1)}% ` +
-      `dih p95/>30=${d.p95}/${(d.fractionOver30Deg * 100).toFixed(1)}% q4=${(summary.quadGraphValence4Fraction * 100).toFixed(1)}%`,
+      `dih p95/>30=${d.p95}/${(d.fractionOver30Deg * 100).toFixed(1)}% q4=${(summary.quadGraphValence4Fraction * 100).toFixed(1)}% ` +
+      `quad minCorner med/p05=${q.minCornerDegMedian}/${q.minCornerDegP05} sharp<45=${(q.fractionMinCornerUnder45Deg * 100).toFixed(1)}% skew med/p90=${q.edgeSkewMedian}/${q.edgeSkewP90}`,
   );
   if (save && saveMeshes) {
     fs.writeFileSync(
