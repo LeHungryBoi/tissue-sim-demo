@@ -59,6 +59,7 @@ export function extractSurfaceNetsMesh(
   nz: number,
   taubinPasses = 10,
   projectZeroLevel = true,
+  fullField = false,
 ): SurfaceNetsResult {
   const dx = (boundsMax[0] - boundsMin[0]) / (nx - 1);
   const dy = (boundsMax[1] - boundsMin[1]) / (ny - 1);
@@ -104,7 +105,7 @@ export function extractSurfaceNetsMesh(
           bx === 0 || xEnd === nx || by === 0 || yEnd === ny || bz === 0 || zEnd === nz;
         const centerVal = evalVoxel(xMid, yMid, zMid);
 
-        if (!touchesBoundary && Math.abs(centerVal) > halfDiag) {
+        if (!fullField && !touchesBoundary && Math.abs(centerVal) > halfDiag) {
           const fillVal = centerVal > 0 ? halfDiag : -halfDiag;
           for (let z = bz; z < zEnd; z++) {
             const zOff = z * strideZ;

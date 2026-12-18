@@ -10,7 +10,6 @@
  *      onto the exact procedural skin SDF via Newton steps, preserving muscle creases).
  *   3. Laplacian-smooth the displacement field so warping stays regular, then apply.
  */
-import { buildClosestVertexIndex } from './meshClosestPoint';
 import { computeVertexNormalsFast } from './surfaceNets';
 import type { Vec3 } from './types';
 import {
@@ -267,15 +266,26 @@ function skeletalBlendPositions(template: TemplateData, bodyFat: number, muscleM
 }
 
 export interface SkinTopologyFitOptions {
+  /** Outer projection + redistribution iterations (0 returns the skeletal-blend initial guess). */
   iterations?: number;
-  step?: number;
-  backwardWeight?: number;
-  forwardSampleStride?: number;
-  forwardRefreshEvery?: number;
-  smoothPasses?: number;
-  smoothLambda?: number;
+  /** Maximum length of a single projection/relaxation move (m). */
+  maxStep?: number;
+  /** Newton projection substeps after each relaxation round. */
+  projectSubsteps?: number;
+  /** Tangential relaxation passes per outer iteration (redistributes vertices on the surface). */
   relaxPasses?: number;
+  /** Tangential relaxation (neighbor-centroid) strength per pass. */
   relaxStrength?: number;
+  /** Edge spring strength pulling edges toward their scaled rest length (0 disables). */
+  springStrength?: number;
+  /** Edge spring target: 'rest' (rest length x area scale) or 'uniform' (one even edge length for all). */
+  springTarget?: 'rest' | 'uniform';
+  /** Only push bunched edges apart (l < target) instead of also pulling long edges in. */
+  springCompressionOnly?: boolean;
+  /** Target Surface Nets triangle indices; used to estimate the target surface area for the edge spring scale. */
+  targetIndices?: Uint32Array;
+  /** Print per-iteration diagnostics. */
+  debug?: boolean;
 }
 
 export interface SkinTopologyFitResult {
@@ -297,7 +307,10 @@ export interface SkinSdfGrid {
 /**
  * Fits the reference quad-flow template to the procedural skin surface.
  * `sdfGrid` is the sampled scalar field that produced `targetPositions`; its trilinear
- * interpolation provides fast SDF-value/gradient queries for crease-preserving projection.
+ * interpolation provides SDF value/gradient queries for surface projection. Between
+ * projections, tangential relaxation and a rest-length edge spring redistribute the
+ * template's vertices over the target surface so the quad flow stays regular instead
+ * of collapsing into creases.
  */
 export function fitSkinTopologyTemplate(
   targetPositions: Float32Array,
@@ -310,51 +323,61 @@ export function fitSkinTopologyTemplate(
   const template = loadTemplateData();
   const indices = template.indices;
   const n = template.vertexCount;
-  const iterations = options.iterations ?? 24;
-  const stepSize = options.step ?? 0.95;
-  const backwardWeight = options.backwardWeight ?? 1.5;
-  const forwardStride = Math.max(1, options.forwardSampleStride ?? 2);
-  const refreshEvery = Math.max(1, options.forwardRefreshEvery ?? 2);
-  const smoothPasses = options.smoothPasses ?? 2;
-  const smoothLambda = options.smoothLambda ?? 0.5;
+  const triCount = indices.length / 3;
+  const iterations = Math.max(0, Math.floor(options.iterations ?? 200));
+  const maxStep = options.maxStep ?? 0.06;
+  const projectSubsteps = Math.max(1, Math.floor(options.projectSubsteps ?? 1));
+  const relaxPasses = Math.max(0, Math.floor(options.relaxPasses ?? 3));
+  const relaxStrength = options.relaxStrength ?? 0.5;
+  const springStrength = Math.max(0, options.springStrength ?? 0.6);
+  const springTarget = options.springTarget ?? 'rest';
+  const compressionOnly = options.springCompressionOnly ?? true;
+  const debug = options.debug ?? false;
 
   const pos = skeletalBlendPositions(template, bodyFat, muscleMass, joints);
+  const normals = new Float32Array(n * 3);
+  if (iterations === 0) {
+    computeVertexNormalsFast(pos, indices, normals);
+    return { positions: pos, normals, indices };
+  }
 
-  // Template vertex adjacency for Laplacian smoothing of the displacement field.
-  const adjSets: Set<number>[] = Array.from({ length: n }, () => new Set<number>());
+  // CSR neighbor lists from triangle connectivity (dedupe) + rest edge lengths.
+  const nbrSets: Set<number>[] = Array.from({ length: n }, () => new Set<number>());
   for (let t = 0; t < indices.length; t += 3) {
     const a = indices[t], b = indices[t + 1], c = indices[t + 2];
-    adjSets[a].add(b); adjSets[a].add(c);
-    adjSets[b].add(a); adjSets[b].add(c);
-    adjSets[c].add(a); adjSets[c].add(b);
+    nbrSets[a].add(b); nbrSets[a].add(c);
+    nbrSets[b].add(a); nbrSets[b].add(c);
+    nbrSets[c].add(a); nbrSets[c].add(b);
   }
-  const nbr: Int32Array[] = adjSets.map((s) => Int32Array.from(s));
-
-  // Subsample target surface vertices for the forward pull term.
-  const targetVerts = targetPositions.length / 3;
-  const sampleCount = Math.ceil(targetVerts / forwardStride);
-  const sampleX = new Float32Array(sampleCount);
-  const sampleY = new Float32Array(sampleCount);
-  const sampleZ = new Float32Array(sampleCount);
-  for (let s = 0, tv = 0; s < sampleCount; s++, tv += forwardStride) {
-    sampleX[s] = targetPositions[tv * 3];
-    sampleY[s] = targetPositions[tv * 3 + 1];
-    sampleZ[s] = targetPositions[tv * 3 + 2];
+  let totalNbr = 0;
+  for (let v = 0; v < n; v++) totalNbr += nbrSets[v].size;
+  const nbrStart = new Int32Array(n + 1);
+  const nbrList = new Int32Array(totalNbr);
+  const restLen = new Float32Array(totalNbr);
+  for (let v = 0, o = 0; v < n; v++) {
+    nbrStart[v] = o;
+    for (const u of nbrSets[v]) {
+      nbrList[o] = u;
+      restLen[o] = Math.hypot(pos[u * 3] - pos[v * 3], pos[u * 3 + 1] - pos[v * 3 + 1], pos[u * 3 + 2] - pos[v * 3 + 2]);
+      o++;
+    }
+    nbrStart[v + 1] = o;
   }
-  const mapVert = new Int32Array(sampleCount);
+  const restArea = totalTriangleArea(pos, indices, triCount);
+  const targetIndices = options.targetIndices;
+  const targetArea = targetIndices ? totalTriangleArea(targetPositions, targetIndices, targetIndices.length / 3) : 0;
+  const areaScale = targetArea > 1e-9 ? Math.min(2.6, Math.max(0.5, Math.sqrt(targetArea / Math.max(1e-9, restArea)))) : 1;
+  // Mean edge length that tiles the target area with the template's triangle count (equilateral estimate).
+  const uniformEdge = targetArea > 1e-9 ? Math.sqrt((4 * targetArea) / (Math.sqrt(3) * triCount)) : 0;
 
-  const accum = new Float32Array(n * 3);
-  const wsum = new Float32Array(n);
-  const disp = new Float32Array(n * 3);
-  const dispTmp = new Float32Array(n * 3);
-
-  // Fast trilinear sampling of the already-computed skin SDF grid.
+  // Trilinear sampling of the skin SDF grid.
   const { field, nx, ny, nz, boundsMin: gMin, boundsMax: gMax } = sdfGrid;
   const invDx = (nx - 1) / Math.max(1e-9, gMax[0] - gMin[0]);
   const invDy = (ny - 1) / Math.max(1e-9, gMax[1] - gMin[1]);
   const invDz = (nz - 1) / Math.max(1e-9, gMax[2] - gMin[2]);
   const gridCase = nx > 1 && ny > 1 && nz > 1;
   const maxIx = Math.max(0, nx - 2), maxIy = Math.max(0, ny - 2), maxIz = Math.max(0, nz - 2);
+  const sZ = nx * ny;
   const sampleGrid = (x: number, y: number, z: number): number => {
     if (!gridCase) return 0.05;
     let gx = (x - gMin[0]) * invDx;
@@ -367,7 +390,6 @@ export function fitSkinTopologyTemplate(
     const iy = Math.min(maxIy, Math.floor(gy));
     const iz = Math.min(maxIz, Math.floor(gz));
     const tx = gx - ix, ty = gy - iy, tz = gz - iz;
-    const sZ = nx * ny;
     const i000 = ix + iy * nx + iz * sZ;
     const i100 = i000 + 1;
     const i010 = i000 + nx;
@@ -385,173 +407,146 @@ export function fitSkinTopologyTemplate(
     return c0 + (c1 - c0) * tz;
   };
 
+  const cellX = (gMax[0] - gMin[0]) / Math.max(1, nx - 1);
+  const cellY = (gMax[1] - gMin[1]) / Math.max(1, ny - 1);
+  const cellZ = (gMax[2] - gMin[2]) / Math.max(1, nz - 1);
+  const eps = 0.6 * Math.min(cellX, cellY, cellZ);
+  const inv4e = 1 / (4 * eps);
+  const g3 = new Float32Array(3);
+  const grad = (x: number, y: number, z: number, out: Float32Array): void => {
+    const d1 = sampleGrid(x + eps, y + eps, z + eps);
+    const d2 = sampleGrid(x - eps, y - eps, z + eps);
+    const d3 = sampleGrid(x - eps, y + eps, z - eps);
+    const d4 = sampleGrid(x + eps, y - eps, z - eps);
+    out[0] = (d1 - d2 - d3 + d4) * inv4e;
+    out[1] = (d1 - d2 + d3 - d4) * inv4e;
+    out[2] = (d1 + d2 - d3 - d4) * inv4e;
+  };
+
+  const projectVertex = (v: number, maxLen: number): void => {
+    const v3 = v * 3;
+    const x = pos[v3], y = pos[v3 + 1], z = pos[v3 + 2];
+    const d = sampleGrid(x, y, z);
+    if (Math.abs(d) < 1e-5) return;
+    grad(x, y, z, g3);
+    const g2 = g3[0] * g3[0] + g3[1] * g3[1] + g3[2] * g3[2];
+    if (g2 < 1e-8) return;
+    const s = -d / g2;
+    let mx = g3[0] * s, my = g3[1] * s, mz = g3[2] * s;
+    const l = Math.hypot(mx, my, mz);
+    if (l > maxLen) {
+      const k = maxLen / l;
+      mx *= k; my *= k; mz *= k;
+    }
+    pos[v3] = x + mx;
+    pos[v3 + 1] = y + my;
+    pos[v3 + 2] = z + mz;
+  };
+  const projectAll = (): void => {
+    for (let s = 0; s < projectSubsteps; s++) {
+      for (let v = 0; v < n; v++) projectVertex(v, maxStep * (s === 0 ? 1 : 0.6));
+    }
+  };
+
+  const updateNormalsAndArea = (): number => {
+    normals.fill(0);
+    let area = 0;
+    for (let t = 0; t < triCount; t++) {
+      const i0 = indices[t * 3] * 3, i1 = indices[t * 3 + 1] * 3, i2 = indices[t * 3 + 2] * 3;
+      const ax = pos[i1] - pos[i0], ay = pos[i1 + 1] - pos[i0 + 1], az = pos[i1 + 2] - pos[i0 + 2];
+      const bx = pos[i2] - pos[i0], by = pos[i2 + 1] - pos[i0 + 1], bz = pos[i2 + 2] - pos[i0 + 2];
+      const cx = ay * bz - az * by;
+      const cy = az * bx - ax * bz;
+      const cz = ax * by - ay * bx;
+      area += 0.5 * Math.hypot(cx, cy, cz);
+      normals[i0] += cx; normals[i0 + 1] += cy; normals[i0 + 2] += cz;
+      normals[i1] += cx; normals[i1 + 1] += cy; normals[i1 + 2] += cz;
+      normals[i2] += cx; normals[i2 + 1] += cy; normals[i2 + 2] += cz;
+    }
+    for (let v = 0; v < n; v++) {
+      const v3 = v * 3;
+      const l = Math.hypot(normals[v3], normals[v3 + 1], normals[v3 + 2]);
+      if (l > 1e-12) {
+        const k = 1 / l;
+        normals[v3] *= k; normals[v3 + 1] *= k; normals[v3 + 2] *= k;
+      }
+    }
+    return area;
+  };
+
+  // Initial snap onto the target surface.
+  projectAll();
+  let areaNow = updateNormalsAndArea();
+  if (debug) console.log(`fit init: areaRatio=${(areaNow / restArea).toFixed(3)} scale=${areaScale.toFixed(3)}`);
+
   for (let it = 0; it < iterations; it++) {
-    accum.fill(0);
-    wsum.fill(0);
+    const scale = areaScale;
 
-    if (it % refreshEvery === 0) {
-      const vertIndex = buildClosestVertexIndex(pos, 0.05);
-      for (let s = 0; s < sampleCount; s++) {
-        mapVert[s] = vertIndex.closest(sampleX[s], sampleY[s], sampleZ[s]).index;
-      }
-    }
-
-    // Forward: target skin samples pull their closest template vertex.
-    for (let s = 0; s < sampleCount; s++) {
-      const v = mapVert[s];
-      if (v < 0) continue;
-      const v3 = v * 3;
-      accum[v3] += sampleX[s] - pos[v3];
-      accum[v3 + 1] += sampleY[s] - pos[v3 + 1];
-      accum[v3 + 2] += sampleZ[s] - pos[v3 + 2];
-      wsum[v] += 1;
-    }
-
-    // Backward: every template vertex is Newton-projected onto the skin SDF
-    // zero level (trilinear grid), preserving muscle/fat creases that coarse pulls miss.
-    const cellX = (gMax[0] - gMin[0]) / Math.max(1, nx - 1);
-    const cellY = (gMax[1] - gMin[1]) / Math.max(1, ny - 1);
-    const cellZ = (gMax[2] - gMin[2]) / Math.max(1, nz - 1);
-    const eps = 0.6 * Math.min(cellX, cellY, cellZ);
-    const inv4e = 1 / (4 * eps);
-    const maxStep = 0.035;
-    for (let v = 0; v < n; v++) {
-      const v3 = v * 3;
-      const px = pos[v3], py = pos[v3 + 1], pz = pos[v3 + 2];
-      const d = sampleGrid(px, py, pz);
-      const d1 = sampleGrid(px + eps, py + eps, pz + eps);
-      const d2 = sampleGrid(px - eps, py - eps, pz + eps);
-      const d3 = sampleGrid(px - eps, py + eps, pz - eps);
-      const d4 = sampleGrid(px + eps, py - eps, pz - eps);
-      const gx = (d1 - d2 - d3 + d4) * inv4e;
-      const gy = (d1 - d2 + d3 - d4) * inv4e;
-      const gz = (d1 + d2 - d3 - d4) * inv4e;
-      const g2 = gx * gx + gy * gy + gz * gz;
-      let dx = 0, dy = 0, dz = 0;
-      if (g2 > 1e-8) {
-        const t = -d / g2;
-        dx = gx * t; dy = gy * t; dz = gz * t;
-        const len = Math.hypot(dx, dy, dz);
-        if (len > maxStep) {
-          const s = maxStep / len;
-          dx *= s; dy *= s; dz *= s;
-        }
-      }
-      accum[v3] += backwardWeight * dx;
-      accum[v3 + 1] += backwardWeight * dy;
-      accum[v3 + 2] += backwardWeight * dz;
-      wsum[v] += backwardWeight;
-    }
-
-    for (let v = 0; v < n; v++) {
-      const w = wsum[v];
-      const v3 = v * 3;
-      if (w > 1e-9) {
-        disp[v3] = accum[v3] / w;
-        disp[v3 + 1] = accum[v3 + 1] / w;
-        disp[v3 + 2] = accum[v3 + 2] / w;
-      } else {
-        disp[v3] = 0; disp[v3 + 1] = 0; disp[v3 + 2] = 0;
-      }
-    }
-    for (let p = 0; p < smoothPasses; p++) {
-      for (let v = 0; v < n; v++) {
-        const ns = nbr[v];
-        let ax = 0, ay = 0, az = 0;
-        for (let k = 0; k < ns.length; k++) {
-          const u = ns[k] * 3;
-          ax += disp[u]; ay += disp[u + 1]; az += disp[u + 2];
-        }
-        const inv = ns.length ? 1 / ns.length : 0;
-        const v3 = v * 3;
-        dispTmp[v3] = (1 - smoothLambda) * disp[v3] + smoothLambda * ax * inv;
-        dispTmp[v3 + 1] = (1 - smoothLambda) * disp[v3 + 1] + smoothLambda * ay * inv;
-        dispTmp[v3 + 2] = (1 - smoothLambda) * disp[v3 + 2] + smoothLambda * az * inv;
-      }
-      disp.set(dispTmp);
-    }
-    for (let v = 0; v < n; v++) {
-      const v3 = v * 3;
-      pos[v3] += stepSize * disp[v3];
-      pos[v3 + 1] += stepSize * disp[v3 + 1];
-      pos[v3 + 2] += stepSize * disp[v3 + 2];
-    }
-  }
-  // Tangential relax + re-project onto the SDF to un-fold triangles dragged into sharp
-  // concavities (armpit / groin / under-chest) while keeping crease geometry.
-  const relaxPasses = options.relaxPasses ?? 10;
-  const relaxStrength = options.relaxStrength ?? 0.45;
-  if (relaxPasses > 0) {
-    const cellXr = (gMax[0] - gMin[0]) / Math.max(1, nx - 1);
-    const cellYr = (gMax[1] - gMin[1]) / Math.max(1, ny - 1);
-    const cellZr = (gMax[2] - gMin[2]) / Math.max(1, nz - 1);
-    const epsR = 0.6 * Math.min(cellXr, cellYr, cellZr);
-    const inv4eR = 1 / (4 * epsR);
-    const maxStepR = 0.02;
-    const nextPos = new Float32Array(n * 3);
     for (let pass = 0; pass < relaxPasses; pass++) {
-      nextPos.set(pos);
       for (let v = 0; v < n; v++) {
-        const ns = nbr[v];
-        if (ns.length === 0) continue;
-        let ax = 0, ay = 0, az = 0;
-        for (let k = 0; k < ns.length; k++) {
-          const u = ns[k] * 3;
-          ax += pos[u]; ay += pos[u + 1]; az += pos[u + 2];
-        }
-        const inv = 1 / ns.length;
-        const mx = ax * inv - pos[v * 3];
-        const my = ay * inv - pos[v * 3 + 1];
-        const mz = az * inv - pos[v * 3 + 2];
-        const px = pos[v * 3], py = pos[v * 3 + 1], pz = pos[v * 3 + 2];
-        const d1 = sampleGrid(px + epsR, py + epsR, pz + epsR);
-        const d2 = sampleGrid(px - epsR, py - epsR, pz + epsR);
-        const d3 = sampleGrid(px - epsR, py + epsR, pz - epsR);
-        const d4 = sampleGrid(px + epsR, py - epsR, pz - epsR);
-        const gx = (d1 - d2 - d3 + d4) * inv4eR;
-        const gy = (d1 - d2 + d3 - d4) * inv4eR;
-        const gz = (d1 + d2 - d3 - d4) * inv4eR;
-        const g2 = gx * gx + gy * gy + gz * gz;
-        let tx = mx, ty = my, tz = mz;
-        if (g2 > 1e-8) {
-          const pn = (mx * gx + my * gy + mz * gz) / g2;
-          tx = mx - pn * gx;
-          ty = my - pn * gy;
-          tz = mz - pn * gz;
-        }
-        let qx = px + relaxStrength * tx;
-        let qy = py + relaxStrength * ty;
-        let qz = pz + relaxStrength * tz;
-        // Re-project onto the SDF zero level.
-        const d = sampleGrid(qx, qy, qz);
-        const e1 = sampleGrid(qx + epsR, qy + epsR, qz + epsR);
-        const e2 = sampleGrid(qx - epsR, qy - epsR, qz + epsR);
-        const e3 = sampleGrid(qx - epsR, qy + epsR, qz - epsR);
-        const e4 = sampleGrid(qx + epsR, qy - epsR, qz - epsR);
-        const hx = (e1 - e2 - e3 + e4) * inv4eR;
-        const hy = (e1 - e2 + e3 - e4) * inv4eR;
-        const hz = (e1 + e2 - e3 - e4) * inv4eR;
-        const h2 = hx * hx + hy * hy + hz * hz;
-        if (h2 > 1e-8) {
-          let sx = (-d / h2) * hx;
-          let sy = (-d / h2) * hy;
-          let sz = (-d / h2) * hz;
-          const sl = Math.hypot(sx, sy, sz);
-          if (sl > maxStepR) {
-            const s = maxStepR / sl;
-            sx *= s; sy *= s; sz *= s;
+        const s0 = nbrStart[v], s1 = nbrStart[v + 1];
+        if (s1 === s0) continue;
+        const v3 = v * 3;
+        const px = pos[v3], py = pos[v3 + 1], pz = pos[v3 + 2];
+        const nxv = normals[v3], nyv = normals[v3 + 1], nzv = normals[v3 + 2];
+        let bx = 0, by = 0, bz = 0;
+        let fx = 0, fy = 0, fz = 0;
+        for (let k = s0; k < s1; k++) {
+          const u = nbrList[k] * 3;
+          const dx = pos[u] - px, dy = pos[u + 1] - py, dz = pos[u + 2] - pz;
+          bx += pos[u]; by += pos[u + 1]; bz += pos[u + 2];
+          if (springStrength > 0) {
+            const l = Math.hypot(dx, dy, dz);
+            if (l > 1e-6) {
+              const target = springTarget === 'uniform' ? uniformEdge : restLen[k] * scale;
+              if (!compressionOnly || l < target) {
+                const c = (l - target) / l;
+                fx += dx * c; fy += dy * c; fz += dz * c;
+              }
+            }
           }
-          qx += sx; qy += sy; qz += sz;
         }
-        nextPos[v * 3] = qx;
-        nextPos[v * 3 + 1] = qy;
-        nextPos[v * 3 + 2] = qz;
+        const cnt = s1 - s0;
+        // Tangential Laplacian part (toward neighbor centroid, projected onto tangent plane).
+        let tx = bx / cnt - px, ty = by / cnt - py, tz = bz / cnt - pz;
+        // Rest-length edge spring part (scaled rest edge lengths).
+        fx *= 0.5 / cnt; fy *= 0.5 / cnt; fz *= 0.5 / cnt;
+        let mx = relaxStrength * tx + springStrength * fx;
+        let my = relaxStrength * ty + springStrength * fy;
+        let mz = relaxStrength * tz + springStrength * fz;
+        const pn = mx * nxv + my * nyv + mz * nzv;
+        mx -= pn * nxv; my -= pn * nyv; mz -= pn * nzv;
+        const l = Math.hypot(mx, my, mz);
+        const cap = maxStep * 0.6;
+        if (l > cap) {
+          const k = cap / l;
+          mx *= k; my *= k; mz *= k;
+        }
+        pos[v3] = px + mx; pos[v3 + 1] = py + my; pos[v3 + 2] = pz + mz;
       }
-      pos.set(nextPos);
+    }
+
+    projectAll();
+    areaNow = updateNormalsAndArea();
+    if (debug && (it % 10 === 0 || it === iterations - 1)) {
+      console.log(`fit iter ${it}: area=${areaNow.toFixed(3)} targetArea=${targetArea.toFixed(3)} scale=${areaScale.toFixed(3)}`);
     }
   }
 
-  const normals = new Float32Array(n * 3);
   computeVertexNormalsFast(pos, indices, normals);
   return { positions: pos, normals, indices };
+}
+
+function totalTriangleArea(pos: Float32Array, indices: Uint32Array, triCount: number): number {
+  let area = 0;
+  for (let t = 0; t < triCount; t++) {
+    const i0 = indices[t * 3] * 3, i1 = indices[t * 3 + 1] * 3, i2 = indices[t * 3 + 2] * 3;
+    const ax = pos[i1] - pos[i0], ay = pos[i1 + 1] - pos[i0 + 1], az = pos[i1 + 2] - pos[i0 + 2];
+    const bx = pos[i2] - pos[i0], by = pos[i2 + 1] - pos[i0 + 1], bz = pos[i2 + 2] - pos[i0 + 2];
+    const cx = ay * bz - az * by;
+    const cy = az * bx - ax * bz;
+    const cz = ax * by - ay * bx;
+    area += 0.5 * Math.hypot(cx, cy, cz);
+  }
+  return area;
 }

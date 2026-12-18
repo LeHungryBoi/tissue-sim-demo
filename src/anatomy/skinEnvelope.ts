@@ -60,7 +60,7 @@ import {
   SKIN_ZONE_WAIST_MID_TORSO,
 } from './skinZoneRules';
 import { extractSurfaceNetsMesh } from './surfaceNets';
-import { fitSkinTopologyTemplate } from './skinTopologyFit';
+import { fitSkinTopologyTemplate, type SkinSdfGrid } from './skinTopologyFit';
 import type {
   MuscleDef,
   MuscleRegion,
@@ -85,6 +85,8 @@ export interface SkinEnvelopeOptions {
   includeMuscleRelief?: boolean;
   minMuscleClearance?: number;
   bones?: SkeletonBone[];
+  /** Diagnostic: also return the pre-fit Surface Nets target mesh for stage comparison tools. */
+  debugTargetMesh?: boolean;
 }
 
 export interface EnvelopedSkinSurface {
@@ -94,6 +96,9 @@ export interface EnvelopedSkinSurface {
   vertexZones: Uint8Array;
   bodyFat: number;
   muscleMass: number;
+  /** Pre-fit Surface Nets target mesh + sampled grid, present only when `debugTargetMesh` is set. */
+  targetMesh?: { positions: Float32Array; indices: Uint32Array };
+  targetGrid?: SkinSdfGrid;
 }
 
 export interface MuscleProxyGrid {
@@ -1126,33 +1131,52 @@ export function buildEnvelopedSkinSurface(
     res[2],
     taubinPasses,
     false,
+    true,
   );
+  const debugTargetMesh = options.debugTargetMesh
+    ? {
+        positions: new Float32Array(extractedNets.positions),
+        indices: new Uint32Array(extractedNets.indices),
+      }
+    : undefined;
+  const debugTargetGrid = options.debugTargetMesh
+    ? {
+        field: new Float32Array(extractedNets.field),
+        nx: extractedNets.nx,
+        ny: extractedNets.ny,
+        nz: extractedNets.nz,
+        boundsMin: extractedNets.boundsMin,
+        boundsMax: extractedNets.boundsMax,
+      }
+    : undefined;
   // Retopologize the skin surface to the project-owned quad-flow reference template,
   // fitted to the procedural skin SDF grid (including muscle/fat creases) instead of
   // shipping the unstructured Surface Nets dual topology.
+  const fitJoints = {
+    pelvis: pelvisJ,
+    thorax: thoraxJ,
+    neckBase,
+    neckCut,
+    shoulderL,
+    elbowL,
+    wristL,
+    hipL,
+    kneeL,
+    ankleL,
+    shoulderR,
+    elbowR,
+    wristR,
+    hipR,
+    kneeR,
+    ankleR,
+  };
   const extracted = fitSkinTopologyTemplate(
     extractedNets.positions,
     bodyFat,
     muscleMass,
     extractedNets,
-    {
-      pelvis: pelvisJ,
-      thorax: thoraxJ,
-      neckBase,
-      neckCut,
-      shoulderL,
-      elbowL,
-      wristL,
-      hipL,
-      kneeL,
-      ankleL,
-      shoulderR,
-      elbowR,
-      wristR,
-      hipR,
-      kneeR,
-      ankleR,
-    },
+    fitJoints,
+    { targetIndices: extractedNets.indices },
   );
 
   // Fast pose-independent anatomical zone classification (O(1) per vertex using skeletal capsules + axial projection)
@@ -1249,5 +1273,7 @@ export function buildEnvelopedSkinSurface(
     vertexZones,
     bodyFat,
     muscleMass,
+    ...(debugTargetMesh ? { targetMesh: debugTargetMesh } : {}),
+    ...(debugTargetGrid ? { targetGrid: debugTargetGrid } : {}),
   };
 }
