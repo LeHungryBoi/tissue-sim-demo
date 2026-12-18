@@ -31,11 +31,49 @@ r.view_distance = p.get('dist', 2.0)
 r.view_rotation = Euler(ROTS[p.get('rot', 'front')], 'XYZ').to_quaternion()
 sp.shading.type = 'SOLID'
 sp.shading.light = p.get('light', 'STUDIO')
-if p.get('matcolor'):
-    sp.shading.color_type = 'MATERIAL'
+if 'studio_light' in p:
+    try:
+        sp.shading.studio_light = p['studio_light']
+    except Exception as exc:
+        print('BAD_STUDIO_LIGHT', p['studio_light'], exc)
+if 'color_type' in p:
+    sp.shading.color_type = p['color_type']
+if 'matcolor' in p:
+    if p.get('matcolor'):
+        sp.shading.color_type = 'MATERIAL'
+    elif 'color' in p:
+        sp.shading.color_type = 'SINGLE'
+        sp.shading.single_color = p['color']
 elif 'color' in p:
     sp.shading.color_type = 'SINGLE'
     sp.shading.single_color = p['color']
+# Optional solid-shading cues (cavity / shadows / specular / outline / xray / background)
+_sh = sp.shading
+for key, attr, cast in (
+    ('cavity', 'show_cavity', bool),
+    ('cavity_type', 'cavity_type', str),
+    ('curvature_ridge', 'curvature_ridge_factor', float),
+    ('curvature_valley', 'curvature_valley_factor', float),
+    ('cavity_ridge', 'cavity_ridge_factor', float),
+    ('cavity_valley', 'cavity_valley_factor', float),
+    ('shadow', 'show_shadows', bool),
+    ('specular', 'show_specular_highlight', bool),
+    ('outline', 'show_object_outline', bool),
+    ('xray', 'show_xray', bool),
+    ('xray_alpha', 'xray_alpha', float),
+    ('backface_culling', 'show_backface_culling', bool),
+):
+    if key in p:
+        try:
+            setattr(_sh, attr, cast(p[key]))
+        except Exception as exc:
+            print('shade skip', key, exc)
+if 'background' in p:
+    try:
+        _sh.background_type = 'VIEWPORT'
+        _sh.background_color = tuple(p['background'])
+    except Exception as exc:
+        print('shade skip background', exc)
 sp.overlay.show_wireframes = bool(p.get('wire', False))
 sp.overlay.wireframe_threshold = 1.0
 sp.overlay.show_floor = False

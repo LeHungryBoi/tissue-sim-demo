@@ -213,6 +213,11 @@
    - 离线评估工具：`meshTopology.mjs` / `analyzeRef.mjs`（参考模型与 Surface Nets 拓扑指标）、`dumpCurrentSkin.ts`、`remeshSpike.mjs`（各向同性三角重网格原型）、`templateWarpSpike.mjs`（早期 ICP 原型）、`closestPointMesh.mjs`、`viewer.html` + `captureWire.mjs`（离线线框查看/截图）。
    - 实现细节、实测对比与已知遗留问题见 `docs/skin-topology-plan.md`。
 
+8. **Blender 明暗与深度检视工具 (`tools/blender/`)**
+   - `focus_view.py` 除相机/线框/材质色外支持 solid shading 参数（`light`、`studio_light`、`color_type`、`cavity`/`cavity_type`、`shadow`、`specular`、`outline`、`xray`、`background` 等）。
+   - `shading_sheet.mjs` + `.playwright-cli/blender/shade_lab.json`：按同一机位批量捕获全部 Studio 灯（6）/MatCap（27）/Flat 及 cavity+shadow 组合，并生成带标注的接触表；推荐默认 **Studio `studio.sl` + cavity(BOTH) + shadow + specular**，`MatCap clay_studio`（+cavity）作为柔和泥塑备选（见 `docs/shading-depth-lab.md`）。
+   - `dump_depth_scene.py` + `depth_perception.py`：导出实时 3D 视口相机与可见网格三角形，numpy z-buffer 光栅化（2× 超采样、透视校正）生成按**相机欧氏距离**着色的假彩色深度图，并在图像上方另加不遮挡画面的图例条（米制刻度、NEAR/FAR、自动整范围）；注意 Blender 3D 视口将 36 mm 传感器高度映射到视口高度（`f_px = lens/36 × H`）。
+
 ---
 
 ## 五、规范与边界守则 (Engineering Invariants)
