@@ -365,13 +365,16 @@ export interface FatPhysicsSettings {
 export interface NedoPhysicsSettings {
   /** Adipose tet-cage Young's modulus in kPa (5 .. 30; default 20 kPa). */
   stiffnessKPa: number;
-  /** Velocity damping rate in 1/s (0 .. 4; default 1.1). */
+  /** Velocity damping rate in 1/s (0 .. 2; default 0.45). */
   dampingRate: number;
   /** Poisson's ratio (0.20 .. 0.46; default 0.44; higher = less compressible). */
   poissonRatio: number;
-  /** Anchor spring angular frequency in rad/s (90 .. 240; default 120). */
+  /**
+   * Base anchor-spring angular frequency in rad/s (25 .. 90; default 55) for the thickest fat
+   * layer; thinner fat layers are tightened automatically by the cage's mean depth scale.
+   */
   tetherOmega: number;
-  /** Anchor spring damping ratio ζ (0 .. 0.4; default 0). */
+  /** Anchor spring damping ratio ζ (0 .. 0.4; default 0.18). */
   tetherZeta: number;
   /** Per-vertex readback displacement clamp in meters (0.02 .. 0.15; default 0.10). */
   maxDisplacementM: number;

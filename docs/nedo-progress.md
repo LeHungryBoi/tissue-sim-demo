@@ -120,3 +120,36 @@
 - 原始 NeDO：`lib/nedo/`
 - 验证基线：`docs/verification-baseline.md`
 - 切割/布料调研存档（暂缓）：`docs/nedo-cut-research.md`、`docs/cut-solver-design.md`、`docs/nedo-cloth-integration.md`
+
+
+## 6. 2026-12-18 手感标定：让 NeDO 脂肪像 XPBD 一样摆动与回弹（并行分支 `nedo-feel`）
+
+> 分支 `nedo-feel`（worktree `D:/Project/tissue-sim-demo-nedo`），与拓扑工作并行。问题：选择 NeDO 求解器后身体几乎不动、没有 XPBD 的抖动/回弹（旧默认 100/100 run 位移 p50 10.1 / p95 19.1 / max 28.3 mm；同机 XPBD 61.6 / 69.9 / 71.7 mm）。
+
+### 6.1 原因（本地源码 + 上游资料）
+
+1. **锚点系绳过紧**：旧默认 `tetherOmega 120 rad/s`（19 Hz）+ `ζ 0`。隐式欧拉对无阻尼振子每步幅值因子 `1/sqrt(1+ω²dt²)=0.83`（dt=1/180），且 NeDO 每子步迭代从 `log_scale=ln(1e-4)` 起步、每次迭代最多 +1（`nnFinish.wgsl`/`network.py`），4 次迭代单子步修正上限约 8.5 mm；笼几乎被钉在骨骼上，只剩 mm 级高频抖动，回弹在 30 Hz 回读下不可见。
+2. **缺少 XPBD 的厚度依赖顺应性**：XPBD 每体素 `complianceGain ∝ (0.18 + depthSwing·tNorm)·(1 − 0.88·stiffness)`、`ω_xpbd=(28+48·stiffness)·scale·(1−0.34·tNorm)`，所以 0/0 薄脂几乎不动（p50 14.5 mm）、100/100 约 62 mm、2/2 约 71 mm。NeDO 旧实现对全部笼顶点用同一 `ω`：统一调软会让 0/0 涨到 90 mm+ 并顶限幅，统一调硬则厚脂不动。
+3. **弹簧阻尼是「绝对速度」拖拽**：`energyConstraints.wgsl` 为 `f = k·(p−target) + damping·(p−pPrev)/dt`，不含目标速度项；主运动下 ζ 越大滞后反而线性增大（ω=70：ζ0→28.8 mm，ζ0.5→87 mm 顶限幅），因此 ζ 只适合做小幅回弹控制（默认 0.18），主杠杆是 ω。
+4. **上游资料**：NeDO = Neural Deformable Optimizer（Jingyu Zhou / Chenyang Zhou / Junjie Cao，大连理工；Miles Macklin / Anka He Chen，NVIDIA）；经 `newton-physics/newton-neural` PR #8 以 `SolverNeDO` 接入 Newton（未合并）。软体推荐 `fixedDt 1/300`、`solverIterations 5–8`、E 10–500 kPa、`dampingRate 0.1–1.0`、`strainDamping 0.0005–0.004`；权重只用 15 件单层衣物 + 56 段人体动作自监督训练（默认阻尼率 0），体四面体软体属零样本泛化。
+5. **重体型的回读吞吐**：2/2 笼（2363v / 3412t）在本机（RX 570）每帧 2 子步 × 4 迭代已使 GPU 队列饱和，回读间隔约 100–300 ms（~3–10 Hz），外观呈台阶式更新；迭代加到 6（@1/180）或 5（@1/300）在 100/100 可跑，但 2/2 会把回读卡死（`awaitingSnapshot` 一直为真、`consumeLatest` 永不返回），所以继续保留 `fixedDt 1/180`、`maxSubsteps 3`、`solverIterations 4`。
+
+### 6.2 改动
+
+- `src/anatomy/nedoPhysics.ts`：默认 `{ stiffnessKPa: 20, dampingRate: 0.45, poissonRatio: 0.44, tetherOmega: 55, tetherZeta: 0.18, maxDisplacementM: 0.10 }`；范围 `dampingRate 0–2`、`tetherOmega 25–90`、`tetherZeta 0–0.40`（其余不变）；新增 `computeNedoDepthTetherScale(meanDepthT) = clamp(1 + 16·(0.2 − meanDepthT), 1, 3.3)`（0/0→3.3×，100/100→1.03×，200/200→1.0×）。
+- `src/anatomy/fatTetCage.ts`：新增 `FatTetCage.meanDepthT`（按体素 `tNorm = clamp((muscleDist − 4mm)/110mm, 0, 1)` 求均值；0/0 0.063、100/100 0.198、200/200 0.401）。
+- `src/scene/nedoFatBackend.ts`：建体与 `setPhysics` 实时更新统一使用 `ω_eff = tetherOmega × computeNedoDepthTetherScale(cage.meanDepthT)` 计算 `stiffness = m·ω_eff²`、`damping = 2ζm·ω_eff`；`getInfo()` 增加 `tetherFreqScale`。`applySpringTuning` 在笼重建后的实时调参同样乘该倍率。
+- `src/anatomy/index.ts` 导出 `computeNedoDepthTetherScale`；`types.ts`、`ControlDockPreview.tsx` tooltip 同步新默认值/语义。
+
+### 6.3 实测（硬件 WebGPU `amd gcn-4` fp32，run 4.5 s 采样，位移 = 笼顶点最大 mm）
+
+| 体型 | XPBD mean / p50 / p95 / max | NeDO 新默认 applied / mean / p50 / p95 / max | 有效 ω（倍率） |
+|---|---|---|---|
+| 0/0 | 13.9 / 14.5 / 17.9 / 18.3 | 184 / 12.7 / 11.3 / 23.3 / 27.8 | 181.5（3.3×） |
+| 100/100 | 61.5 / 61.6 / 69.9 / 71.7 | 147 / 54.7 / 53.3 / 80.7 / 97.1 | 57.4（1.04×） |
+| 200/200 | 70.4 / 70.6 / 72.7 / 73.2 | 54（~10 Hz 回读）/ 60.2 / 60.1 / 78.2 / 100 | 55.0（1.0×） |
+
+- walk（100/100）：NeDO mean 20.9 / p50 20.1 / p95 34.2 / max 41.6，XPBD 29.9 / 28.3 / 47.2 / 50.4（约 0.7×，偏克制）。
+- 回弹（100/100 run 暂停瞬间，ω_eff 57.4 / ζ0.18，采样为位移与初始位移场的方向余弦）：53.4 mm(0.61) → 56.9(−0.93，约 50 ms 后反号过冲) → 22.0(−0.13) → 19.5(0.32) → 25.4(0.36) → 6.6(0.01) → …约 0.3 s 衰减；旧 ω120/ζ0 无可见低频回弹。
+- 稳定性：所有场景 `nonFiniteDisp=0`、无 trip、`invertedTetCount=0`、console error 0；`tsc --noEmit` 通过。0/0 未顶限幅；100/100/200/200 偶发触顶（p95 仍 < 81）。
+- 未改动：`solverIterations 4`、`fixedDt 1/180`、`maxSubsteps 3`、`density 1000`、`strainDamping 0.002`、回读环形缓冲与位移输运逻辑；XPBD/Legacy 路径零改动。

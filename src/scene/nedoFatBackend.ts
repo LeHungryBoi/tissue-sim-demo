@@ -8,6 +8,7 @@
 import type { BodyReadbackStream, SoftBody, SpringHandle, World } from 'nedo-web-sim';
 import type { FatTetCage } from '../anatomy/fatTetCage';
 import {
+  computeNedoDepthTetherScale,
   DEFAULT_NEDO_PHYSICS,
   normalizeNedoPhysics,
   type NedoPhysicsField,
@@ -69,6 +70,8 @@ export interface NedoFatBackendInfo {
   rebuildCount: number;
   /** Effective live-tunable material/spring parameters currently applied to the body. */
   physics: NedoPhysicsSettings;
+  /** Depth-adaptive anchor-spring frequency multiplier of the current cage. */
+  tetherFreqScale: number;
 }
 
 const EMPTY_DISPLACEMENT = new Float32Array(0);
@@ -146,6 +149,8 @@ export class NedoFatBackend {
 
   private physics: NedoPhysicsSettings;
   private readonly lockedPhysics: Record<NedoPhysicsField, boolean>;
+  /** Depth-adaptive multiplier applied to the anchor-spring frequency (thin fat tracks tighter). */
+  private tetherFreqScale = 1;
 
   private cage: FatTetCage | null = null;
   private body: SoftBody | null = null;
@@ -270,6 +275,7 @@ export class NedoFatBackend {
       createMs: this.createMs,
       rebuildCount: this.rebuildCount,
       physics: { ...this.physics },
+      tetherFreqScale: this.tetherFreqScale,
     };
   }
 
@@ -320,7 +326,7 @@ export class NedoFatBackend {
     const cage = this.cage;
     if (!cage || handles.length === 0) return;
     const density = this.options.density ?? DEFAULTS.density;
-    const omega = this.physics.tetherOmega;
+    const omega = this.physics.tetherOmega * this.tetherFreqScale;
     const zeta = this.physics.tetherZeta;
     const accelLimit = this.options.springAccelLimit ?? DEFAULTS.springAccelLimit;
     for (let i = 0; i < handles.length; i++) {
@@ -344,6 +350,7 @@ export class NedoFatBackend {
     this.cage = cage;
     this.snapshot = new NedoFatSnapshot(cage);
     this.awaitingSnapshot = false;
+    this.tetherFreqScale = computeNedoDepthTetherScale(cage.meanDepthT);
 
     const density = this.options.density ?? DEFAULTS.density;
     const physics = this.physics;
@@ -391,7 +398,8 @@ export class NedoFatBackend {
     this.pinTargets = new Float32Array(cage.pinVertices.length * 3);
 
     // Soft anchor springs tether unpinned vertices to the moving skeleton-muscle-fat frame.
-    const omega = physics.tetherOmega;
+    // Thin fat layers get a tighter tether (depth-adaptive scale) so lag/rebound matches XPBD.
+    const omega = physics.tetherOmega * this.tetherFreqScale;
     const zeta = physics.tetherZeta;
     const accelLimit = this.options.springAccelLimit ?? DEFAULTS.springAccelLimit;
     const pinned = new Uint8Array(M);
