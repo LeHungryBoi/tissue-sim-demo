@@ -9,3 +9,5 @@ coverage/
 .aistudio
 *.psd
 .workbuddy/
+__pycache__/
+*.py[cod]
