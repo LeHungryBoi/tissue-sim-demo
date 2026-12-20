@@ -1,0 +1,23 @@
+ChatGPT Remember — Tissue Sim
+
+Humanoid / character-creator direction
+
+Humanoit（by Avetis Zakharyan）是值得長期研究的參考：
+https://humanoit.dev/
+https://github.com/azakhary/humanoit
+
+它和這個專案相關的部分是程序化人體編輯、即時 body-type sliders、肌肉形變，以及衣物工作流程。把它當作 DAZ-like character creator 的研究參考，不代表要直接依賴它或整套替換現有系統。
+
+目前 Tissue Sim 的人體方向是以 skin cage 約束低模、公式生成的人體模型；解剖外觀已經遇到品質瓶頸。後續可比較 SMPL 類模型、程序化解剖結構，以及手工 mesh specification，不要只是不斷微調現有基礎形體。
+
+重要形變目標：特別檢查 100% fat + 100% muscle 時的肩膀、手臂屈曲。若手臂彎曲不自然，要分辨是 skin weight painting 還是 muscle actuation 的問題；lat 應該呈現把手臂往下／往內拉的效果，而不是單純向外鼓起。先用 T-pose、手臂垂直向上／向下等簡單姿勢隔離問題，再測自然抬手、手臂後擺和跑步姿勢。跑步時手臂往後擺，前臂應伸展，讓整條手臂接近伸直。保留 classic smooth body 作為比較基準；重要參考快照 commit：71d3f72d7df8560077f558151adba069890c5d74。
+
+AI 輔助幾何檢查
+
+Depth Perception View 的想法：用固定 camera pose、projection、scale、near/far clipping 與一致的 depth range / color mapping，把模型渲染成深度熱圖。比較不同模型時必須保持設定和色彩映射一致。這能讓視覺模型以 topology-independent 的方式比較表面形狀；之後可擴充成同步多視角深度圖。
+
+Google 的 GNN 相關研究可能涉及從圖片或影片重建／預測 3D mesh，是一條值得追查的研究線索；目前尚未確認具體論文或專案，不要把推測寫成已證實的技術方案。
+
+工程與協作約束
+
+目前的架構決策是：physics / simulation compute 在 CPU，GPU 只負責 rendering；不要重新加入 GPU physics solver，也不要把它當成可選 fallback。完整專案工作以 GitHub Actions 產生的 source-code artifact 為準，不要假設工作目錄中的 checkout 就是最新完整版本。依照 AGENTS.md 的專案規則工作；使用者沒有要求時，不建立 branch 或 PR，也不要順手修改無關檔案。
