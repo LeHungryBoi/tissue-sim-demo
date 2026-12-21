@@ -24,6 +24,10 @@ Instructions and engineering guidelines for coding agents working in this reposi
 - Inspect the existing implementation before changing it. Prefer targeted changes over broad rewrites.
 - State what changed, why, tests run, and any unresolved issue.
 
+## Work Item Isolation
+
+- Keep work items separate, so they can be easily reviewed, reworked, or reverted.
+
 ## Code organization
 
 - Prefer cohesive, single-responsibility modules with clear boundaries and minimal coupling.
