@@ -18,6 +18,14 @@ Depth Perception View 的想法：用固定 camera pose、projection、scale、n
 
 Google 的 GNN 相關研究可能涉及從圖片或影片重建／預測 3D mesh，是一條值得追查的研究線索；目前尚未確認具體論文或專案，不要把推測寫成已證實的技術方案。
 
+Google GNM Body（2026-12-22）
+
+官方預覽：https://google.github.io/GNM/body
+
+GNM Body 是值得優先研究的人體模型／形變基礎：包含 61 個骨骼軸向比例 identity modes、100 個 soft-tissue/body-build identity delta modes，以及 88-joint swing-twist rig（64 個控制關節 + 24 個 twist helpers）。目前姿勢變形使用 linear blend skinning（LBS）；pose-corrective deformations 尚未包含，Google 表示之後會加入。GNM Head 的 facial-expression space 可搭配，但 Head 與 Body 的 identity spaces 不相容。
+
+對 Tissue Sim 的潛在用途：作為人體幾何、骨骼比例、skin weights 和姿勢變形的基礎／參考，再由 Tissue Sim 負責肌肉、脂肪、皮膚及軟組織的物理模擬。它本身不是 soft-body physics solver；整合前需檢查模型格式、授權、拓撲、權重資料和可否匯入現有 CPU simulation pipeline。
+
 工程與協作約束
 
 目前的架構決策是：physics / simulation compute 在 CPU，GPU 只負責 rendering；不要重新加入 GPU physics solver，也不要把它當成可選 fallback。完整專案工作以 GitHub Actions 產生的 source-code artifact 為準，不要假設工作目錄中的 checkout 就是最新完整版本。依照 AGENTS.md 的專案規則工作；使用者沒有要求時，不建立 branch 或 PR，也不要順手修改無關檔案。
