@@ -26,7 +26,7 @@ Instructions and engineering guidelines for coding agents working in this reposi
 
 ## Work Item Isolation
 
-- Keep work items separate, so they can be easily reviewed, reworked, or reverted.
+- Keep work items separate, so they can be individually reviewed, reworked, or reverted.
 
 ## Code organization
 
