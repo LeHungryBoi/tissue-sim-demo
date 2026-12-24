@@ -16,15 +16,14 @@ AI 輔助幾何檢查
 
 Depth Perception View 的想法：用固定 camera pose、projection、scale、near/far clipping 與一致的 depth range / color mapping，把模型渲染成深度熱圖。比較不同模型時必須保持設定和色彩映射一致。這能讓視覺模型以 topology-independent 的方式比較表面形狀；之後可擴充成同步多視角深度圖。
 
-Google 的 GNN 相關研究可能涉及從圖片或影片重建／預測 3D mesh，是一條值得追查的研究線索；目前尚未確認具體論文或專案，不要把推測寫成已證實的技術方案。
+Google GNM Ecosystem（2026-12）
 
-Google GNM Body（2026-12-22）
+官方專案：https://github.com/google/GNM
+生態系：https://google.github.io/GNM/
+GNM Body：https://google.github.io/GNM/body/
+GNM Prediction：https://github.com/google/GNM/tree/main/gnm/prediction
 
-官方預覽：https://google.github.io/GNM/body
-
-GNM Body 是值得優先研究的人體模型／形變基礎：包含 61 個骨骼軸向比例 identity modes、100 個 soft-tissue/body-build identity delta modes，以及 88-joint swing-twist rig（64 個控制關節 + 24 個 twist helpers）。目前姿勢變形使用 linear blend skinning（LBS）；pose-corrective deformations 尚未包含，Google 表示之後會加入。GNM Head 的 facial-expression space 可搭配，但 Head 與 Body 的 identity spaces 不相容。
-
-對 Tissue Sim 的潛在用途：作為人體幾何、骨骼比例、skin weights 和姿勢變形的基礎／參考，再由 Tissue Sim 負責肌肉、脂肪、皮膚及軟組織的物理模擬。它本身不是 soft-body physics solver；整合前需檢查模型格式、授權、拓撲、權重資料和可否匯入現有 CPU simulation pipeline。
+Google 的 GNM（Generative aNthropometric Model，Apache 2.0）是一套參數化 3D 人體模型與 perception stack：GNM Head 提供可分離 identity、expression、pose 的高精度頭臉模型（含眼球、牙齒與舌頭），GNM Body 於 2026-12-21 釋出 preview 並將全身、頭臉與雙手整合為單一 mesh，包含 61 個 per-bone axial skeletal scale modes、100 個固定骨架 soft-tissue/body-build modes、183 個 head identity deltas、8 個 hand identity deltas、383 個 facial-expression controls，以及由 64 個控制關節與 24 個 twist helpers 組成的 88-joint swing-twist rig（目前姿勢變形使用 linear blend skinning，trained pose correctives 尚未加入）；Head 與 Body 共用 API 及 facial-expression space，但 identity spaces 不相容；GNM Prediction 於 2026-12-17 釋出，目前針對 GNM Head，透過 unconstrained RGB images／monocular video、729 個 dense 2D facial/intraoral landmarks、mesh regression、JAX fitting／temporal smoothing 與 OpenXR blendshape mapping 產生可動畫的 3D 頭部結果；對 Tissue Sim 而言，GNM 值得作為人體幾何、骨骼比例、部位拓撲與 skinning 的研究／可能基礎，再由 Tissue Sim 的 CPU pipeline 負責肌肉、脂肪、皮膚與軟組織物理模擬，但 GNM 本身不是 soft-body physics solver，整合前仍須驗證 mesh topology、權重資料、格式與現有 simulation pipeline 的相容性。
 
 工程與協作約束
 
