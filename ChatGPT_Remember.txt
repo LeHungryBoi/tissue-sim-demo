@@ -8,6 +8,17 @@ https://github.com/azakhary/humanoit
 
 它和這個專案相關的部分是程序化人體編輯、即時 body-type sliders、肌肉形變，以及衣物工作流程。把它當作 DAZ-like character creator 的研究參考，不代表要直接依賴它或整套替換現有系統。
 
+QuadWrap（Blender retopology add-on，GPL）
+
+官方商品頁：https://superhivemarket.com/products/quadwrap
+官方文件：https://superhivemarket.com/products/quadwrap/docs
+
+QuadWrap 是 AlbertoFX / AFX LAB 開發的 Blender 半手動 retopology 工具，商品頁目前標示 GPL，版本 1.5，支援 Blender 5.1。它以 click-and-drag 的方式沿著使用者指定方向建立 quad rings，並可調整 ring vertex count、操控 edge loops（move／rotate／twist）、bridge loops、relax loops，以及填補 fingers、horns、tails 等末端。主要目標是 arms、fingers、legs、horns 等圓柱或近似圓柱的有機形體；它是加速人工拓撲建構的互動工具，不是全自動 retopology。
+
+授權要點：Superhive 商品頁將它列為 GPL，但它仍以付費 add-on 形式販售（商品頁列有 Personal、Small Team、Indie、Studio 等授權方案）。Superhive 的官方上架政策要求 add-on 採 GPL 或 MIT，並向客戶提供 add-on 與 source code；這不代表原始碼一定公開託管在 GitHub，也不代表軟體免費。未來若考慮修改、整合或借鑑其實作，應先取得實際發行的 source package，確認其中的授權聲明與版本，再評估可重用範圍。
+
+對 Tissue Sim 的參考價值：QuadWrap 的 ring-based、direction-guided 建構方式可作為四肢、手指等區域拓撲設計的參考，尤其值得研究它如何控制 loop flow、ring density、bridging 與 end caps；但不能把它視為完整人體 retopology 解法，也不要假設可直接套用在目前的 skin cage 或公式人體 mesh 上。
+
 目前 Tissue Sim 的人體方向是以 skin cage 約束低模、公式生成的人體模型；解剖外觀已經遇到品質瓶頸。後續可比較 SMPL 類模型、程序化解剖結構，以及手工 mesh specification，不要只是不斷微調現有基礎形體。
 
 重要形變目標：特別檢查 100% fat + 100% muscle 時的肩膀、手臂屈曲。若手臂彎曲不自然，要分辨是 skin weight painting 還是 muscle actuation 的問題；lat 應該呈現把手臂往下／往內拉的效果，而不是單純向外鼓起。先用 T-pose、手臂垂直向上／向下等簡單姿勢隔離問題，再測自然抬手、手臂後擺和跑步姿勢。跑步時手臂往後擺，前臂應伸展，讓整條手臂接近伸直。保留 classic smooth body 作為比較基準；重要參考快照 commit：71d3f72d7df8560077f558151adba069890c5d74。
