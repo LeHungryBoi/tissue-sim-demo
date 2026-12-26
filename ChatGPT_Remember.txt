@@ -36,6 +36,25 @@ GNM Prediction：https://github.com/google/GNM/tree/main/gnm/prediction
 
 Google 的 GNM（Generative aNthropometric Model，Apache 2.0）是一套參數化 3D 人體模型與 perception stack：GNM Head 提供可分離 identity、expression、pose 的高精度頭臉模型（含眼球、牙齒與舌頭），GNM Body 於 2026-12-21 釋出 preview 並將全身、頭臉與雙手整合為單一 mesh，包含 61 個 per-bone axial skeletal scale modes、100 個固定骨架 soft-tissue/body-build modes、183 個 head identity deltas、8 個 hand identity deltas、383 個 facial-expression controls，以及由 64 個控制關節與 24 個 twist helpers 組成的 88-joint swing-twist rig（目前姿勢變形使用 linear blend skinning，trained pose correctives 尚未加入）；Head 與 Body 共用 API 及 facial-expression space，但 identity spaces 不相容；GNM Prediction 於 2026-12-17 釋出，目前針對 GNM Head，透過 unconstrained RGB images／monocular video、729 個 dense 2D facial/intraoral landmarks、mesh regression、JAX fitting／temporal smoothing 與 OpenXR blendshape mapping 產生可動畫的 3D 頭部結果；對 Tissue Sim 而言，GNM 值得作為人體幾何、骨骼比例、部位拓撲與 skinning 的研究／可能基礎，再由 Tissue Sim 的 CPU pipeline 負責肌肉、脂肪、皮膚與軟組織物理模擬，但 GNM 本身不是 soft-body physics solver，整合前仍須驗證 mesh topology、權重資料、格式與現有 simulation pipeline 的相容性。
 
+Human Body Diagram（Farzam Karimi）— 3D anatomy atlas / medical-report visualization
+
+線上人體圖譜：https://farzamkarimi.com/projects/human-body/
+GitHub（MIT）：https://github.com/karimifarzam/Human-Body-Diagram
+
+這是一套可在桌面瀏覽器與手機操作的互動式 3D 人體解剖圖譜，提供 male / female 人體。可分層檢視 skin、fat、fascia、muscles、skeleton、joints、vessels、nerves、organs 與 lymph；README 表示模型有 1,923 個具名結構，支援英文／拉丁文及一般俗稱搜尋。可單獨放大肌肉並顯示起止點，調整 0–100% contraction 觀察模型中的肌肉縮短與動作；也可檢視關節 pivot、axis、角度與常見活動範圍。內建 59 種動作，列出各動作中參與的肌肉、縮短／伸長／維持狀態及教學用途的肌肉作用估計；另有心跳／血流、神經訊號路徑，以及包含 468 個淋巴結的淋巴網路。
+
+對 Tissue Sim 的參考價值：
+- 可作為人體解剖視覺參照，尤其適合查核 levator scapulae、肩胛骨滑動、肌肉起止點、肌肉收縮方向、頸部神經血管與淋巴路徑等細節。
+- 它的 muscle close-up、joint pivot、movement playback 和逐層剝除組織的互動方式，值得參考作為 TissueSim 的 anatomy inspection / debug UI。
+- 醫療報告視覺化提供另一個值得研究的方向：把報告中的切除結構、受影響部位、鄰近風險結構，以及被移除淋巴結所對應的引流區域標在人體上，並比較術前／術後狀態。這可作為未來 TissueSim anatomy viewer 或醫療溝通模式的產品概念參考，不代表 TissueSim 應直接承擔臨床用途。
+- 它不是 TissueSim 的 soft-body solver，也不應直接視為可替換目前 skin cage、公式人體 mesh 或 CPU physics pipeline 的底層。若要研究 mesh、肌肉軌跡、權重或資料整合，必須先確認實際資料格式、來源與授權。
+
+Agent / MCP 整合：專案提供 `human-body` assistant tool，可由 agent 把醫療報告轉成帶有人體標註的連結。可安裝本機 skill：`npx -y https://farzamkarimi.com/projects/human-body/human-body.tgz install`；連接其他支援 MCP 的 agent 可執行 `npx -y https://farzamkarimi.com/projects/human-body/human-body.tgz connect`。MCP 提供 `show_report`、`find_names`、`describe_structure`、`list_names`、`read_link`、`read_guide` 六種工具；也支援 stdio MCP，以及綁定 localhost 的 HTTP MCP server。不能執行本機命令的 chat agent 可讀取網站提供的 `agents.md`，依照格式手動產生連結。報告文字會放在產生的連結中，專案 README 表示不會傳送到伺服器。
+
+技術概況：Rust + wgpu 編譯為 WebAssembly，使用 WebGPU 繪圖並在不支援時 fallback 至 WebGL 2；前端使用 React / Base UI。README 表示已在 Chromium、WebGPU 與 WebGL、320 px 手機到 1920 px 桌面視窗測試，但尚未提供真實手機／桌面效能數據，也未測試 Safari 和 Firefox。
+
+重要限制與醫療使用注意：作者明確表示這不是醫師認證工具。肌肉作用強度是逐動作手動設定的教學估計，不是人體實測；部分神經、血管與淋巴結構是依教科書路徑補繪，淋巴微血管網路不代表個人的精確解剖；female body 是由 male model 變形並依公開平均資料建立，不是單一女性掃描。臟器分段、淋巴結位置及脂肪／筋膜結構也包含模型化假設。因此它適合解剖探索、視覺化與研究參考，不能代替醫師判讀或個人化術前規劃。雖然 repository 標示 MIT，仍須逐一確認上游模型與資料來源的授權；不要假設所有內含或衍生資產都能依 MIT 任意使用。
+
 工程與協作約束
 
 目前的架構決策是：physics / simulation compute 在 CPU，GPU 只負責 rendering；不要重新加入 GPU physics solver，也不要把它當成可選 fallback。完整專案工作以 GitHub Actions 產生的 source-code artifact 為準，不要假設工作目錄中的 checkout 就是最新完整版本。依照 AGENTS.md 的專案規則工作；使用者沒有要求時，不建立 branch 或 PR，也不要順手修改無關檔案。
