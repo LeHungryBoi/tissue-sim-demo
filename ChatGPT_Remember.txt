@@ -58,3 +58,16 @@ Agent / MCP 整合：專案提供 `human-body` assistant tool，可由 agent 把
 工程與協作約束
 
 目前的架構決策是：physics / simulation compute 在 CPU，GPU 只負責 rendering；不要重新加入 GPU physics solver，也不要把它當成可選 fallback。完整專案工作以 GitHub Actions 產生的 source-code artifact 為準，不要假設工作目錄中的 checkout 就是最新完整版本。依照 AGENTS.md 的專案規則工作；使用者沒有要求時，不建立 branch 或 PR，也不要順手修改無關檔案。
+
+Inés — Interactive 3D Portrait Studio
+
+線上展示：https://ines-3d.sketches.caric.io/
+實際託管網域：https://rafaelcaricio-ines-3d.static.hf.space/
+
+Inés 是 Rafael Caricio 部署的互動式 3D 人像／portrait studio 網頁應用，透過 Hugging Face Spaces 的靜態託管網域提供服務。介面包含 Face controls、Camera、Clips 與 Record，可在瀏覽器中操作人像並錄製動畫片段。它目前應先視為 Web-based 3D application，而不是已確認的雲端 AI 模型或生成式 AI API。
+
+對 Tissue Sim 的參考價值：
+- 可研究即時臉部控制、相機操作，以及瀏覽器端動畫預覽／錄製的互動設計。
+- 值得進一步檢查臉部控制究竟使用 blend shapes、骨骼／控制器，或其他變形系統，以及 3D 資產是在本機載入還是由遠端服務提供。
+- 目前尚未確認它是否使用 AI 推論、是否有雲端推論請求，或人像模型是否由 AI 生成；不能只因為網站託管在雲端就把它判定為 cloud AI model。需要檢查載入的 JavaScript bundle、模型資產與網路請求後才能下結論。
+
